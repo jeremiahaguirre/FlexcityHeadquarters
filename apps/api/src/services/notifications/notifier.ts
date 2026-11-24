@@ -149,7 +149,8 @@ const WORKS_AT_DAYS = 90;
  * - the position: one of the scope's positions;
  * - the facility: one of the scope's facilities; for a lead limited only by positions, a facility
  *   where one of those positions has a shift within 90 days either side of today (a library lead
- *   doesn't hear about the pool, a lifeguard lead does).
+ *   doesn't hear about the pool, a lifeguard lead does). A facility with no shifts at all in that
+ *   window (pool operations without scheduling, a seasonal pool) isn't filtered: nothing says whose it is.
  */
 export async function reaches(tx: Tx, scope: Scope, about: AlertAbout): Promise<boolean> {
   if (!scope) return true;
@@ -157,10 +158,9 @@ export async function reaches(tx: Tx, scope: Scope, about: AlertAbout): Promise<
   if (about.facilityId && scope.facilityIds.length && !scope.facilityIds.includes(about.facilityId)) return false;
   if (about.facilityId && !scope.facilityIds.length && scope.positionIds.length) {
     const now = Date.now();
-    const worksThere = await tx.shift.count({
-      where: { facilityId: about.facilityId, positionId: { in: scope.positionIds }, status: { not: 'CANCELLED' }, startsAt: { gte: new Date(now - WORKS_AT_DAYS * 86_400_000), lt: new Date(now + WORKS_AT_DAYS * 86_400_000) } },
-    });
-    if (!worksThere) return false;
+    const there = { facilityId: about.facilityId, status: { not: 'CANCELLED' as const }, startsAt: { gte: new Date(now - WORKS_AT_DAYS * 86_400_000), lt: new Date(now + WORKS_AT_DAYS * 86_400_000) } };
+    const worksThere = await tx.shift.count({ where: { ...there, positionId: { in: scope.positionIds } } });
+    if (!worksThere && (await tx.shift.count({ where: there }))) return false;
   }
   if (about.userId && !(await userInScope(tx, scope, about.userId))) return false;
   return true;
@@ -176,11 +176,15 @@ export async function reaching(tx: Tx, holders: Holder[], about: AlertAbout): Pr
 /**
  * Everyone who should hear an alert needing `permission` (permissionHolders). With `about`, only
  * those whose department scope reaches it: a library supervisor with certs.verify hears about the
- * library's staff, not the pool's.
+ * library's staff, not the pool's. A safety alert (`orEveryHolder`: a closure recommendation, a pool
+ * over capacity, a front desk page) never goes to nobody: when no one's scope reaches it, every
+ * holder is told.
  */
-export async function usersWithPermission(tx: Tx, tenantId: string, permission: Permission, exclude: string[] = [], about?: AlertAbout): Promise<string[]> {
+export async function usersWithPermission(tx: Tx, tenantId: string, permission: Permission, exclude: string[] = [], about?: AlertAbout, opts: { orEveryHolder?: boolean } = {}): Promise<string[]> {
   const holders = await permissionHolders(tx, tenantId, permission, exclude);
-  return about ? reaching(tx, holders, about) : holders.map((h) => h.userId);
+  if (!about) return holders.map((h) => h.userId);
+  const reached = await reaching(tx, holders, about);
+  return reached.length || !opts.orEveryHolder ? reached : holders.map((h) => h.userId);
 }
 
 /** Who hears about what. Pure mapping except for role lookups. */
@@ -219,14 +223,14 @@ export async function draftsFor(tx: Tx, e: DomainEvent): Promise<NotificationDra
     case 'shift.offer.denied':
       return [{ userId: e.claimantId, type: 'claim_denied', params: { offerId: e.offerId }, link: '/board' }];
     case 'pool.closure_recommended': {
-      const ids = await usersWithPermission(tx, e.tenantId, 'ops.pool.close', [], { facilityId: e.facilityId });
+      const ids = await usersWithPermission(tx, e.tenantId, 'ops.pool.close', [], { facilityId: e.facilityId }, { orEveryHolder: true });
       return ids.map((userId) => ({ userId, type: 'closure_recommended', params: { poolBodyId: e.poolBodyId, reasons: e.reasons }, link: '/ops' }));
     }
     case 'pool.status_changed':
       return [];
     case 'frontdesk.page': {
       // Whoever runs the deck at that facility.
-      const ids = await usersWithPermission(tx, e.tenantId, 'deck.rotate', [e.fromUserId], { facilityId: e.facilityId });
+      const ids = await usersWithPermission(tx, e.tenantId, 'deck.rotate', [e.fromUserId], { facilityId: e.facilityId }, { orEveryHolder: true });
       return ids.map((userId) => ({ userId, type: 'front_desk_page', params: { message: e.message, facilityId: e.facilityId }, link: '/notifications' }));
     }
     case 'notify':

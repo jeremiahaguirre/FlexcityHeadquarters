@@ -10,7 +10,7 @@ import { createApp } from '../../src/app.js';
 import { signAccessToken } from '../../src/auth/tokens.js';
 import { withTenant } from '../../src/lib/db.js';
 import { certificationReminders } from '../../src/services/jobs/daily.js';
-import { organizationAdmins, usersWithPermission } from '../../src/services/notifications/notifier.js';
+import { draftsFor, organizationAdmins, usersWithPermission } from '../../src/services/notifications/notifier.js';
 import { recordHeadcount } from '../../src/services/ops/pools.js';
 import { forgetCustomPermissions } from '../../src/services/people/customRoles.js';
 import { forgetFeatures } from '../../src/services/platform/features.js';
@@ -18,7 +18,7 @@ import { app as appDb, owner, seedTenant } from './fixtures.js';
 
 const SUB = 'alertroute';
 let t: Awaited<ReturnType<typeof seedTenant>>;
-const ids = { hr: '', sup: '', head: '', libLead: '', poolLead: '', assistant: '', scopedAdmin: '', libCare: '', libDeck: '' };
+const ids = { hr: '', sup: '', head: '', libLead: '', poolLead: '', assistant: '', scopedAdmin: '', libCare: '', libDeck: '', deskCare: '' };
 let library = { facility: '', position: '' };
 
 const in30 = () => {
@@ -61,6 +61,12 @@ beforeAll(async () => {
   ids.libDeck = await mk(['EMPLOYEE'], 'libdeck', library.position);
   await role(ids.libCare, 'Library care', ['users.read', 'care.manage'], { scopePositionIds: [library.position] });
   await role(ids.libDeck, 'Library deck', ['users.read', 'deck.rotate', 'ops.pool.close'], { scopePositionIds: [library.position] });
+  // A care lead for the front desk, which also works at the Rec Centre: the facility is theirs, the lifeguards aren't.
+  const frontDesk = (await owner.position.create({ data: { tenantId: tid, name: 'Front desk' } })).id;
+  ids.deskCare = await mk(['EMPLOYEE'], 'deskcare', frontDesk);
+  await role(ids.deskCare, 'Front desk care', ['users.read', 'care.manage'], { scopePositionIds: [frontDesk] });
+  const later = new Date(Date.now() + 8 * 86_400_000);
+  await owner.shift.create({ data: { tenantId: tid, facilityId: t.facility.id, positionId: frontDesk, startsAt: later, endsAt: new Date(later.getTime() + 4 * 3_600_000), status: 'PUBLISHED' } });
   // Where each position works: lifeguards at the pool (Rec Centre), library assistants at the library.
   const soon = new Date(Date.now() + 7 * 86_400_000);
   await owner.shift.create({ data: { tenantId: tid, facilityId: t.facility.id, positionId: t.position.id, startsAt: soon, endsAt: new Date(soon.getTime() + 4 * 3_600_000), status: 'PUBLISHED' } });
@@ -110,13 +116,15 @@ describe('alerts follow permission and department scope', () => {
     expect((await request(createApp()).post(`/api/me/care/${c.id}/break`).set('x-tenant-subdomain', SUB).auth(token, { type: 'bearer' })).status).toBe(200);
     const told = (await owner.notification.findMany({ where: { tenantId: tid, type: 'care_break_requested' } })).map((n) => n.userId);
     expect(told).not.toContain(ids.libCare);
+    // Works at the Rec Centre, but the lifeguard isn't in their department: not told either.
+    expect(told).not.toContain(ids.deskCare);
     expect(told).toContain(ids.sup);
     expect(told).toContain(ids.hr);
   });
 
   it('a switched-off feature takes its alerts with it', async () => {
     const tid = t.tenant.id;
-    expect((await withTenant(tid, (tx) => usersWithPermission(tx, tid, 'care.manage'))).sort()).toEqual([ids.hr, ids.sup, ids.libCare].sort());
+    expect((await withTenant(tid, (tx) => usersWithPermission(tx, tid, 'care.manage'))).sort()).toEqual([ids.hr, ids.sup, ids.libCare, ids.deskCare].sort());
     await owner.tenant.update({ where: { id: tid }, data: { features: { care: false } } });
     forgetFeatures(tid);
     expect(await withTenant(tid, (tx) => usersWithPermission(tx, tid, 'care.manage'))).toEqual([]);
@@ -128,5 +136,27 @@ describe('alerts follow permission and department scope', () => {
     const tid = t.tenant.id;
     expect(await withTenant(tid, (tx) => usersWithPermission(tx, tid, 'tenant.configure'))).toContain(ids.scopedAdmin);
     expect(await withTenant(tid, (tx) => organizationAdmins(tx, tid))).toEqual([ids.hr]);
+  });
+});
+
+describe('safety alerts always reach someone', () => {
+  it('a pool with nothing scheduled, and a supervisor limited to the aquatics department: closure and over capacity reach them', async () => {
+    const o = await seedTenant('alertroute2', 1);
+    const tid = o.tenant.id;
+    const aquatics = await owner.department.create({ data: { tenantId: tid, name: 'Aquatics', aquatic: true } });
+    await owner.position.update({ where: { id: o.position.id }, data: { departmentId: aquatics.id } });
+    const sup = await owner.user.create({ data: { tenantId: tid, roles: ['AQUATIC_SUPERVISOR'], employmentStatus: 'FULL_TIME', firstName: 'sup', lastName: 'O', email: `sup@alertroute2.test` } });
+    await owner.departmentManager.create({ data: { tenantId: tid, departmentId: aquatics.id, userId: sup.id } });
+    const pool = await owner.poolBody.create({ data: { tenantId: tid, facilityId: o.facility.id, name: 'Main Tank', kind: 'POOL', bathersPerLifeguard: 25, maxCapacity: 10 } });
+    const closure = { type: 'pool.closure_recommended' as const, tenantId: tid, facilityId: o.facility.id, poolBodyId: pool.id, reasons: ['FREE_CHLORINE_LOW'] };
+    // No shifts at all.
+    expect((await withTenant(tid, (tx) => draftsFor(tx, closure))).map((d) => d.userId)).toEqual([sup.id]);
+    // Shifts at the facility, but none for the supervisor's positions: still told (nobody else would be).
+    const soon = new Date(Date.now() + 86_400_000);
+    const desk = await owner.position.create({ data: { tenantId: tid, name: 'Front desk' } });
+    await owner.shift.create({ data: { tenantId: tid, facilityId: o.facility.id, positionId: desk.id, startsAt: soon, endsAt: new Date(soon.getTime() + 4 * 3_600_000), status: 'PUBLISHED' } });
+    expect((await withTenant(tid, (tx) => draftsFor(tx, closure))).map((d) => d.userId)).toEqual([sup.id]);
+    await withTenant(tid, (tx) => recordHeadcount(tx, tid, o.users[0]!.id, pool.id, 30));
+    expect((await owner.notification.findMany({ where: { tenantId: tid, type: 'over_capacity' } })).map((n) => n.userId)).toEqual([sup.id]);
   });
 });
