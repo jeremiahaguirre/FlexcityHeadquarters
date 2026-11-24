@@ -74,7 +74,7 @@ export async function endPlatformSession(raw: string | undefined): Promise<void>
  */
 export async function isLivePlatformSession(raw: string | undefined): Promise<boolean> {
   if (!raw) return false;
-  const s = await db().platformSession.findUnique({ where: { tokenHash: sha256(raw) }, select: { revokedAt: true, expiresAt: true, admin: { select: { disabledAt: true } } } });
+  const s = await platformDb().platformSession.findUnique({ where: { tokenHash: sha256(raw) }, select: { revokedAt: true, expiresAt: true, admin: { select: { disabledAt: true } } } });
   return !!s && !s.revokedAt && s.expiresAt >= new Date() && !s.admin.disabledAt;
 }
 
