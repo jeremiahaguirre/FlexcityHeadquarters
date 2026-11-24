@@ -413,7 +413,7 @@ signupRouter.post(
       const v = await tx.bookableService.findUniqueOrThrow({ where: { id: r.serviceId } });
       const f = await tx.facility.findUniqueOrThrow({ where: { id: v.facilityId }, select: { timezone: true } });
       const when = DateTime.fromJSDate(r.startsAt, { zone: f.timezone }).setLocale('en-CA').toLocaleString(DateTime.DATETIME_MED);
-      await tx.emailOutbox.create({ data: { tenantId: a.tenantId, toEmail: r.email, template: 'booking_decided', locale: 'en-CA', params: { service: v.name, when, reference: r.reference, confirmed: b.decision === 'CONFIRMED', note: b.note } } });
+      await tx.emailOutbox.create({ data: { tenantId: a.tenantId, toEmail: r.email, template: 'booking_decided', locale: 'en-CA', params: { service: v.name, when, reference: r.reference, confirmed: b.decision === 'CONFIRMED', cancelled: b.decision === 'CANCELLED', note: b.note } } });
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: `booking.${b.decision.toLowerCase()}`, entity: 'BookingRequest', entityId: r.id });
     });
     res.json({ ok: true });

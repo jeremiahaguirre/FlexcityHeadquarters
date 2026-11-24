@@ -2,6 +2,8 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { signAccessToken } from '../../src/auth/tokens.js';
+import { DateTime } from 'luxon';
+import { renderEmail } from '../../src/services/notifications/mailer.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
 const server = createApp();
@@ -132,5 +134,23 @@ describe('public sign-up portal', () => {
     expect(pending[0]).toMatchObject({ status: 'REQUESTED', service: 'Party room', name: 'Sam Lee' });
     expect((await staff(desk).post(`/api/bookings/${pending[0].id}/decide`, { decision: 'CONFIRMED', note: 'Please arrive 10 minutes early.' })).status).toBe(200);
     expect(await owner.emailOutbox.count({ where: { tenantId: t.tenant.id, template: 'booking_decided' } })).toBe(1);
+  });
+
+  it('a confirmed booking can be cancelled with a note: the email says cancelled, not declined, and the slot opens again', async () => {
+    const b = (await staff(desk).get('/api/bookings')).body.find((x: { serviceId: string; status: string }) => x.serviceId === serviceId && x.status === 'CONFIRMED');
+    const day = DateTime.fromISO(b.startsAt, { zone: 'utc' }).setZone(b.timezone).toISODate()!;
+    const r = await staff(desk).post(`/api/bookings/${b.id}/decide`, { decision: 'CANCELLED', note: 'The pool is closed that day for repairs.' });
+    expect(r.status).toBe(200);
+    const mail = await owner.emailOutbox.findFirstOrThrow({ where: { tenantId: t.tenant.id, template: 'booking_decided' }, orderBy: { createdAt: 'desc' } });
+    const en = renderEmail('booking_decided', 'en-CA', mail.params as Record<string, unknown>);
+    expect(en.subject).toBe('Booking cancelled: Party room');
+    expect(en.text).toMatch(/has been cancelled/);
+    expect(en.text).toMatch(/closed that day for repairs/);
+    expect(renderEmail('booking_decided', 'fr-CA', mail.params as Record<string, unknown>).subject).toBe('Réservation annulée : Party room');
+    // A declined request still reads as "not available".
+    expect(renderEmail('booking_decided', 'en-CA', { service: 'Party room', when: 'x', reference: 'B-1', confirmed: false }).subject).toBe('Booking not available: Party room');
+    expect((await pub.get(`/api/public/services/${serviceId}/slots?date=${day}`)).body.map((s: { startMinute: number }) => s.startMinute)).toContain(720);
+    // Cancelled is final.
+    expect((await staff(desk).post(`/api/bookings/${b.id}/decide`, { decision: 'CANCELLED' })).body.code).toBe('ALREADY_DECIDED');
   });
 });

@@ -4296,7 +4296,32 @@
     "capacity": "En même temps",
     "capacityHint": "p. ex. 2 salles de fête",
     "party": "Nombre maximal de personnes",
-    "serviceAdded": "Espace réservable ajouté"
+    "serviceAdded": "Espace réservable ajouté",
+    "cancelled": "Annulée : la personne a reçu un courriel",
+    "cancelBooking": "Annuler la réservation",
+    "yourNote": "Votre note : {{note}}",
+    "decisionNote": "Note à la personne qui a réservé",
+    "decisionNoteHint": "Facultatif. Elle est ajoutée au courriel.",
+    "decideTitle": {
+      "CONFIRMED": "Confirmer {{service}}, {{when}}",
+      "DECLINED": "Refuser {{service}}, {{when}}",
+      "CANCELLED": "Annuler {{service}}, {{when}}"
+    },
+    "decideHelp": {
+      "CONFIRMED": "{{name}} reçoit un courriel confirmant la réservation.",
+      "DECLINED": "{{name}} reçoit un courriel indiquant que la plage n’est pas disponible.",
+      "CANCELLED": "{{name}} reçoit un courriel indiquant que la réservation est annulée, et la plage redevient libre."
+    },
+    "decisionNotePlaceholder": {
+      "CONFIRMED": "Veuillez arriver 10 minutes à l’avance.",
+      "DECLINED": "Cette salle est réservée pour une compétition; dimanche est libre.",
+      "CANCELLED": "La piscine est fermée ce jour-là pour des réparations. Nous rembourserons votre dépôt."
+    },
+    "decideAction": {
+      "CONFIRMED": "Confirmer et envoyer",
+      "DECLINED": "Refuser et envoyer",
+      "CANCELLED": "Annuler et envoyer"
+    }
   },
   "signup": {
     "title": "Inscriptions : {{org}}",

@@ -1,6 +1,6 @@
 'use client';
 
-import { Check, Copy, Globe, Plus, X } from 'lucide-react';
+import { Ban, Check, Copy, Globe, Plus, X } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
@@ -19,7 +19,8 @@ import { dateFormat } from '@/lib/format';
 
 interface Settings { enabled: boolean; terms: string; termsFr: string; payment: string; paymentFr: string; privacyContact: string }
 interface Service { id: string; facilityId: string; name: string; nameFr: string | null; description: string | null; durationMinutes: number; priceCents: number; capacity: number; maxPartySize: number | null; daysOfWeek: number[]; openMinute: number; closeMinute: number; leadDays: number; active: boolean }
-interface Booking { id: string; service: string; startsAt: string; endsAt: string; partySize: number | null; name: string; email: string; phone: string; organization: string | null; notes: string | null; status: 'REQUESTED' | 'CONFIRMED' | 'DECLINED' | 'CANCELLED'; reference: string; timezone: string }
+interface Booking { id: string; service: string; startsAt: string; endsAt: string; partySize: number | null; name: string; email: string; phone: string; organization: string | null; notes: string | null; status: 'REQUESTED' | 'CONFIRMED' | 'DECLINED' | 'CANCELLED'; decisionNote?: string | null; reference: string; timezone: string }
+type Decision = 'CONFIRMED' | 'DECLINED' | 'CANCELLED';
 const TONE: Record<Booking['status'], Tone> = { REQUESTED: 'new', CONFIRMED: 'ok', DECLINED: 'inactive', CANCELLED: 'inactive' };
 
 /** The public sign-up page's settings, what the public can book, and booking requests. */
@@ -33,6 +34,8 @@ export default function BookingsPage() {
   const facilities = useQuery<Array<{ id: string; name: string }>>('/api/facilities');
   const { run, busy } = useAction();
   const [adding, setAdding] = useState(false);
+  // Confirm, decline or cancel, with an optional note that goes in the email to the person who booked.
+  const [deciding, setDeciding] = useState<{ booking: Booking; decision: Decision } | null>(null);
   const [days, setDays] = useState<number[]>([1, 2, 3, 4, 5, 6, 0]);
   const [url, setUrl] = useState('');
   useEffect(() => setUrl(`${window.location.origin}/signup`), []);
@@ -56,7 +59,18 @@ export default function BookingsPage() {
       await services.reload();
     }
   }
-  const decide = (b: Booking, decision: 'CONFIRMED' | 'DECLINED') => void run(`${b.id}${decision}`, () => api(`/api/bookings/${b.id}/decide`, { method: 'POST', body: { decision } }), t(decision === 'CONFIRMED' ? 'bookingsPage.confirmed' : 'bookingsPage.declined')).then(() => bookings.reload());
+  const DONE: Record<Decision, string> = { CONFIRMED: 'bookingsPage.confirmed', DECLINED: 'bookingsPage.declined', CANCELLED: 'bookingsPage.cancelled' };
+  async function decide(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!deciding) return;
+    const { booking: b, decision } = deciding;
+    const note = String(new FormData(e.currentTarget).get('note') ?? '').trim();
+    const ok = await run('decide', () => api(`/api/bookings/${b.id}/decide`, { method: 'POST', body: { decision, note } }), t(DONE[decision]));
+    if (ok !== undefined) {
+      setDeciding(null);
+      await bookings.reload();
+    }
+  }
 
   return (
     <div className="grid gap-6">
@@ -72,12 +86,15 @@ export default function BookingsPage() {
                     <p className="font-semibold">{b.service} · {when(b.startsAt, b.timezone)} <StatusPill tone={TONE[b.status]} className="ml-1">{t(`bookingsPage.status.${b.status}`)}</StatusPill></p>
                     <p className="text-caption text-muted">{b.name}{b.organization ? ` (${b.organization})` : ''} · {b.phone} · {b.email}{b.partySize ? ` · ${t('bookingsPage.people', { count: b.partySize })}` : ''} · {b.reference}</p>
                     {b.notes ? <p className="text-caption">“{b.notes}”</p> : null}
+                    {b.decisionNote ? <p className="text-caption text-muted">{t('bookingsPage.yourNote', { note: b.decisionNote })}</p> : null}
                   </div>
                   {b.status === 'REQUESTED' ? (
                     <div className="flex gap-2">
-                      <Button size="sm" loading={busy === `${b.id}CONFIRMED`} icon={<Check className="h-4 w-4" aria-hidden="true" />} onClick={() => decide(b, 'CONFIRMED')}>{t('bookingsPage.confirm')}</Button>
-                      <Button size="sm" variant="secondary" loading={busy === `${b.id}DECLINED`} icon={<X className="h-4 w-4" aria-hidden="true" />} onClick={() => decide(b, 'DECLINED')}>{t('bookingsPage.decline')}</Button>
+                      <Button size="sm" icon={<Check className="h-4 w-4" aria-hidden="true" />} onClick={() => setDeciding({ booking: b, decision: 'CONFIRMED' })}>{t('bookingsPage.confirm')}</Button>
+                      <Button size="sm" variant="secondary" icon={<X className="h-4 w-4" aria-hidden="true" />} onClick={() => setDeciding({ booking: b, decision: 'DECLINED' })}>{t('bookingsPage.decline')}</Button>
                     </div>
+                  ) : b.status === 'CONFIRMED' ? (
+                    <Button size="sm" variant="ghost" icon={<Ban className="h-4 w-4" aria-hidden="true" />} onClick={() => setDeciding({ booking: b, decision: 'CANCELLED' })}>{t('bookingsPage.cancelBooking')}</Button>
                   ) : null}
                 </li>
               ))}
@@ -123,6 +140,14 @@ export default function BookingsPage() {
           )}
         </CardBody>
       </Card>
+      <Dialog open={!!deciding} onClose={() => setDeciding(null)} title={deciding ? t(`bookingsPage.decideTitle.${deciding.decision}`, { service: deciding.booking.service, when: when(deciding.booking.startsAt, deciding.booking.timezone) }) : ''} description={deciding ? t(`bookingsPage.decideHelp.${deciding.decision}`, { name: deciding.booking.name }) : undefined} closeLabel={t('common.close')}>
+        {deciding ? (
+          <form key={`${deciding.booking.id}${deciding.decision}`} className="grid gap-4" onSubmit={(e) => void decide(e)}>
+            <Field label={t('bookingsPage.decisionNote')} hint={t('bookingsPage.decisionNoteHint')}>{(p) => <Textarea {...p} name="note" rows={3} maxLength={500} placeholder={t(`bookingsPage.decisionNotePlaceholder.${deciding.decision}`)} />}</Field>
+            <Button type="submit" variant={deciding.decision === 'CONFIRMED' ? 'primary' : 'danger'} loading={busy === 'decide'} className="justify-self-start">{t(`bookingsPage.decideAction.${deciding.decision}`)}</Button>
+          </form>
+        ) : null}
+      </Dialog>
       <Dialog open={adding} onClose={() => setAdding(false)} title={t('bookingsPage.addService')} description={t('bookingsPage.addServiceHelp')} closeLabel={t('common.cancel')}>
         {!facilities.data ? <Skeleton className="h-32" /> : (
           <form className="grid gap-4" onSubmit={(e) => void addService(e)}>

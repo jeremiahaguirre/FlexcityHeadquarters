@@ -4296,7 +4296,32 @@
     "capacity": "At the same time",
     "capacityHint": "e.g. 2 party rooms",
     "party": "Most people",
-    "serviceAdded": "Bookable space added"
+    "serviceAdded": "Bookable space added",
+    "cancelled": "Cancelled: they’ve been emailed",
+    "cancelBooking": "Cancel booking",
+    "yourNote": "Your note: {{note}}",
+    "decisionNote": "Note to the person who booked",
+    "decisionNoteHint": "Optional. It’s added to the email.",
+    "decideTitle": {
+      "CONFIRMED": "Confirm {{service}}, {{when}}",
+      "DECLINED": "Decline {{service}}, {{when}}",
+      "CANCELLED": "Cancel {{service}}, {{when}}"
+    },
+    "decideHelp": {
+      "CONFIRMED": "{{name}} gets an email saying the booking is confirmed.",
+      "DECLINED": "{{name}} gets an email saying the time isn’t available.",
+      "CANCELLED": "{{name}} gets an email saying the booking is cancelled, and the time opens up for others."
+    },
+    "decisionNotePlaceholder": {
+      "CONFIRMED": "Please arrive 10 minutes early.",
+      "DECLINED": "That room is booked for a swim meet; Sunday is free.",
+      "CANCELLED": "The pool is closed that day for repairs. We’ll refund your deposit."
+    },
+    "decideAction": {
+      "CONFIRMED": "Confirm and email",
+      "DECLINED": "Decline and email",
+      "CANCELLED": "Cancel and email"
+    }
   },
   "signup": {
     "title": "Sign up at {{org}}",
