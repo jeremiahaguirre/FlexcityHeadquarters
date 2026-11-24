@@ -44,7 +44,7 @@ import { deliverAllWebhooks, deliverTenantWebhooks } from './services/integratio
 import { refreshWeather } from './services/ops/weather.js';
 import { sharedListener } from './lib/listen.js';
 import { runMonitors, pruneTrustHistory } from './services/trust/monitors.js';
-import { snapshot } from './services/trust/posture.js';
+import { hourlySnapshot } from './services/trust/posture.js';
 import { deliverTrustAlerts, runReminders } from './services/trust/reminders.js';
 import { sendRenewalReminders } from './services/billing/renewal.js';
 import { purgeOldEnquiries } from './services/marketing/casl.js';
@@ -255,7 +255,7 @@ const events = async () => {
 const trust = async () => {
   await exclusive('trust-tests', async () => {
     const ran = await runMonitors();
-    await snapshot(db());
+    await hourlySnapshot();
     return ran.length;
   });
   await exclusive('trust-alerts', () => deliverTrustAlerts(platformDb(), mailer));

@@ -16,8 +16,8 @@ import type { AddressInfo } from 'node:net';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import { platformMfaRequired } from '../../auth/platform.js';
 import { config } from '../../config.js';
-import { db, tenantIds, withTenant, platformDb } from '../../lib/db.js';
-import { leastPrivilegeProblems, roleFacts } from '../../lib/dbRole.js';
+import { db, tenantIds, withTenant, platformDb, platformDatabaseUrl } from '../../lib/db.js';
+import { runtimeRoleProblems } from '../../lib/dbRole.js';
 import { readiness } from '../../lib/health.js';
 import { type MonitorDetails, SECRETISH } from './detailKeys.js';
 import type { TestStatus } from './scoring.js';
@@ -229,11 +229,11 @@ export const MONITORS: Monitor[] = [
   },
   {
     key: 'db_role', title: 'App database role is least-privilege', titleFr: 'Rôle de base de données à privilèges minimaux', everyMinutes: 15,
+    // The app role and FH's platform role (PLATFORM_DATABASE_URL) both (review of #61).
     async run() {
-      const f = await roleFacts(config().APP_DATABASE_URL);
-      const problems = leastPrivilegeProblems(f);
-      if (problems.length) return r('FAIL', `The app’s database role is too powerful: ${problems.join('; ')}.`, `Le rôle de base de données de l’application est trop puissant : ${problems.join('; ')}.`, { role: f.role, superuser: f.superuser, bypassRls: f.bypassRls, canCreate: f.canCreate, ownsTables: f.ownsTables });
-      return r('PASS', `Role ${f.role}: no superuser, no BYPASSRLS, no schema rights, owns no tables.`, `Rôle ${f.role} : pas superutilisateur, pas de BYPASSRLS, aucun droit sur le schéma, aucune table.`, { role: f.role, superuser: false, bypassRls: false });
+      const { app: f, platform: pf, problems } = await runtimeRoleProblems(config().APP_DATABASE_URL, platformDatabaseUrl());
+      if (problems.length) return r('FAIL', `The app’s database roles are too powerful: ${problems.join('; ')}.`, `Les rôles de base de données de l’application sont trop puissants : ${problems.join('; ')}.`, { role: f.role, superuser: f.superuser, bypassRls: f.bypassRls, canCreate: f.canCreate, ownsTables: f.ownsTables, platformRole: pf.role, platformSuperuser: pf.superuser, platformBypassRls: pf.bypassRls, platformCanCreate: pf.canCreate, platformOwnsTables: pf.ownsTables });
+      return r('PASS', `Roles ${f.role} and ${pf.role}: no superuser, no BYPASSRLS, no schema rights, own no tables; the app role isn’t a member of the platform role.`, `Rôles ${f.role} et ${pf.role} : pas superutilisateur, pas de BYPASSRLS, aucun droit sur le schéma, aucune table; le rôle de l’application n’est pas membre du rôle de la plateforme.`, { role: f.role, platformRole: pf.role, superuser: false, bypassRls: false });
     },
   },
   {

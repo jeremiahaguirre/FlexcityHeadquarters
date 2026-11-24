@@ -7,8 +7,8 @@ process.env.LOCAL_KEK_BASE64 ||= randomBytes(32).toString('base64');
 const { createApp } = await import('../../src/app.js');
 const { resetLimits } = await import('../../src/auth/rateLimit.js');
 const { hashPassword } = await import('../../src/auth/tokens.js');
-const { db, platformDb, withTenant } = await import('../../src/lib/db.js');
-const { checkRls, runMonitors } = await import('../../src/services/trust/monitors.js');
+const { db, platformDb, platformDatabaseUrl, withTenant } = await import('../../src/lib/db.js');
+const { MONITORS, checkRls, runMonitors } = await import('../../src/services/trust/monitors.js');
 const { runReminders } = await import('../../src/services/trust/reminders.js');
 const { ensureTrustSeeded } = await import('../../src/services/trust/seed.js');
 const { trustGuards, trustRouter } = await import('../../src/routes/platform/trust.js');
@@ -118,6 +118,43 @@ describe('Trust: monitors', () => {
     expect(seen!.status).toBe('FAIL');
     expect(seen!.details!.problems).toEqual(expect.arrayContaining(['PlatformAdmin: not forced', 'PayrollTaxTable: row-level security off']));
     expect((await checkRls(db())).status).toBe('PASS');
+  });
+
+  it('the worker’s hourly posture snapshot is taken as FH’s role: posture reads the platform tables (review of #61)', async () => {
+    const { hourlySnapshot, snapshot } = await import('../../src/services/trust/posture.js');
+    // The app role can't read PlatformAdmin (policy acknowledgements), so as the app the snapshot fails.
+    await expect(snapshot(db(), new Date(), true)).rejects.toThrow(/permission denied/);
+    // The worker's call, as the worker makes it (worker.ts), stores one.
+    const before = await owner.trustScoreSnapshot.count();
+    await expect(hourlySnapshot(new Date(), true)).resolves.toBe(true);
+    expect(await owner.trustScoreSnapshot.count()).toBe(before + 1);
+  });
+
+  it('the least-privilege check covers the platform role too (review of #61)', async () => {
+    const x = await MONITORS.find((m) => m.key === 'db_role')!.run({ db: platformDb(), now: new Date() });
+    expect(x.status).toBe('PASS');
+    expect(x.details).toMatchObject({ role: 'flexcity_app', platformRole: 'flexcity_platform' });
+  });
+
+  it('flags a platform role that owns the tables, or that the app role is a member of (review of #61)', async () => {
+    const { runtimeRoleProblems } = await import('../../src/lib/dbRole.js');
+    const appUrl = process.env.APP_DATABASE_URL!;
+    expect((await runtimeRoleProblems(appUrl, platformDatabaseUrl())).problems).toEqual([]);
+    // The owner as PLATFORM_DATABASE_URL (it isn't held by row-level security).
+    expect((await runtimeRoleProblems(appUrl, process.env.DATABASE_URL!)).problems).toEqual(expect.arrayContaining([expect.stringMatching(/^PLATFORM_DATABASE_URL: .*owns/)]));
+    // The app's own role as PLATFORM_DATABASE_URL.
+    expect((await runtimeRoleProblems(appUrl, appUrl)).problems).toEqual([expect.stringMatching(/^PLATFORM_DATABASE_URL uses the app’s own role/)]);
+    // An app role that is a member of the platform role, with two throwaway login roles.
+    const [a, p] = [`trust_probe_app_${tag}`, `trust_probe_platform_${tag}`];
+    const as = (role: string) => Object.assign(new URL(appUrl), { username: role, password: 'probe-only' }).toString();
+    try {
+      for (const role of [a, p]) await owner.$executeRawUnsafe(`CREATE ROLE "${role}" LOGIN PASSWORD 'probe-only' NOSUPERUSER NOBYPASSRLS`);
+      expect((await runtimeRoleProblems(as(a), as(p))).problems).toEqual([]);
+      await owner.$executeRawUnsafe(`GRANT "${p}" TO "${a}"`);
+      expect((await runtimeRoleProblems(as(a), as(p))).problems).toEqual([`${a} (APP_DATABASE_URL) is a member of the platform role ${p}`]);
+    } finally {
+      for (const role of [a, p]) await owner.$executeRawUnsafe(`DROP ROLE IF EXISTS "${role}"`);
+    }
   });
 
   it('the MFA check fails while passkeys aren’t enforced, and names admins without one', async () => {
