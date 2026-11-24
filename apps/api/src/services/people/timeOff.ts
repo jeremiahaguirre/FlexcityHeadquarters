@@ -9,7 +9,7 @@
  *   declining one requires a written reason, which is audited.
  */
 import type { TimeOffType } from '../../generated/prisma/client.js';
-import { type Tx, audit } from '../../lib/db.js';
+import { type Tx, advisoryLock, audit } from '../../lib/db.js';
 import { HttpError, badRequest, conflict, forbidden, invalid, notFound } from '../../lib/errors.js';
 import { lieuAvailable, lieuPolicy } from '../payroll/lieu.js';
 import { readSettings } from '../payroll/payRuns.js';
@@ -67,6 +67,8 @@ export async function requestTimeOff(
     where: { userId, status: { in: ['PENDING', 'APPROVED'] }, startsAt: { lt: input.endsAt }, endsAt: { gt: input.startsAt } },
   });
   if (overlapping) throw conflict('TIME_OFF_OVERLAPS', 'You already have time off requested for part of this period.');
+  // A past day (a sick day entered afterwards) in a pay period already approved or paid: say so now, not at approval.
+  if (input.startsAt < new Date()) await assertLeavePeriodOpen(tx, userId, input.startsAt, input.endsAt);
   if (input.type === 'LIEU') {
     const policy = lieuPolicy(readSettings((await tx.tenant.findFirstOrThrow({ select: { payrollSettings: true } })).payrollSettings));
     if (!policy.enabled) throw badRequest('Your organization doesn’t use time in lieu.');
@@ -92,6 +94,12 @@ export async function requestTimeOff(
   return { request: req, affectedShifts: affected.length, events };
 }
 
+/** Locks a time-off request's row, so two changes to it run one after the other. */
+async function lockRequest(tx: Tx, id: string) {
+  await tx.$queryRaw`SELECT id FROM "TimeOffRequest" WHERE id = ${id}::uuid FOR UPDATE`;
+  return tx.timeOffRequest.findUnique({ where: { id } });
+}
+
 /**
  * Shifts approving this leave took the person off (and posted to the board), from `from` on:
  * the ones still open on the board go back to them; the ones a coworker took (or claimed, waiting
@@ -101,15 +109,22 @@ async function giveBackShifts(tx: Tx, r: { userId: string; releasedShiftIds: str
   const since = new Date(Math.max(from.getTime(), Date.now()));
   const restored: string[] = [];
   const taken: string[] = [];
-  for (const shiftId of r.releasedShiftIds) {
-    const s = await tx.shift.findUnique({ where: { id: shiftId }, select: { id: true, userId: true, status: true, startsAt: true } });
+  // In a fixed order, each under the shift's own lock (the one a claim on the board takes), then a
+  // compare-and-set: a coworker's claim that got there first keeps the shift.
+  for (const shiftId of [...r.releasedShiftIds].sort()) {
+    await advisoryLock(tx, `shift:${shiftId}`);
+    const s = await tx.shift.findUnique({ where: { id: shiftId }, select: { id: true, userId: true, status: true, startsAt: true, version: true } });
     if (!s || s.status === 'CANCELLED' || s.startsAt < since) continue;
     if (s.userId !== null || (await tx.shiftOffer.count({ where: { shiftId, status: 'PENDING_APPROVAL' } }))) {
       if (s.userId !== r.userId) taken.push(shiftId);
       continue;
     }
+    const { count } = await tx.shift.updateMany({ where: { id: shiftId, userId: null, version: s.version }, data: { userId: r.userId, version: { increment: 1 }, conflictReason: null } });
+    if (count !== 1) {
+      taken.push(shiftId);
+      continue;
+    }
     await tx.shiftOffer.updateMany({ where: { shiftId, status: 'OPEN' }, data: { status: 'CANCELLED' } });
-    await tx.shift.update({ where: { id: shiftId }, data: { userId: r.userId, version: { increment: 1 }, conflictReason: null } });
     restored.push(shiftId);
   }
   return { restored, taken };
@@ -127,8 +142,8 @@ async function leaveWatchers(tx: Tx, tenantId: string, r: { userId: string; deci
  * that are still open on the board come back to them, and the approvers are told what changed
  * (and which shifts a coworker has already taken).
  */
-export async function cancelTimeOff(tx: Tx, userId: string, id: string) {
-  const r = await tx.timeOffRequest.findUnique({ where: { id } });
+export async function cancelTimeOff(tx: Tx, userId: string, id: string, by: { actorId?: string; audit?: boolean } = {}) {
+  const r = await lockRequest(tx, id);
   if (!r || r.userId !== userId) throw notFound('Time-off request');
   if (r.status === 'CANCELLED' || r.status === 'DENIED') throw conflict('NOT_ACTIVE', 'This request is already closed.');
   if (r.status === 'APPROVED' && r.startsAt <= new Date()) throw conflict('ALREADY_STARTED', 'Time off that has started can only be changed by a supervisor.');
@@ -144,7 +159,8 @@ export async function cancelTimeOff(tx: Tx, userId: string, id: string) {
       tenantId: r.tenantId,
       drafts: to.map((u) => ({ userId: u, type: 'time_off_cancelled', params: { requestId: id, kind: r.type, name: `${who.firstName} ${who.lastName}`, restored: shifts.restored.length, taken: shifts.taken.length }, link: '/manage/approvals' })),
     });
-    await audit(tx, { tenantId: r.tenantId, actorId: userId, action: 'timeoff.cancel', entity: 'TimeOffRequest', entityId: id, before: { status: r.status }, after: { restoredShifts: shifts.restored, takenShifts: shifts.taken } });
+    // The public API writes its own row (the key is the actor), so it asks for none here.
+    if (by.audit !== false) await audit(tx, { tenantId: r.tenantId, actorId: by.actorId ?? userId, action: 'timeoff.cancel', entity: 'TimeOffRequest', entityId: id, before: { status: r.status }, after: { restoredShifts: shifts.restored, takenShifts: shifts.taken } });
   }
   return { request, restoredShifts: shifts.restored.length, takenShifts: shifts.taken.length, events };
 }
@@ -179,7 +195,7 @@ export async function reviseTimeOff(
   id: string,
   change: { action: 'END_EARLY' | 'CANCEL'; endsAt?: Date; reason: string },
 ) {
-  const r = await tx.timeOffRequest.findUnique({ where: { id } });
+  const r = await lockRequest(tx, id);
   if (!r) throw notFound('Time-off request');
   if (r.userId === actor.userId) throw new HttpError(403, 'OWN_REQUEST', 'You can’t change your own time off. Another supervisor has to.');
   if (r.status !== 'APPROVED') throw conflict('LEAVE_NOT_APPROVED', 'Only approved time off can be changed this way.');
@@ -192,8 +208,9 @@ export async function reviseTimeOff(
     endsAt = change.endsAt;
   }
   const from = change.action === 'CANCEL' ? r.startsAt : endsAt;
-  // The part that goes away must not be in a pay period already paid.
-  await assertLeavePeriodOpen(tx, r.userId, from, r.endsAt);
+  // The part that goes away must not be in a pay period already paid. Ending early also measures the
+  // hours again for the whole request (all paid in the run holding its first day), so then all of it.
+  await assertLeavePeriodOpen(tx, r.userId, change.action === 'END_EARLY' && r.chargedHours != null ? r.startsAt : from, r.endsAt);
   const shifts = await giveBackShifts(tx, r, from);
   // Leave hours for what is left: the shifts it still covers (released ones included), as at approval.
   let kept: ReturnType<typeof leaveHoursOff> | null = null;
@@ -235,10 +252,11 @@ export async function decideTimeOff(
   decision: 'APPROVE' | 'DENY',
   note?: string | null,
 ) {
-  const r = await tx.timeOffRequest.findUnique({ where: { id } });
+  const r = await lockRequest(tx, id);
   if (!r) throw notFound('Time-off request');
   if (r.userId === actor.userId) throw forbidden('You cannot decide your own request.');
   if (r.status !== 'PENDING') throw conflict('NOT_PENDING', 'This request has already been decided.');
+  if (decision === 'APPROVE') await assertLeavePeriodOpen(tx, r.userId, r.startsAt, r.endsAt);
   if (decision === 'DENY' && PROTECTED.has(r.type) && !note?.trim()) {
     throw badRequest('Statutory sick days and protected leave usually cannot be refused. Record the reason to decline.');
   }

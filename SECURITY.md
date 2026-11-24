@@ -237,7 +237,7 @@ those the file names in `requirePermission(...)` or checks inline.
 | `apps/api/src/routes/accommodation.ts` | org | accommodation.manage | |
 | `apps/api/src/routes/accounting.ts` | org | accounting.manage | |
 | `apps/api/src/routes/applications.ts` | public, org | jobs.manage, users.write | Anonymous résumé upload |
-| `apps/api/src/routes/attendance.ts` | org | availability.self, schedule.write, timeclock.review, timeoff.approve, timeoff.self | |
+| `apps/api/src/routes/attendance.ts` | org | availability.self, leave.manage, schedule.write, timeclock.review, timeoff.approve, timeoff.self | |
 | `apps/api/src/routes/auth.ts` | public | none (sign-in); `tenant.configure` decides who may still sign in with a password to a closed or single-sign-on-only organization (`apps/api/src/routes/auth.ts:158`) | 2.4 |
 | `apps/api/src/routes/benchmarks.ts` | org | reliability.read, tenant.configure | |
 | `apps/api/src/routes/benefits.ts` | org | benefits.manage | |

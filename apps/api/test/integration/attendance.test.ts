@@ -230,4 +230,96 @@ describe('approved time off in a paid pay period', () => {
       await owner.payRun.update({ where: { id: run.id }, data: { status: 'VOID' } });
     }
   });
+
+  const paidRunOn = async (dayOffset: number) => {
+    const supId = (await owner.user.findFirstOrThrow({ where: { email: 'sup@theta.test' } })).id;
+    const day = at(dayOffset, 20).toISOString().slice(0, 10);
+    return owner.payRun.create({ data: { tenantId: t.tenant.id, periodStart: new Date(`${day}T00:00:00Z`), periodEnd: new Date(`${day}T00:00:00Z`), payDate: new Date(`${day}T00:00:00Z`), periodsPerYear: 26, status: 'PAID', preparedById: supId } });
+  };
+  const person = async (first: string) => {
+    const u = await owner.user.create({ data: { tenantId: t.tenant.id, roles: ['STAFF'], employmentStatus: 'PART_TIME', firstName: first, lastName: 'theta', email: `${first.toLowerCase()}@theta.test` } });
+    await owner.userPosition.create({ data: { tenantId: t.tenant.id, userId: u.id, positionId: t.position.id } });
+    return { id: u.id, token: await signAccessToken({ sub: u.id, tid: t.tenant.id, roles: ['STAFF'] }) };
+  };
+
+  it('leave that started in a paid period can’t be ended early: that would change the hours already paid', async () => {
+    const u = await person('Ivy');
+    const leave = await owner.timeOffRequest.create({ data: { tenantId: t.tenant.id, userId: u.id, type: 'VACATION', status: 'APPROVED', startsAt: at(-12, 8), endsAt: at(3, 8), chargedHours: 80 } });
+    const run = await paidRunOn(-11);
+    try {
+      // Only the days after the new end go away, and they're not in the paid period, but the hours are measured again for all of it.
+      const r = await call(sup).post(`/api/time-off/${leave.id}/revise`, { action: 'END_EARLY', endsAt: at(1, 8).toISOString(), reason: 'Back early' });
+      expect(r.status).toBe(409);
+      expect(r.body.code).toBe('PERIOD_PAID');
+      expect(Number((await owner.timeOffRequest.findUniqueOrThrow({ where: { id: leave.id } })).chargedHours)).toBe(80);
+    } finally {
+      await owner.payRun.update({ where: { id: run.id }, data: { status: 'VOID' } });
+    }
+  });
+
+  it('a past sick day in a paid period is refused when asked for, and can’t be approved', async () => {
+    const u = await person('Jo');
+    const run = await paidRunOn(-11);
+    try {
+      const asked = await call(u.token).post('/api/me/time-off', { type: 'SICK', startsAt: at(-11, 12), endsAt: at(-11, 20) });
+      expect(asked.status).toBe(409);
+      expect(asked.body.code).toBe('PERIOD_PAID');
+      // One asked for before the period was paid.
+      const pending = await owner.timeOffRequest.create({ data: { tenantId: t.tenant.id, userId: u.id, type: 'SICK', status: 'PENDING', startsAt: at(-11, 12), endsAt: at(-11, 20) } });
+      const d = await call(sup).post(`/api/time-off/${pending.id}/decision`, { decision: 'APPROVE' });
+      expect(d.status).toBe(409);
+      expect(d.body.code).toBe('PERIOD_PAID');
+      expect((await owner.timeOffRequest.findUniqueOrThrow({ where: { id: pending.id } })).status).toBe('PENDING');
+    } finally {
+      await owner.payRun.update({ where: { id: run.id }, data: { status: 'VOID' } });
+    }
+  });
+});
+
+describe('changing approved time off at the same moment as something else', () => {
+  const person = async (first: string) => {
+    const u = await owner.user.create({ data: { tenantId: t.tenant.id, roles: ['STAFF'], employmentStatus: 'PART_TIME', firstName: first, lastName: 'theta', email: `${first.toLowerCase()}@theta.test` } });
+    await owner.userPosition.create({ data: { tenantId: t.tenant.id, userId: u.id, positionId: t.position.id } });
+    return { id: u.id, token: await signAccessToken({ sub: u.id, tid: t.tenant.id, roles: ['STAFF'] }) };
+  };
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  it('a shift a coworker is claiming while the leave is cancelled stays the coworker’s', async () => {
+    const g = await person('Kit');
+    const shift = await owner.shift.create({ data: { tenantId: t.tenant.id, facilityId: t.facility.id, positionId: t.position.id, userId: g.id, status: 'PUBLISHED', startsAt: at(70, 16), endsAt: at(70, 20) } });
+    const r = await call(g.token).post('/api/me/time-off', { type: 'VACATION', startsAt: at(70, 0), endsAt: at(71, 0) });
+    expect((await call(sup).post(`/api/time-off/${r.body.request.id}/decision`, { decision: 'APPROVE' })).body.reopenedShifts).toBe(1);
+    let cancelling!: Promise<request.Response>;
+    // A coworker's claim, part-way through (as claimOffer does it: the shift's lock, then the writes).
+    await owner.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`shift:${shift.id}`}, 0))`;
+      await tx.shift.update({ where: { id: shift.id }, data: { userId: guardId, version: { increment: 1 } } });
+      await tx.shiftOffer.updateMany({ where: { shiftId: shift.id, status: 'OPEN' }, data: { status: 'COMPLETED', claimedById: guardId } });
+      cancelling = call(g.token).post(`/api/me/time-off/${r.body.request.id}/cancel`).then((x) => x);
+      await pause(600);
+    }, { timeout: 20_000 });
+    const c = await cancelling;
+    expect(c.status).toBe(200);
+    expect(c.body).toMatchObject({ restoredShifts: 0, takenShifts: 1 });
+    expect((await owner.shift.findUniqueOrThrow({ where: { id: shift.id } })).userId).toBe(guardId);
+  });
+
+  it('two supervisors revoking the same leave at once: one change, one notice', async () => {
+    const g = await person('Lou');
+    const leave = await owner.timeOffRequest.create({ data: { tenantId: t.tenant.id, userId: g.id, type: 'VACATION', status: 'APPROVED', startsAt: at(80, 0), endsAt: at(81, 0) } });
+    const s2 = await owner.user.create({ data: { tenantId: t.tenant.id, roles: ['AQUATIC_SUPERVISOR'], employmentStatus: 'FULL_TIME', firstName: 'Other', lastName: 'Sup', email: 'sup-revise@theta.test' } });
+    const sup2 = await signAccessToken({ sub: s2.id, tid: t.tenant.id, roles: ['AQUATIC_SUPERVISOR'] });
+    let first!: Promise<request.Response>;
+    let second!: Promise<request.Response>;
+    // Both arrive while something else holds the request's row (both read it as approved before either writes).
+    await owner.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "TimeOffRequest" WHERE id = ${leave.id}::uuid FOR UPDATE`;
+      first = call(sup).post(`/api/time-off/${leave.id}/revise`, { action: 'CANCEL', reason: 'Approved by mistake' }).then((x) => x);
+      second = call(sup2).post(`/api/time-off/${leave.id}/revise`, { action: 'CANCEL', reason: 'Not needed any more' }).then((x) => x);
+      await pause(800);
+    }, { timeout: 20_000 });
+    const [a, b] = await Promise.all([first, second]);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    expect(await owner.auditLog.count({ where: { action: 'timeoff.revoke', entityId: leave.id } })).toBe(1);
+  });
 });
