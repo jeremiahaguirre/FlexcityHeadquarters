@@ -196,13 +196,14 @@ export async function reviseTimeOff(
   await assertLeavePeriodOpen(tx, r.userId, from, r.endsAt);
   const shifts = await giveBackShifts(tx, r, from);
   // Leave hours for what is left: the shifts it still covers (released ones included), as at approval.
-  let kept: ReturnType<typeof leaveHoursFrom> | null = null;
+  let kept: ReturnType<typeof leaveHoursOff> | null = null;
   if (change.action === 'END_EARLY') {
     const covered = await tx.shift.findMany({
       where: { status: { not: 'CANCELLED' }, startsAt: { lt: endsAt }, endsAt: { gt: r.startsAt }, OR: [{ id: { in: r.releasedShiftIds } }, { userId: r.userId }] },
       select: { startsAt: true, endsAt: true },
     });
-    kept = leaveHoursFrom({ startsAt: r.startsAt, endsAt }, covered, await personLeaveTimeZone(tx, r.userId, r.startsAt));
+    // Measured as at approval: holidays and closure days the person is off for aren't charged.
+    kept = leaveHoursOff({ startsAt: r.startsAt, endsAt }, covered, await personLeaveTimeZone(tx, r.userId, r.startsAt), await personLeaveDaysOff(tx, r.userId, r.startsAt, endsAt));
   }
   await tx.timeOffRequest.update({
     where: { id },
