@@ -778,7 +778,8 @@
     "CERT_CHANGED": "L’employé a modifié cette inscription depuis que vous l’avez ouverte. Vérifiez-la de nouveau.",
     "CERT_SHARED": "Ce certificat est commun à toutes les organisations et ne peut pas être modifié ici.",
     "CERT_EXISTS": "Un certificat porte déjà ce nom.",
-    "UNKNOWN_STARTER_CERT": "Ce certificat ne figure pas dans la liste de départ. Rechargez la page et réessayez."
+    "UNKNOWN_STARTER_CERT": "Ce certificat ne figure pas dans la liste de départ. Rechargez la page et réessayez.",
+    "NOT_UNION_MEMBER": "Les RH n’ont pas indiqué cette personne comme membre du syndicat dans son dossier. Demandez aux RH de le faire, puis ajoutez-la."
   },
   "timeclock": {
     "title": "Horodateur",
@@ -2127,7 +2128,8 @@
     "added": "{{name}} a été ajouté à la section",
     "makeSteward": "Nommer délégué",
     "madeSteward": "{{name}} est maintenant délégué",
-    "search": "Rechercher par nom"
+    "search": "Rechercher par nom",
+    "membersHelp": "Le personnel que les RH ont indiqué comme membre du syndicat, et toutes les personnes déjà dans cette section locale. Les RH cochent « membre du syndicat » dans le dossier de la personne; c’est ce qui lui donne le menu Espace syndical."
   },
   "platform": {
     "home": "Accueil de la console Dev FH",

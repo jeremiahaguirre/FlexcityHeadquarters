@@ -9,7 +9,7 @@
  * Not a guarantee of legal privilege; see db/union_hub.sql.
  */
 import pg from 'pg';
-import { forbidden } from '../../lib/errors.js';
+import { conflict, forbidden } from '../../lib/errors.js';
 import { type KeyProvider, open, seal } from '../crypto/envelope.js';
 
 export class UnionHub {
@@ -53,13 +53,18 @@ export class UnionHub {
     return id;
   }
 
-  /** Stewards add members of their own organization. */
+  /**
+   * Stewards add members of their own organization, among the staff HR marked as union members:
+   * that flag is what gives a person the Union menu (routes/staff.ts), so an unmarked person
+   * added here would have access but no way in.
+   */
   async addMember(tenantId: string, localId: string, stewardId: string, userId: string, isSteward: boolean) {
     return this.withLocal(localId, stewardId, async function addMember(c) {
       const me = await c.query('SELECT is_steward FROM union_hub.member_access WHERE local_id = $1 AND user_id = $2', [localId, stewardId]);
       if (!me.rows[0]?.is_steward) throw forbidden('Only stewards can add members.');
-      const person = await c.query('SELECT 1 FROM union_hub.staff_directory WHERE id = $1', [userId]);
+      const person = await c.query<{ union_member: boolean }>('SELECT union_member FROM union_hub.staff_directory WHERE id = $1', [userId]);
       if (person.rowCount === 0) throw forbidden('That person is not on this organization’s staff.');
+      if (!person.rows[0]!.union_member) throw conflict('NOT_UNION_MEMBER', 'HR hasn’t marked this person as a union member on their staff record.');
       await c.query(
         `INSERT INTO union_hub.member_access (local_id, user_id, is_steward) VALUES ($1, $2, $3)
          ON CONFLICT (local_id, user_id) DO UPDATE SET is_steward = EXCLUDED.is_steward`,
@@ -68,7 +73,7 @@ export class UnionHub {
     }, tenantId);
   }
 
-  /** Stewards pick people to add from their organization's staff. */
+  /** Stewards pick people to add from their organization's staff HR marked as union members, plus everyone already in the local. */
   async directory(tenantId: string, localId: string, stewardId: string) {
     return this.withLocal(localId, stewardId, async function directory(c) {
       const me = await c.query('SELECT is_steward FROM union_hub.member_access WHERE local_id = $1 AND user_id = $2', [localId, stewardId]);
@@ -76,6 +81,7 @@ export class UnionHub {
       const r = await c.query<{ id: string; first_name: string; last_name: string; member: boolean; is_steward: boolean | null }>(
         `SELECT d.id, d.first_name, d.last_name, m.user_id IS NOT NULL AS member, m.is_steward
            FROM union_hub.staff_directory d LEFT JOIN union_hub.member_access m ON m.user_id = d.id AND m.local_id = $1
+          WHERE d.union_member OR m.user_id IS NOT NULL
           ORDER BY d.last_name, d.first_name`,
         [localId],
       );

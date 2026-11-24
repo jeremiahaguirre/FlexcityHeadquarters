@@ -778,7 +778,8 @@
     "CERT_SHARED": "This certificate is shared by every organization and can’t be changed here.",
     "CERT_ORG_WIDE": "Correcting the certificate list changes it for every department. Ask HR.",
     "CERT_EXISTS": "There’s already a certificate with that name.",
-    "UNKNOWN_STARTER_CERT": "That certificate isn’t on the starter list. Reload the page and try again."
+    "UNKNOWN_STARTER_CERT": "That certificate isn’t on the starter list. Reload the page and try again.",
+    "NOT_UNION_MEMBER": "HR hasn’t marked this person as a union member on their staff record. Ask HR to set it, then add them."
   },
   "timeclock": {
     "title": "Timeclock",
@@ -2127,7 +2128,8 @@
     "added": "{{name}} added to the local",
     "makeSteward": "Make steward",
     "madeSteward": "{{name}} is now a steward",
-    "search": "Search by name"
+    "search": "Search by name",
+    "membersHelp": "Staff HR has marked as union members, and everyone already in this local. HR sets the union member flag on the staff record; it’s what gives a person the Union hub menu item."
   },
   "platform": {
     "home": "FH Dev console home",

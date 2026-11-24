@@ -54,6 +54,8 @@ describe('union hub', () => {
     expect(th.status).toBe(201);
     threadId = th.body.id;
     expect((await call(member).get(`/api/union/locals/${localId}/threads`)).status).toBe(403);
+    // HR marks union members on the staff record; that flag is what gives them the Union menu.
+    await owner.user.update({ where: { id: t.users[1]!.id }, data: { unionMember: true } });
     expect((await call(steward).post(`/api/union/locals/${localId}/members`, { userId: t.users[1]!.id })).status).toBe(204);
   });
 
@@ -86,6 +88,25 @@ describe('union hub', () => {
     expect(dir.body.find((p: { id: string }) => p.id === t.users[1]!.id)).toMatchObject({ member: true, isSteward: false });
     expect(dir.body.some((p: { id: string }) => p.id === other.users[0]!.id)).toBe(false);
     expect((await call(member).get(`/api/union/locals/${localId}/directory`)).status).toBe(403);
+  });
+
+  it('lists and adds only staff HR marked as union members, so every member gets the Union menu', async () => {
+    const newcomer = await owner.user.create({ data: { tenantId: t.tenant.id, roles: ['STAFF'], employmentStatus: 'PART_TIME', firstName: 'Newcomer', lastName: 'xi', email: 'newcomer@xi.test' } });
+    const listed = async () => (await call(steward).get(`/api/union/locals/${localId}/directory`)).body.some((p: { id: string }) => p.id === newcomer.id);
+    expect(await listed()).toBe(false);
+    const refused = await call(steward).post(`/api/union/locals/${localId}/members`, { userId: newcomer.id });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('NOT_UNION_MEMBER');
+    const tok = await signAccessToken({ sub: newcomer.id, tid: t.tenant.id, roles: ['STAFF'] });
+    expect((await call(tok).get('/api/union/locals')).body).toEqual([]);
+    // HR sets the flag: listed, added, and the menu permission follows.
+    await owner.user.update({ where: { id: newcomer.id }, data: { unionMember: true } });
+    expect(await listed()).toBe(true);
+    expect((await call(steward).post(`/api/union/locals/${localId}/members`, { userId: newcomer.id })).status).toBe(204);
+    expect((await call(tok).get('/api/me')).body.permissions).toContain('union.hub');
+    // People already in the hub stay listed, so a steward still sees everyone with access.
+    await owner.user.update({ where: { id: newcomer.id }, data: { unionMember: false } });
+    expect(await listed()).toBe(true);
   });
 
   it('shows the seniority roster to members', async () => {
