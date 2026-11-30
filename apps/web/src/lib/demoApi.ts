@@ -17,6 +17,7 @@ import { loadSession, saveSession, sessionRead, sessionWrite } from './demoSessi
 import type { Board } from './planner';
 import type { FillWeek } from './fill';
 import type { TemplatesView } from './shiftTemplates';
+import { liveTimes } from './demoLive';
 
 const FACILITY = { name: 'Lakeview Aquatic Centre', timezone: 'America/Vancouver' };
 const OFFSET = '-07:00';
@@ -227,7 +228,8 @@ async function answer<T>(path: string, init: { method?: string; body?: unknown }
   if (method === 'GET') {
     const body = data.get(path);
     if (body === undefined) throw new ApiError(404, 'NOT_IN_DEMO', 'This feature is not available in the demo.');
-    return sessionRead(session, path, body) as T;
+    // An open punch or a running lone-work session runs up to now (the French sample text is applied in demoApi above).
+    return liveTimes(path, sessionRead(session, path, body)) as T;
   }
 
   // Changes look like they worked, but nothing is kept (the banner says so).
