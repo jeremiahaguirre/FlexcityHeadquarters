@@ -363,3 +363,31 @@ describe('review round 2', () => {
     expect([(await leaveHours('2027-05-09', null)).hours, (await leaveHours('2027-05-16', null)).hours]).toEqual([8, 8]);
   });
 });
+
+describe('review round 3: whole organization decided per capability', () => {
+  it('in a city without departments, leave.manage from a facility-limited role beside built-in roles can’t define kinds; a pay code needs pay-code rights for the whole organization', async () => {
+    const c = await seedTenant('leavetypesc', 1);
+    const tid = c.tenant.id;
+    const mk = async (name: string, roles: ('HEAD_LIFEGUARD' | 'STAFF' | 'EMPLOYEE')[], wide: string[], narrow: string[]) => {
+      const u = await owner.user.create({ data: { tenantId: tid, roles, employmentStatus: 'FULL_TIME', firstName: name, lastName: 'C', email: `${name}@leavetypesc.test` } });
+      const roles2: Array<{ perms: string[]; scopeFacilityIds: string[] }> = [{ perms: wide, scopeFacilityIds: [] }, { perms: narrow, scopeFacilityIds: [c.facility.id] }];
+      for (const { perms, scopeFacilityIds } of roles2) {
+        if (!perms.length) continue;
+        const r = await owner.customRole.create({ data: { tenantId: tid, name: `${name} ${perms.join(' ')}`, permissions: perms, scopeFacilityIds } });
+        await owner.userCustomRole.create({ data: { tenantId: tid, userId: u.id, customRoleId: r.id } });
+      }
+      return signAccessToken({ sub: u.id, tid, roles, aat: now(), mfa: true });
+    };
+    const lead = await mk('lead', ['HEAD_LIFEGUARD', 'STAFF'], [], ['leave.manage', 'tenant.configure']);
+    const payClerk = await mk('clerk', ['EMPLOYEE'], ['leave.manage'], ['payroll.approve']);
+    forgetCustomPermissions(tid);
+    const post = (token: string, body: object) => request(server).post('/api/settings/leave-types').set('x-tenant-subdomain', 'leavetypesc').auth(token, { type: 'bearer' }).send(body);
+    // main's guard already refuses the rest of settings to the facility-limited lead.
+    expect((await request(server).get('/api/settings').set('x-tenant-subdomain', 'leavetypesc').auth(lead, { type: 'bearer' })).body.code).toBe('WHOLE_ORGANIZATION_ONLY');
+    expect((await post(lead, { name: 'Jury duty', nameFr: 'Fonctions de juré', paid: true, hasBalance: false, payCode: 'JRY' })).status).toBe(403);
+    // leave.manage for the whole organization, pay approval for one facility: a kind, but no pay code.
+    expect((await post(payClerk, { name: 'Jury duty', nameFr: 'Fonctions de juré', paid: true, hasBalance: false, payCode: 'JRY' })).body.code).toBe('LEAVE_PAY_CODE_NOT_YOURS');
+    expect((await post(payClerk, { name: 'Jury duty', nameFr: 'Fonctions de juré', paid: true, hasBalance: false })).status).toBe(201);
+    expect(await owner.leaveType.count({ where: { tenantId: tid, payCode: 'JRY' } })).toBe(0);
+  });
+});

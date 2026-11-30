@@ -5,7 +5,7 @@
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import { type AuthContext, authOf, requireFeature, requirePermission } from '../auth/middleware.js';
+import { type AuthContext, authOf, holdsForWholeOrganization, requireFeature, requirePermission } from '../auth/middleware.js';
 import { audit, withTenant } from '../lib/db.js';
 import { HttpError, forbidden, notFound } from '../lib/errors.js';
 import { chainOf, leaveTypes } from '../services/people/leaveTypes.js';
@@ -52,8 +52,9 @@ const codeOf = (name: string) => name.normalize('NFD').replace(/[̀-ͯ]/g, '').t
  * departments. An export pay code also needs whoever maps pay codes (tenant.configure) or approves pay.
  */
 function checkWho(a: AuthContext, payCode: { from: string | null; to: string | null }) {
-  if (a.scope) throw forbidden('Kinds of leave are set by HR for the whole organization.');
-  if (payCode.from !== payCode.to && !a.permissions.has('tenant.configure') && !a.permissions.has('payroll.approve')) {
+  // Decided per capability (main's whole-organization guard): held for the whole organization, not through a limited role.
+  if (!holdsForWholeOrganization(a, 'leave.manage')) throw forbidden('Kinds of leave are set by HR for the whole organization.');
+  if (payCode.from !== payCode.to && !holdsForWholeOrganization(a, 'tenant.configure') && !holdsForWholeOrganization(a, 'payroll.approve')) {
     throw new HttpError(403, 'LEAVE_PAY_CODE_NOT_YOURS', 'Only people who set pay codes or approve pay runs can change a pay code.');
   }
 }

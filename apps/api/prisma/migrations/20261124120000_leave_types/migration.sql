@@ -1,7 +1,8 @@
 -- City-defined leave types (expand only: nothing is dropped or renamed).
 -- LeaveEntitlement.type becomes optional (the organization's own types have none); every existing
--- row keeps its value. The six system types are seeded for every organization and existing requests
--- and entitlements are linked to them, so balances and behaviour stay exactly as they were. Old app
+-- row keeps its value. The six system types are seeded for every organization; existing requests
+-- and entitlements stay unlinked (leaveTypeId null) and count for their built-in kind by their type,
+-- so balances and behaviour stay exactly as they were. Old app
 -- versions keep reading and writing "type" as before during a rolling deploy.
 
 -- AlterEnum

@@ -169,7 +169,7 @@ export function openApiSpec() {
           id: uuid,
           person_id: uuid,
           type: { ...snakeEnum(TIME_OFF_TYPES), description: 'The built-in type; "other" for the organization’s own leave types (see leave_type).' },
-          leave_type: nullable(obj({ id: uuid, code: str(), name: str(), name_fr: str() })),
+          leave_type: { ...nullable(obj({ id: uuid, code: str(), name: str(), name_fr: str() })), description: 'The kind of leave; null on requests made before kinds of leave existed (their type says the kind).' },
           status: snakeEnum(['pending', 'approved', 'denied', 'cancelled']),
           starts_at: ts,
           ends_at: ts,
