@@ -1,10 +1,26 @@
 /**
- * The demo's sample text in French. The recordings (demo-fixtures) were made in English, so a
- * French screen would show people's notes, messages and announcements in English. In the real app
- * that text is whatever people typed; in the demo it reads as a French workplace would write it.
- * Names, places, programs, certifying bodies and legal citations stay as they are.
+ * The static demo's sample city, in French. The recordings (demo-fixtures/) hold what the sample city
+ * wrote itself, in English: its announcements and the names of its sites. A real city writes these in
+ * its own language; in the demo, someone who switches to French sees them in French too, so the screens
+ * aren't half English. Only whole strings listed here change; screen labels translate themselves.
  */
+import { LOCALE_COOKIE, type Locale, normalizeLocale } from './i18n';
+
+const SAMPLE_CITY = 'City of Lakeview (demo)';
+
+/** Every sample string the demo shows in French (exported for the tests that keep it in step with the recordings). */
 export const DEMO_FRENCH: Record<string, string> = {
+  [SAMPLE_CITY]: 'Ville de Lakeview (démo)',
+  'Lakeview Aquatic Centre': 'Centre aquatique Lakeview',
+  'Willow Cove Beach': 'Plage Willow Cove',
+  'Water Treatment Plant': 'Usine de traitement de l’eau',
+  'Annual shutdown starts Monday': 'La fermeture annuelle commence lundi',
+  'The leisure pool closes Monday at 6 a.m. for two weeks of maintenance. Lane swim moves to the main tank. Check your schedule for changes.':
+    'La piscine récréative ferme lundi à 6 h pour deux semaines d’entretien. Les longueurs se font dans le bassin principal. Vérifiez votre horaire.',
+  'Benefits enrolment closes Friday': 'Fin de l’inscription aux avantages sociaux vendredi',
+  'Make your dental and health choices in the app by Friday at 4:30 p.m.': 'Faites vos choix d’assurance dentaire et maladie dans l’appli d’ici vendredi 16 h 30.',
+
+  // People’s notes, messages, surveys and the rest of the sample text.
   // Pulse surveys
   'How was your work week?': 'Comment s’est passée votre semaine de travail?',
   'I feel safe raising concerns with my supervisor.': 'Je me sens à l’aise de faire part de mes préoccupations à mon superviseur.',
@@ -26,13 +42,8 @@ export const DEMO_FRENCH: Record<string, string> = {
 
   // Announcements and policies
   'Respectful workplace policy': 'Politique sur le milieu de travail respectueux',
-  'Benefits enrolment closes Friday': 'L’inscription aux avantages sociaux se termine vendredi',
-  'Annual shutdown starts Monday': 'La fermeture annuelle commence lundi',
   'Everyone has the right to a workplace free of harassment and violence. Report concerns to your supervisor or HR; reports are handled confidentially and promptly.':
     'Chacun a droit à un milieu de travail exempt de harcèlement et de violence. Signalez vos préoccupations à votre superviseur ou aux RH; les signalements sont traités rapidement et en toute confidentialité.',
-  'The leisure pool closes Monday at 6 a.m. for two weeks of maintenance. Lane swim moves to the main tank. Check your schedule for changes.':
-    'La piscine récréative ferme lundi à 6 h pour deux semaines d’entretien. La nage en couloirs passe au grand bassin. Vérifiez votre horaire pour les changements.',
-  'Make your dental and health choices in the app by Friday at 4:30 p.m.': 'Faites vos choix d’assurance dentaire et maladie dans l’application d’ici vendredi 16 h 30.',
   'Pool safety plan 2026': 'Plan de sécurité de la piscine 2026',
   'Every guard on deck carries a rescue tube and wears the guard uniform.\n\nRotate every 30 minutes; never leave a station unattended.\n\nReport every first-aid incident before the end of the shift.\n\nThe head guard checks the AED and first-aid kit at opening.':
     'Chaque sauveteur sur la plage de la piscine porte un tube de sauvetage et l’uniforme de sauveteur.\n\nRotation toutes les 30 minutes; ne laissez jamais un poste sans surveillance.\n\nSignalez chaque incident de premiers soins avant la fin du quart.\n\nLe chef sauveteur vérifie le DEA et la trousse de premiers soins à l’ouverture.',
@@ -158,15 +169,21 @@ export const DEMO_FRENCH: Record<string, string> = {
   'National Lifeguard (Waterfront)': 'Sauveteur national (plage)',
 };
 
-/** Whether the screen is in French (the app sets <html lang>). */
-export function screenIsFrench(): boolean {
-  return typeof document !== 'undefined' && document.documentElement.lang.toLowerCase().startsWith('fr');
+/** The language the demo is showing: the saved choice (set by the language switch or ?lang=). */
+export function demoLocale(): Locale {
+  if (typeof document === 'undefined') return 'en-CA';
+  const saved = document.cookie.split('; ').find((c) => c.startsWith(`${LOCALE_COOKIE}=`))?.split('=')[1];
+  return normalizeLocale(saved);
 }
 
-/** A recorded answer with its sample text in French. Only whole strings are replaced. */
-export function inFrench<T>(value: T): T {
-  if (typeof value === 'string') return (DEMO_FRENCH[value] ?? value) as T;
-  if (Array.isArray(value)) return value.map((v) => inFrench(v)) as T;
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, inFrench(v)])) as T;
-  return value;
+/** A copy of a recorded response with the sample city's own words in French. The recording is not changed. */
+export function frenchSample<T>(body: T): T {
+  if (typeof body === 'string') return (DEMO_FRENCH[body] ?? body) as T;
+  if (Array.isArray(body)) return body.map((v) => frenchSample(v)) as T;
+  // Plain records only: a download (Blob) or anything else passes through untouched.
+  if (body && typeof body === 'object' && Object.getPrototypeOf(body) === Object.prototype) {
+    return Object.fromEntries(Object.entries(body).map(([k, v]) => [k, frenchSample(v)])) as T;
+  }
+  return body;
 }
+

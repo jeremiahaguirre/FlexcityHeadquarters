@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadFixtures } from './demoFixtures';
-import { DEMO_FRENCH, inFrench } from './demoFrench';
+import { DEMO_FRENCH, frenchSample as inFrench } from './demoFrench';
 import { OPEN_PUNCH_MINUTES, liveTimes } from './demoLive';
 import guard from './demo-fixtures/guard.json';
 import hr from './demo-fixtures/hr.json';
