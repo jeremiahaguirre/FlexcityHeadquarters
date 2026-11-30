@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Builds the four 20.0 s "hook" cuts with their audio, their contact sheets, and checks them with ffprobe.
-# Needs node with Playwright (Chromium) and ffmpeg. Run from anywhere: bash marketing/google-flow-ad/render/build.sh
+# Needs node with Playwright (Chromium), ffmpeg, and python3 with numpy and Pillow (accumulate.py, the motion blur).
+# Run from anywhere: bash marketing/google-flow-ad/render/build.sh
 #   ONLY="en-16x9 fr-9x16" bash build.sh    rebuilds some cuts only; CRF=16 for higher quality (default 18).
 # Inputs: ad.html (the stage, timed from voiceover/TIMINGS.md), assets/ (capture-assets.cjs), ../../../brand/fh-mark.svg,
-# and the finished mixes voiceover/mix-en.wav and voiceover/mix-fr.wav (muxed as AAC 160k, 48 kHz stereo).
-# The captions (FH-ad-EN/FR .srt and .vtt) are hand-timed from voiceover/TIMINGS.md and live beside this script.
+# the finished mixes voiceover/mix-en.wav and voiceover/mix-fr.wav (voiceover/mix.py; muxed as AAC 160k, 48 kHz stereo)
+# and the captions FH-ad-EN/FR .srt (captions.py, timed from voiceover/TIMINGS.md; muxed as a mov_text track).
 set -euo pipefail
 cd "$(dirname "$0")"
 CRF="${CRF:-18}"

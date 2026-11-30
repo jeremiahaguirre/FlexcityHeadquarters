@@ -436,7 +436,8 @@ function noteAt(B, sup, cut) {
   const n = el('div', 'note', '<i></i>' + esc(COPY.note));
   css(n, { fontSize: TYPE.caption }); css(n.firstChild, { width: TYPE.caption * 0.36, height: TYPE.caption * 0.36 });
   B.appendChild(n);
-  FITS.push(() => { css(n, { left: SAFE.left + 4, top: SUPY + sup.h + (V ? 18 : 10) }); n.bottom = SUPY + sup.h + (V ? 18 : 10) + n.offsetHeight; });
+  // below the super's descender padding (0.22em), so a rising super never passes over the note
+  FITS.push(() => { const top = SUPY + sup.h + TYPE.head * 0.22 + (V ? 10 : 4); css(n, { left: SAFE.left + 4, top }); n.bottom = top + n.offsetHeight; });
   U.push(t => { const k = EO(P(t, cut + 0.12, DUR.text)); n.style.opacity = k; n.style.transform = `translateY(${((1 - k) * 12).toFixed(2)}px)`; });
   return n;
 }
@@ -494,9 +495,10 @@ const push = (t, cut) => io3(P(t, cut + 0.05, CAM));
 {
   const B = beat(montage, C.pay, C.built);
   const s = superAt(B, pick(COPY.pay), TM.pay, C.pay); noteAt(B, s, C.pay);
-  const pn = panel(B, A + `export${sfx}.png`, 800, 770, '#F5F8F7');
-  // 16:9 ends wholly inside the captured card (its edges stay outside the panel); 9:16 fills the tall panel
-  const F = V ? [[400, 470, 800], [270, 465, 500]] : [[400, 450, 790], [400, 570, 700]];
+  // 16:9 ends wholly inside the captured card, from the provider fields down to the button (its edges stay
+  // outside the panel); 9:16 fills the tall panel with the whole export card
+  const pn = panel(B, A + `export${sfx}.png`, 800, 770, '#F5F8F7', false, V ? PANEL : { x: 140, y: 330, w: 1640, h: 576 });
+  const F = V ? [[400, 470, 800], [280, 452, 540]] : [[400, 450, 900], [395, 568, 738]];
   blur(C.pay, CAM + 0.1);
   U.push(t => { if (t < C.pay || t >= C.built) return; enter(pn, t, C.pay); pn.frame(between(F[0], F[1], push(t, C.pay))); });
 }
@@ -506,9 +508,9 @@ const push = (t, cut) => io3(P(t, cut + 0.05, CAM));
   const B = beat(montage, C.built, C.lang);
   const s = superAt(B, pick(COPY.built), TM.built, C.built); const n = noteAt(B, s, C.built);
   const box = V ? { x: 90, y: 0, w: 900, h: 463 } : { x: 140, y: 330, w: 980, h: 504 };
-  const pn = panel(B, A + `cobrand${sfx}.png`, 272, 140, '#F5F8F7', true, box);
+  const pn = panel(B, A + `cobrand${sfx}.png`, 272, 152, '#F5F8F7', true, box);
   FITS.push(() => { if (V) { box.y = Math.max(640, n.bottom + 60); pn.style.top = box.y + 'px'; } });
-  const F = [[136, 70, 280], [128, 72, 272]];
+  const F = [[136, 76, 296], [130, 77, 286]];
   blur(C.built, 0.5);
   U.push(t => { if (t < C.built || t >= C.lang) return; enter(pn, t, C.built); pn.frame(between(F[0], F[1], io3(P(t, C.built, C.lang - C.built)))); });
 }

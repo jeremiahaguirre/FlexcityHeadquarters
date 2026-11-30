@@ -89,7 +89,7 @@ const pad = (r, n) => ({ x: Math.max(0, r.x - n), y: Math.max(0, r.y - n), width
 
     // The city beside FH in the app's header (its crest and name), for "Built for Canadian cities".
     if (want('cobrand')) { const { p, ctx } = await open(b, { ...DESK, role: 'HR_ADMIN', path: '/manage/payroll/' });
-      await shot(p, `cobrand${sfx}`, { x: 0, y: 0, width: 272, height: 140 });
+      await shot(p, `cobrand${sfx}`, { x: 0, y: 0, width: 272, height: 152 });
       await ctx.close(); }
 
     // Slide to clock in: the Clock in card at 6x, the thumb dragged across with a real pointer.

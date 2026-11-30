@@ -21,39 +21,44 @@ Ready-to-post 20.0 s masters, made without Flow: a brand-first motion-graphics c
 captures of the demo, with a finished ElevenLabs voiceover and music mix. It follows its own storyboard
 (not the shot list in `PROMPT.md`):
 
-1. **Hook (0–4 s).** A desk piling up with chat notifications, sticky notes, a crossed-out printout and a
-   broken spreadsheet (one light direction, soft shadows, paper grain), around the question "Still
-   juggling shifts by text, paper and spreadsheet?", whose words light up on the voice.
-2. **Reveal.** On the beat, the desk is masked down into the FH mark on a mist field; the mark resolves,
-   one light sweep, and the wordmark lands on "Flexcity Headquarters".
-3. **What it is.** Left-aligned supers, each with a tight push-in on the real control it names: the
-   schedule grid, the slide-to-clock-in control (dragged across, frames captured mid-drag), the approved
-   pay run with gross and net, a typographic "Built for Canadian cities" beat, the sign-in header wiping
-   from one language to the other, and three phone screens.
+1. **Hook (0–4 s).** A desk piling up from frame 0, on the music's eighth notes, with chat notifications,
+   a "#REF!" cell, a crossed-out printout, sticky notes and a broken spreadsheet (one light direction, soft
+   shadows, paper grain), around the question "Still juggling shifts by text, paper and spreadsheet?",
+   whose first words are lit from frame 0 and the rest light up on the voice.
+2. **Reveal.** On the beat, the desk is masked down into the FH mark on a mist field, tints to brand teal
+   and hands over to the mark in a 3-frame dissolve; one light sweep, and the wordmark lands on "Flexcity
+   Headquarters".
+3. **What it is.** Left-aligned supers, each over the real control it names, about 1.25 s per beat: the
+   schedule grid, the slide-to-clock-in control (dragged across in 0.82 s, frames captured mid-drag, its
+   tick held before the cut), the payroll provider export (ADP picked, "Build and download"), the city's
+   own crest and name beside FH in the app's header for "Built for Canadian cities", the language switch
+   changing language, and three phone screens. The French cuts are captured from the demo in French,
+   with the sample city's announcements, sites and name in French.
 4. **Motto.** "Every shift. Every site. One HQ.", centred; "One HQ." is the film's only lime accent.
-5. **End card.** Lockup, **Try the live demo** and the site's address; one arrow nudge, then perfectly
-   still for the last 2.5 s or more.
+5. **End card.** Lockup in a 130 ms stagger; the button lands on "Try" / "Essayez" with one arrow nudge,
+   then the card is perfectly still for the last 2.5 s or more while the music lands its final hit.
 
 Craft rules the stage follows: every cut lands on the music's eighth-note grid (120 bpm, measured from
-`voiceover/music.mp3`); one easing family (expo out for entrances and camera moves, expo in-out for
-travelling moves), no linear tweens, no overshoot, no loops; 4-sample motion blur on fast moves; one type
+`voiceover/music.mp3`), rounded to a whole frame so cuts are clean; expo out for type and object entrances,
+cubic in-out over 0.8 s for camera pushes, no linear tweens, no overshoot, no loops; each product beat
+settles and holds before its cut; true shutter motion blur on fast moves; one type
 scale with -0.02em display tracking; the 9:16 cuts are laid out on their own with key text between
 y 269 and 1536 (the top 14% and bottom 20% stay clear for the platforms' UI). No job titles or role
 cards in the copy.
 
 | Path | What it is |
 | --- | --- |
-| `render/FH-ad-{EN,FR}-{16x9,9x16}.mp4` | The four cuts: 1920×1080 or 1080×1920, 30 fps, H.264 yuv420p, +faststart, AAC 160k 48 kHz stereo |
-| `render/FH-ad-{EN,FR}.srt`, `.vtt` | Captions of the spoken script, timed from `render/voiceover/TIMINGS.md` |
+| `render/FH-ad-{EN,FR}-{16x9,9x16}.mp4` | The four cuts: 1920×1080 or 1080×1920, 30 fps, H.264 yuv420p, +faststart, AAC 160k 48 kHz stereo, and the captions as a mov_text subtitle track |
+| `render/FH-ad-{EN,FR}.srt`, `.vtt` | Captions of the spoken script (SRT for Meta and LinkedIn uploads, WebVTT for the web): cues by breath, 17 characters per second at most, at least 67 ms apart. `render/captions.py` writes both |
 | `render/FH-ad-*-contact.png` | Contact sheets, one frame per second (t = k + 0.27 s) |
 | `render/ad.html` | The stage: one deterministic HTML/CSS page per cut (`?lang=en\|fr&ar=16x9\|9x16`); word times, beat grid, type scale and motion-blur windows are all in it |
 | `render/assets/` | Hi-res captures the stage pushes in on (desktop pages at 3×, phone close-ups at 6×, the slide control frame by frame), EN and FR |
 | `render/capture-assets.cjs` | Retakes `render/assets/` from the demo build (`ONLY=slide,signin` for some) |
-| `render/render.cjs` | Steps the stage frame by frame in headless Chromium (4 sub-frames inside fast moves) and pipes it to ffmpeg with the mix |
+| `render/render.cjs`, `render/accumulate.py` | Steps the stage frame by frame in headless Chromium and pipes it to ffmpeg with the mix and captions. Fast moves get a true 180° shutter: 12, 16 or 32 evenly weighted sub-frames, averaged by `accumulate.py` (numpy, Pillow), never reaching across a cut |
 | `render/build.sh` | Rebuilds all four cuts, their contact sheets, and checks them with ffprobe |
 | `render/voiceover/` | Voice takes, music, the two final mixes and `TIMINGS.md` (see its README) |
 
-To rebuild (Playwright's Chromium and ffmpeg installed; about 35 minutes for all four on 4 cores):
+To rebuild (Playwright's Chromium and ffmpeg installed; about 75 minutes for all four on 4 cores):
 
 ```bash
 bash marketing/google-flow-ad/render/build.sh                 # all four cuts
