@@ -251,11 +251,21 @@ describe('review round 1', () => {
     // In the app the librarian is out of reach…
     expect((await call(scopedHr).get(`/api/users/${ids.librarian}/custom-fields`)).status).toBe(404);
     // …so a key that would read every person's HR-only values is refused.
+    // (Since main's whole-organization guard, a department-limited settings role can't reach the keys at all.)
     const k = await call(scopedHr).post('/api/integrations/api-keys', { name: 'Leak', scopes: ['customfields:read'] });
-    expect(k.status).toBe(403);
-    expect(k.body.code).toBe('SCOPE_NOT_YOURS');
-    const listed = (await call(scopedHr).get('/api/integrations')).body.scopes as Array<{ scope: string; allowed: boolean }>;
+    expect([k.status, k.body.code]).toEqual([403, 'WHOLE_ORGANIZATION_ONLY']);
+    // Settings for the whole organization, HR for a department only: still no custom-fields read scope.
+    const u = await owner.user.create({ data: { tenantId: a.tenant.id, roles: ['EMPLOYEE'], employmentStatus: 'FULL_TIME', firstName: 'split', lastName: 'X', email: `split@${A}.test` } });
+    const settings = await owner.customRole.create({ data: { tenantId: a.tenant.id, name: 'Settings', permissions: ['tenant.configure'] } });
+    const deptHr = await owner.customRole.create({ data: { tenantId: a.tenant.id, name: 'Aquatics HR only', permissions: ['users.read', 'users.write'], scopePositionIds: [a.position.id] } });
+    await owner.userCustomRole.createMany({ data: [settings, deptHr].map((r) => ({ tenantId: a.tenant.id, userId: u.id, customRoleId: r.id })) });
+    forgetCustomPermissions(a.tenant.id);
+    const split = await signAccessToken({ sub: u.id, tid: a.tenant.id, roles: ['EMPLOYEE'], aat: now(), mfa: true });
+    const k2 = await call(split).post('/api/integrations/api-keys', { name: 'Leak 2', scopes: ['customfields:read'] });
+    expect([k2.status, k2.body.code]).toEqual([403, 'SCOPE_NOT_YOURS']);
+    const listed = (await call(split).get('/api/integrations')).body.scopes as Array<{ scope: string; allowed: boolean }>;
     expect(listed.find((s) => s.scope === 'customfields:read')!.allowed).toBe(false);
+    expect(listed.find((s) => s.scope === 'people:read')!.allowed).toBe(true);
     // HR for the whole organization still can.
     expect((await call(tok.hr).post('/api/integrations/api-keys', { name: 'HRIS 2', scopes: ['customfields:read'] })).status).toBe(201);
   });
@@ -275,7 +285,8 @@ describe('review round 1', () => {
     expect(r.status).toBe(403);
     expect(r.body.code).toBe('KEY_OWNER_LACKS_PERMISSION');
     expect(JSON.stringify(r.body)).not.toContain('PC-SECRET');
-    expect((await v1(k.body.key).patch(`/people/${ids.librarian}/custom-fields`, { locker: 3 })).body.code).toBe('KEY_OWNER_LACKS_PERMISSION');
+    // Writes stop too (main's key-owner check answers first).
+    expect((await v1(k.body.key).patch(`/people/${ids.librarian}/custom-fields`, { locker: 3 })).body.code).toBe('KEY_OWNER_LIMITED');
   });
 
   it('a role limited to a department can’t define, change or archive the organization’s fields', async () => {
