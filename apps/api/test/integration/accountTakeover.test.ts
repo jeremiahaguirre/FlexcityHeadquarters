@@ -69,6 +69,8 @@ describe('a new sign-in email waits for the new address to confirm it (SEC-01)',
   it('nothing changes until the link is used; then sessions end and the old address is told', async () => {
     const victim = await owner.user.create({ data: { tenantId: t.tenant.id, roles: ['EMPLOYEE'], employmentStatus: 'FULL_TIME', firstName: 'Vic', lastName: 'X', email: `vic@${SUB}.test`, passwordHash: await hashPassword('a good password 1') } });
     await owner.refreshToken.create({ data: { tenantId: t.tenant.id, userId: victim.id, familyId: randomUUID(), tokenHash: `live-${victim.id}`, expiresAt: new Date(Date.now() + 86_400_000), authenticatedAt: new Date() } });
+    // An access token from a session that's open before the change.
+    const before = await signAccessToken({ sub: victim.id, tid: t.tenant.id, roles: ['EMPLOYEE'], aat: Math.floor(Date.now() / 1000) });
     const r = await call(tok.hr).patch(`/api/users/${victim.id}`, { email: 'vic.new@city.test' });
     expect([r.status, r.body.emailPending]).toEqual([200, true]);
     const pending = await owner.user.findUniqueOrThrow({ where: { id: victim.id } });
@@ -83,6 +85,9 @@ describe('a new sign-in email waits for the new address to confirm it (SEC-01)',
     const done = await owner.user.findUniqueOrThrow({ where: { id: victim.id } });
     expect([done.email, done.pendingEmail]).toEqual(['vic.new@city.test', null]);
     expect(await owner.refreshToken.count({ where: { userId: victim.id, revokedAt: null } })).toBe(0);
+    // Access tokens issued before the change stop working at once too (review of bf04256).
+    const after = await request(server).get('/api/me').set('x-tenant-subdomain', SUB).auth(before, { type: 'bearer' });
+    expect([after.status, after.body.code]).toEqual([401, 'SESSION_ENDED']);
     expect(await owner.emailOutbox.count({ where: { toEmail: `vic@${SUB}.test`, template: 'email_changed' } })).toBe(1);
     const again = await anon.post('/api/auth/email-change/confirm', { token });
     expect([again.status, again.body.code]).toEqual([400, 'LINK_EXPIRED']);

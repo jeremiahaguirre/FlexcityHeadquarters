@@ -11,11 +11,12 @@
 import type { User } from '../../generated/prisma/client.js';
 import type { AuthContext } from '../../auth/middleware.js';
 import { appUrl, consumeAuthToken, issueAuthToken } from '../../auth/authTokens.js';
+import { lockSessions } from '../../auth/tokens.js';
 import { audit, type Tx } from '../../lib/db.js';
 import { HttpError, conflict } from '../../lib/errors.js';
 import { tenantSettings } from '../platform/features.js';
 import { permissionsWithOverrides } from '../platform/roleOverrides.js';
-import { SUPERVISORY, isAllowedCustomPermission } from './customRoles.js';
+import { SUPERVISORY, forgetSessions, isAllowedCustomPermission } from './customRoles.js';
 
 /** a•••@example.ca: the first character and the domain. No regular expression, so no input can make it slow. */
 export const masked = (email: string) => {
@@ -41,12 +42,19 @@ export async function hasSignedIn(tx: Tx, u: Pick<User, 'id' | 'passwordHash' | 
   return !!u.passwordHash || !!u.ssoSubject || (await tx.passkey.count({ where: { userId: u.id } })) > 0;
 }
 
-/** Applies a new sign-in email now: sessions and links end, and the old address is told. */
+/**
+ * Applies a new sign-in email now: every session ends, as on a password reset (refreshes in progress
+ * included, under the sessions lock, and access tokens from before through the sessions version),
+ * unused links end, and the old address is told.
+ */
 export async function applyEmail(tx: Tx, tenantId: string, before: Pick<User, 'id' | 'email' | 'locale'>, email: string) {
-  await tx.user.update({ where: { id: before.id }, data: { email, pendingEmail: null, pendingEmailAt: null } });
+  await lockSessions(tx, before.id, 'end');
+  await tx.user.update({ where: { id: before.id }, data: { email, pendingEmail: null, pendingEmailAt: null, sessionsVersion: { increment: 1 } } });
   await tx.refreshToken.updateMany({ where: { userId: before.id, revokedAt: null }, data: { revokedAt: new Date() } });
   await tx.authToken.updateMany({ where: { userId: before.id, usedAt: null }, data: { usedAt: new Date() } });
   await tx.emailOutbox.create({ data: { tenantId, toEmail: before.email, template: 'email_changed', locale: before.locale, params: { newEmail: masked(email) } } });
+  // Every API process drops the cached sessions version, announced when this commits.
+  await forgetSessions(before.id, tx);
 }
 
 /** Asks the person to confirm a new sign-in email from that address; tells the old one. */
