@@ -85,7 +85,7 @@
   /* ---------- 2. reveal ---------- */
   .reveal { background: radial-gradient(ellipse 70% 70% at 50% 42%, #F6FBFA 0%, #E6F3F0 55%, #D3E9E4 100%); }
   .wm { position: absolute; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; }
-  .line { overflow: hidden; padding-bottom: 0.22em; margin-bottom: -0.22em; }
+  .line { padding-bottom: 0.22em; margin-bottom: -0.22em; }
   .line > span { display: inline-block; }
   .wm1 { font-weight: 800; color: var(--ink); letter-spacing: -0.03em; line-height: 1.02; }
   .wm2 { font-weight: 600; color: var(--teal); text-transform: uppercase; line-height: 1; white-space: nowrap; letter-spacing: 0.34em; padding-left: 0.34em; }
@@ -226,6 +226,7 @@ const U = [], FITS = [];
 const layer = (cls, a, b) => { const L = el('div', 'layer ' + cls); L.win = [a, b]; stage.appendChild(L); return L; };
 // Motion-blur windows: render.cjs takes 4 sub-frames over a 180-degree shutter inside these.
 const BLUR = [];
+const EXTRA_CUTS = [];   // in-scene hard cuts (the language switch): blur samples don't cross them either
 // [from, to, sub-frames]: 16 for camera and object moves, 32 for the reveal, 12 for small type entrances.
 const blur = (a, d, n = 16) => BLUR.push([a, a + d, n]);
 
@@ -239,8 +240,12 @@ function lines(texts, cls, size) {
   box.spans = spans;
   return box;
 }
-// 135%: clears the line's own descender padding (0.22em), so nothing peeks out before the rise
-const rise = (s, t, t0, d = DUR.text) => { const k = EO(P(t, t0, d)); s.style.transform = k >= 1 ? 'none' : `translateY(${((1 - k) * 135).toFixed(2)}%)`; };
+// Type enters as a short fade-up (no clipping mask), so no frame ever shows a half-cut glyph ("Pavroll").
+const rise = (s, t, t0, d = DUR.text) => {
+  const k = EO(P(t, t0, d));
+  s.style.opacity = clamp((t - t0) / 0.2).toFixed(3);
+  s.style.transform = k >= 1 ? 'none' : `translateY(${((1 - k) * 28).toFixed(2)}%)`;
+};
 
 // ======================================================================
 // 1. HOOK (0 -> cut.meet)
@@ -427,6 +432,7 @@ function superAt(B, texts, tWord, cut, color) {
   const s = lines(texts, 'sup', TYPE.head); css(s, { left: SAFE.left, top: SUPY }); if (color) s.style.color = color;
   B.appendChild(s);
   const t0 = Math.max(cut, tWord - 0.12);
+  s.t0 = t0;
   blur(t0, 0.3, 12);
   U.push(t => s.spans.forEach((sp, i) => rise(sp, t, t0 + i * 0.06)));
   FITS.push(() => { if (s.offsetWidth > SAFE.right - SAFE.left) console.log('super too wide', texts.join(' / '), s.offsetWidth); s.h = s.offsetHeight; });
@@ -438,7 +444,8 @@ function noteAt(B, sup, cut) {
   B.appendChild(n);
   // below the super's descender padding (0.22em), so a rising super never passes over the note
   FITS.push(() => { const top = SUPY + sup.h + TYPE.head * 0.22 + (V ? 10 : 4); css(n, { left: SAFE.left + 4, top }); n.bottom = top + n.offsetHeight; });
-  U.push(t => { const k = EO(P(t, cut + 0.12, DUR.text)); n.style.opacity = k; n.style.transform = `translateY(${((1 - k) * 12).toFixed(2)}px)`; });
+  // keyed to its super, so it never shows on its own
+  U.push(t => { const k = EO(P(t, sup.t0 + 0.1, DUR.text)); n.style.opacity = k; n.style.transform = `translateY(${((1 - k) * 12).toFixed(2)}px)`; });
   return n;
 }
 // A panel shows a hi-res capture (css size cw x ch) framed by a rectangle in the capture's css px: [cx, cy, width].
@@ -481,13 +488,14 @@ const push = (t, cut) => io3(P(t, cut + 0.05, CAM));
   const imgs = frames.map((f, i) => { if (i === 0) return pn.im; const im = pn.im.cloneNode(); im.src = f; im.style.visibility = 'hidden'; pn.appendChild(im); return im; });
   const F = [[175.5, 84, 470], [175.5, 84, 351]];
   const dd = 0.82, d0 = C.pay - 0.3 - dd;              // the tick shows from C.pay - 0.27 s
-  blur(C.clock, CAM + 0.1); blur(d0, dd + 0.05);
+  blur(C.clock, 0.12);
   U.push(t => {
     if (t < C.clock || t >= C.pay) return;
     enter(pn, t, C.clock);
     const tf = pn.tf(between(F[0], F[1], push(t, C.clock)));
-    const dp = io3(P(t, d0, dd));
-    const idx = t >= d0 + dd + 0.03 ? 25 : Math.round(dp * 24);
+    const tf0 = Math.round(t * FPS) / FPS;                // one knob position per frame: no stacked copies
+    const dp = io3(P(tf0, d0, dd));
+    const idx = tf0 >= d0 + dd + 0.03 ? 25 : Math.round(dp * 24);
     imgs.forEach((im, i) => { im.style.visibility = i === idx ? 'visible' : 'hidden'; if (i === idx) im.style.transform = tf; });
   });
 }
@@ -498,7 +506,7 @@ const push = (t, cut) => io3(P(t, cut + 0.05, CAM));
   // 16:9 ends wholly inside the captured card, from the provider fields down to the button (its edges stay
   // outside the panel); 9:16 fills the tall panel with the whole export card
   const pn = panel(B, A + `export${sfx}.png`, 800, 770, '#F5F8F7', false, V ? PANEL : { x: 140, y: 330, w: 1640, h: 576 });
-  const F = V ? [[400, 470, 800], [280, 452, 540]] : [[400, 450, 900], [395, 568, 738]];
+  const F = V ? [[400, 470, 800], fr ? [265, 452, 510] : [265, 434, 510]] : [[400, 450, 900], fr ? [397, 576, 750] : [397, 556, 750]];
   blur(C.pay, CAM + 0.1);
   U.push(t => { if (t < C.pay || t >= C.built) return; enter(pn, t, C.pay); pn.frame(between(F[0], F[1], push(t, C.pay))); });
 }
@@ -509,7 +517,7 @@ const push = (t, cut) => io3(P(t, cut + 0.05, CAM));
   const s = superAt(B, pick(COPY.built), TM.built, C.built); const n = noteAt(B, s, C.built);
   const box = V ? { x: 90, y: 0, w: 900, h: 463 } : { x: 140, y: 330, w: 980, h: 504 };
   const pn = panel(B, A + `cobrand${sfx}.png`, 272, 152, '#F5F8F7', true, box);
-  FITS.push(() => { if (V) { box.y = Math.max(640, n.bottom + 60); pn.style.top = box.y + 'px'; } });
+  FITS.push(() => { box.y = Math.max(V ? 640 : 330, n.bottom + (V ? 60 : 36)); pn.style.top = box.y + 'px'; if (box.y + box.h > SAFE.bottom) console.log('cobrand panel too low', box.y); });
   const F = [[136, 76, 296], [130, 77, 286]];
   blur(C.built, 0.5);
   U.push(t => { if (t < C.built || t >= C.lang) return; enter(pn, t, C.built); pn.frame(between(F[0], F[1], io3(P(t, C.built, C.lang - C.built)))); });
@@ -522,17 +530,19 @@ const push = (t, cut) => io3(P(t, cut + 0.05, CAM));
   const s = superAt(B, pick(COPY.lang), TM.lang1, C.lang); noteAt(B, s, C.lang);
   const box = V ? { x: 90, y: 660, w: 900, h: 440 } : PANEL;
   const first = fr ? '-fr' : '', second = fr ? '' : '-fr';
-  const pn = panel(B, A + `signin${first}.png`, 405, fr ? 430 : 406, '#E2E9E7', true, box);
-  const im2 = pn.im.cloneNode(); im2.src = A + `signin${second}.png`; im2.style.height = (fr ? 406 : 430) + 'px'; pn.appendChild(im2);
-  const F = V ? [[202, 120, 470], [222, 92, 375]] : [[202, 120, 700], [202, 92, 455]];
-  const tw = TM.lang2 - 0.08;
+  const pn = panel(B, A + `signin${first}.png`, 405, 406, '#E2E9E7', true, box);
+  const im2 = pn.im.cloneNode(); im2.src = A + `signin${second}.png`; pn.appendChild(im2);
+  // never shows the motto line (y 185+): the push starts and ends above it
+  const F = V ? [[202, 62, 470], [222, 88, 360]] : [[202, 62, 580], [202, 88, 450]];
+  const tw = g(Math.floor((TM.lang2 - 0.4747) / 0.24985));   // the beat at or before the second language's word
+  EXTRA_CUTS.push(tw);
   blur(C.lang, CAM + 0.1);
   U.push(t => {
     if (t < C.lang || t >= C.phone) return;
     enter(pn, t, C.lang);
     pn.frame(between(F[0], F[1], push(t, C.lang)));
     im2.style.transform = pn.im.style.transform;
-    im2.style.opacity = P(t, tw, 5 / FPS).toFixed(3);
+    im2.style.visibility = t >= tw ? 'visible' : 'hidden';
   });
 }
 
@@ -640,7 +650,7 @@ window.setTime = function (t) {
 window.BLUR = BLUR;
 window.CUTS = C;
 // scene boundaries: a motion-blur sub-frame never reaches across one
-window.SEGMENTS = [0, ...Object.values(C), 99].sort((x, y) => x - y);
+window.SEGMENTS = [0, ...Object.values(C), ...EXTRA_CUTS, 99].sort((x, y) => x - y);
 window.ready = Promise.all([
   document.fonts.load('800 80px PJS'), document.fonts.load('700 40px PJS'), document.fonts.load('600 30px PJS'), document.fonts.load('500 30px PJS'),
   document.fonts.load('700 30px Carlito'),

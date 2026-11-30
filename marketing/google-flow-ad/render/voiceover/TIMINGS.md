@@ -1,7 +1,7 @@
 # Hook cut: audio and word timings (times are in the final 20.0 s mix; voice starts at +0.10 s)
 
-Mixes (48 kHz stereo, -15 LUFS integrated, built by mix.py: the voice at least 16 dB over the music on every
-voiced 100 ms window, the bed carried through the call to action, its final hit at EN 18.46 s / FR 18.96 s):
+Mixes (48 kHz stereo, -15 LUFS integrated, built by mix.py: the music ducked by phrase, never more than 15 dB,
+voice a median 22 dB over it, the bed carried through the call to action, its final hit at EN 18.46 s / FR 18.96 s):
 - mix-en.wav, mix-fr.wav  (exactly 20.000 s)
 Sources: vo-en.mp3 (ElevenLabs "Noah", eleven_v4), vo-fr.mp3 ("Mathieu", eleven_v4), music.mp3 (eleven_music_v2_5, instrumental; speech-to-text found no vocals).
 Both voice takes were transcribed with ElevenLabs scribe and match the script word for word.

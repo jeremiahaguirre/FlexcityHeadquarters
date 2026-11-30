@@ -11,11 +11,12 @@ Builds the final 20.000 s voice + music mixes for the hook ad (mix-en.wav, mix-f
   so the bed carries under the call to action and its final hit lands on the end card (EN 18.46 s,
   FR 18.96 s, on the beat grid), then a 0.5 s tail fade to 20.0 s. Splices are on beats, 15 ms equal-power.
   After the last word the bed rises 6 dB so the hit lands full on the end card.
-- Ducking: every voiced 100 ms window sits at least 16 dB over the music. Inside a phrase (gaps under
-  0.55 s bridged) the duck holds across word gaps (the deepest need within +-300 ms), with a 120 ms
+- The music is first levelled (1 s windows, -6/+4 dB) so its loud sections don't need deeper ducks.
+- Ducking: aims for the voice 15 dB over the music on each voiced 100 ms window, but never ducks more than
+  15 dB under the bed (median voice over music about 22 dB). Inside a phrase (pauses under 0.40 s EN /
+  0.55 s FR bridged) the duck holds across word gaps (the deepest need within +-150 ms), with a 120 ms
   lookahead, 30 ms attack and 250 ms release, so the bed comes up only between phrases, never between
-  words. The duck is never deeper than 23 dB under the bed. A voiced window is one over -30 dBFS (the
-  voice's speech runs at about -20 dBFS).
+  words. A voiced window is one over -30 dBFS (the voice's speech runs at about -20 dBFS).
 """
 import numpy as np, subprocess, sys, os, json, tempfile
 
@@ -26,9 +27,10 @@ BEAT = 0.49970
 G0 = 0.4747
 VOICE_AT = 0.10
 END_HIT = {'en': 18.46, 'fr': 18.96}       # where the music's final hit should land
-MARGIN_DB = 16.0                           # voice over music on every voiced window
+MARGIN_DB = 15.0                           # voice over music on every voiced window
 VOICED_DB = -30.0                          # a 100 ms window of the voice stem louder than this is speech
-BED_DB = -28.0                             # music bed level between phrases (dBFS RMS, before loudness norm)
+MAX_DUCK = 15.0                            # the duck is never deeper than this (dB under the bed)
+BED_DB = -27.0                             # music bed level between phrases (dBFS RMS, before loudness norm)
 
 
 def load(path, ch):
@@ -91,6 +93,25 @@ def music_edit(m, lang):
     return edited * fade[:, None], end_bar + L
 
 
+# pauses shorter than this stay ducked. EN: 0.40 s, so the bed fills the pause before "Try the live demo";
+# FR: 0.55 s, so the motto's three short phrases sit on one steady bed.
+GAP = {'en': 0.40, 'fr': 0.55}
+
+
+def level(m, win=1.0, rng=(-6.0, 4.0)):
+    """A slow leveller: rides the music toward an even level (1 s windows, at most -6/+4 dB), so its loud
+    sections don't force deeper ducks than its quiet ones."""
+    db = rms_db(m, 0.05)
+    k = int(win / 0.05)
+    p = 10 ** (db / 10)
+    sm = 10 * np.log10(np.convolve(p, np.ones(k) / k, mode='same') + 1e-12)
+    target = np.percentile(sm[sm > -50], 50)
+    g = np.clip(target - sm, *rng)
+    g[sm < -50] = 0.0                                    # leave the tail fade alone
+    t = np.arange(len(m)) / SR
+    return m * (10 ** (np.interp(t, (np.arange(len(g)) + 0.5) * 0.05, g) / 20))[:, None]
+
+
 def phrases(v_db, win, gap=0.55, thr=-40.0):
     act = v_db > thr
     idx = np.nonzero(act)[0]
@@ -106,6 +127,7 @@ def mix(lang):
     if lang == 'en': v, _ = deess(v)
     m = load(os.path.join(HERE, 'music.mp3'), 2)
     m, hit = music_edit(m, lang)
+    m = level(m)
     N = int(DUR * SR)
     voice = np.zeros(N); s0 = int(VOICE_AT * SR); voice[s0:s0 + len(v)] = v[:N - s0]
     m = np.pad(m, ((0, max(0, N - len(m))), (0, 0)))[:N]
@@ -120,13 +142,13 @@ def mix(lang):
     vdb = slide_db(voice)
     req = np.zeros(len(vdb))                             # dB relative to the bed, <= 0
     inside = np.zeros(len(vdb), bool)
-    ph = phrases(rms_db(voice, H), H)
+    ph = phrases(rms_db(voice, H), H, gap=GAP[lang])
     for (a, b) in ph: inside[int(a / H):int(np.ceil(b / H))] = True
     voiced = vdb > VOICED_DB
     req[voiced] = np.minimum(0, vdb[voiced] - (mraw[voiced] + base) - MARGIN_DB)
-    req = np.maximum(req, -23)
+    req = np.maximum(req, -MAX_DUCK)
     # inside a phrase the duck holds across word gaps: the deepest need within +-300 ms, never released early
-    held = np.array([req[max(0, i - 30):i + 31].min() for i in range(len(req))])
+    held = np.array([req[max(0, i - 15):i + 16].min() for i in range(len(req))])
     held[~inside & ~voiced] = 0
     # 120 ms lookahead, then a one-pole smoother: 30 ms attack, 250 ms release (about 0.6 s to settle)
     la = np.array([held[i:i + 13].min() for i in range(len(held))])
