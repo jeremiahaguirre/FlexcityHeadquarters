@@ -194,6 +194,7 @@ const UNREACHED: Array<{ route: string; why: string }> = [
   { route: 'POST /api/messages/conversations/:id/mute', why: 'needs a conversation or message the sweep doesn’t seed (the rule of two is tested in messagingSecurity.test.ts)' },
   { route: 'POST /api/messages/conversations/:id/read', why: 'needs a conversation or message the sweep doesn’t seed (the rule of two is tested in messagingSecurity.test.ts)' },
   { route: 'POST /api/offboarding/:id/complete', why: 'needs an HR record the sweep doesn’t seed (hr.test.ts, injury.test.ts)' },
+  { route: 'POST /api/overtime/entries/:id/void', why: 'needs an overtime entry the sweep doesn’t seed; the entry’s position is checked against the caller’s scope first (assertPositionInScope; overtime.test.ts)' },
   { route: 'POST /api/payroll/runs', why: 'needs a pay run, statement or payroll order the sweep doesn’t seed (payroll.test.ts, fullPayroll.test.ts)' },
   { route: 'POST /api/payroll/runs/:id/approve', why: 'needs a pay run, statement or payroll order the sweep doesn’t seed (payroll.test.ts, fullPayroll.test.ts)' },
   { route: 'POST /api/payroll/runs/:id/paid', why: 'needs a pay run, statement or payroll order the sweep doesn’t seed (payroll.test.ts, fullPayroll.test.ts)' },
