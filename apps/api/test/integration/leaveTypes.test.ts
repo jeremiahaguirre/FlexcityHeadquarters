@@ -388,6 +388,22 @@ describe('review round 2', () => {
       ['2027-09-15', 8],
     ]);
   });
+
+  it('a provider export pays someone with only paid leave and an expense claim as one person: leave pay, then the claim on the same record', async () => {
+    const tid = d.tenant.id;
+    const guard = d.users[0]!.id;
+    // One approved 8-hour bereavement day, Wednesday October 13, 2027, and nothing worked that week.
+    await owner.timeOffRequest.create({ data: { tenantId: tid, userId: guard, type: 'OTHER', leaveTypeId: kind, status: 'APPROVED', ...day('2027-10-13'), chargedHours: 8, chargedBasis: 'WEEKDAYS', decidedAt: new Date('2027-10-01T18:00:00Z') } });
+    const run = await withTenant(tid, (tx) => runPayroll(tx, tid, '2027-10-10', 1, null, null, {}, [{ userId: guard, amount: 42.5 }]));
+    const mine = run.results.filter((x) => x.userId === guard);
+    // Claims are added after leave pay, so they land on the record leave pay made (not a second one with the claim alone).
+    expect(mine).toHaveLength(1);
+    expect(mine[0]!.result.lines.map((l) => [l.code, Number(l.hours), Number(l.amount)])).toEqual([
+      ['LEAVE_PAY', 8, 200],
+      ['VACATION_PAY', 0, 12],
+      ['REIMBURSEMENT', 0, 42.5],
+    ]);
+  });
 });
 
 describe('review round 3: whole organization decided per capability', () => {
