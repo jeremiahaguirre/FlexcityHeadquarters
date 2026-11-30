@@ -535,6 +535,9 @@ model RuleOverride {
 // ------------------------------------------------------------------
 
 model User {
+  /// Goes up each time the person's sessions are ended (a password change, a passkey removal or a
+  /// reset). Access tokens carry it (`sv`); one with an older version no longer works.
+  sessionsVersion Int @default(0)
   id               String           @id @default(uuid()) @db.Uuid
   tenantId         String           @db.Uuid
   roles            AccessRole[]
@@ -2462,7 +2465,7 @@ model BookingRequest {
   decidedById  String?       @db.Uuid
   decidedAt    DateTime?     @db.Timestamptz(3)
   decisionNote String?
-  /// The language the resident booked in (en-CA or fr-CA): the answer is emailed in it.
+  /// The language the person booked in: the decision email is written in it.
   locale       String        @default("en-CA")
   createdAt    DateTime      @default(now()) @db.Timestamptz(3)
 
