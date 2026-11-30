@@ -71,8 +71,6 @@ CROSS JOIN (VALUES
 ) AS v(sys, name, name_fr, paid, balance, protected, ord)
 ON CONFLICT DO NOTHING;
 
--- Backfill (data only, additive): link existing requests and entitlements to their system type.
-UPDATE "TimeOffRequest" r SET "leaveTypeId" = lt."id"
-FROM "LeaveType" lt WHERE lt."tenantId" = r."tenantId" AND lt."system" = r."type" AND r."leaveTypeId" IS NULL;
-UPDATE "LeaveEntitlement" e SET "leaveTypeId" = lt."id"
-FROM "LeaveType" lt WHERE lt."tenantId" = e."tenantId" AND lt."system" = e."type" AND e."leaveTypeId" IS NULL;
+-- No backfill: existing requests and entitlements keep leaveTypeId null, and the app counts a row with
+-- no kind for its built-in kind by its type (services/people/leaveTypes.ts typeOfRequest, routes/hr.ts
+-- balances). HR changing an old entitlement links it then.

@@ -136,6 +136,7 @@ const UNREACHED: Array<{ route: string; why: string }> = [
   { route: 'DELETE /api/reports/saved/:id', why: 'needs a saved report the sweep doesn’t seed; the caller’s own (reports.test.ts)' },
   { route: 'GET /api/applications/:id/resume', why: 'needs a job posting or application the sweep doesn’t seed (applications.test.ts, jobs.test.ts)' },
   { route: 'GET /api/bids/rounds/:id', why: 'needs a bid round the sweep doesn’t seed (bidding.test.ts)' },
+  { route: 'PATCH /api/settings/leave-types/:id', why: 'needs one of the organization’s kinds of leave, which the sweep doesn’t seed; a department-limited role is refused first (leaveTypes.test.ts)' },
   { route: 'GET /api/calendar/:tenantId/:file', why: 'a signed link, webhook or calendar token, not a sign-in' },
   { route: 'GET /api/campaigns/:id', why: 'needs a member-services record the sweep doesn’t seed (programs.test.ts, signup.test.ts, lessons.test.ts)' },
   { route: 'GET /api/documents/:id/file', why: 'needs an uploaded document the sweep doesn’t seed (documents.test.ts)' },

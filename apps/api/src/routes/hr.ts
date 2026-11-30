@@ -151,10 +151,14 @@ hrRouter.put(
   h(async (req, res) => {
     const a = authOf(req);
     const userId = uuid.parse(req.params.id);
-    // A built-in kind by `type`, or the organization's own by `leaveTypeId`.
+    // A built-in kind by `type`, or the organization's own by `leaveTypeId`: one or the other.
+    // Neither answers as a missing `type`, with its values (as a required enum would).
     const b = z
       .object({ year: z.number().int().min(2020).max(2100), type: z.enum(LEAVE_TYPES).optional(), leaveTypeId: uuid.optional(), hours: z.number().min(0).max(2000), carryover: z.number().min(0).max(2000).default(0), note: z.string().trim().max(200).nullable().optional() })
-      .refine((x) => !!x.type !== !!x.leaveTypeId, 'Send a type or a leaveTypeId.')
+      .superRefine((x, ctx) => {
+        if (!x.type && !x.leaveTypeId) ctx.addIssue({ code: 'invalid_value', values: [...LEAVE_TYPES], path: ['type'], message: 'Send a type or a leaveTypeId.' });
+        if (x.type && x.leaveTypeId) ctx.addIssue({ code: 'custom', path: ['leaveTypeId'], message: 'Send a type or a leaveTypeId, not both.' });
+      })
       .parse(req.body);
     if (userId === a.userId) throw forbidden('You can’t set your own leave entitlement.');
     await withTenant(a.tenantId, async (tx) => {
