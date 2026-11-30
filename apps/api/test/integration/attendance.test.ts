@@ -2,6 +2,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { signAccessToken } from '../../src/auth/tokens.js';
+import { forgetCustomPermissions } from '../../src/services/people/customRoles.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
 const server = createApp();
@@ -321,5 +322,20 @@ describe('changing approved time off at the same moment as something else', () =
     const [a, b] = await Promise.all([first, second]);
     expect([a.status, b.status].sort()).toEqual([200, 409]);
     expect(await owner.auditLog.count({ where: { action: 'timeoff.revoke', entityId: leave.id } })).toBe(1);
+  });
+});
+
+describe('recording time off for someone, within the recorder’s limits', () => {
+  it('a lead limited to another position can’t record leave for this person', async () => {
+    const other = await owner.position.create({ data: { tenantId: t.tenant.id, name: 'Water Works operator' } });
+    const role = await owner.customRole.create({ data: { tenantId: t.tenant.id, name: 'Water Works lead', permissions: ['timeoff.approve'], scopePositionIds: [other.id] } });
+    const lead = await owner.user.create({ data: { tenantId: t.tenant.id, roles: ['EMPLOYEE'], employmentStatus: 'FULL_TIME', firstName: 'Wren', lastName: 'Lead', email: 'wren@theta.test' } });
+    await owner.userCustomRole.create({ data: { tenantId: t.tenant.id, userId: lead.id, customRoleId: role.id } });
+    forgetCustomPermissions(t.tenant.id);
+    const token = await signAccessToken({ sub: lead.id, tid: t.tenant.id, roles: ['EMPLOYEE'] });
+    // guardId holds only the aquatics position.
+    const r = await call(token).post(`/api/users/${guardId}/time-off`, { type: 'VACATION', startsAt: at(90, 0), endsAt: at(91, 0) });
+    expect([403, 404]).toContain(r.status);
+    expect(await owner.timeOffRequest.count({ where: { userId: guardId, startsAt: at(90, 0) } })).toBe(0);
   });
 });

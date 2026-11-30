@@ -99,6 +99,8 @@ const BODIES: Record<string, () => Record<string, unknown>> = {
   'POST /api/punches/decision': () => ({ ids: kinds.punch, decision: 'APPROVE' }),
   'POST /api/roles': () => ({ name: 'Swept role', permissions: ['schedule.read', 'users.read'] }),
   'POST /api/notifications/read': () => ({ ids: [] }),
+  // Recording leave for someone: the fuzzer's dates are three weeks back, past the route's 15-day limit.
+  'POST /api/users/:id/time-off': () => ({ type: 'VACATION', startsAt: new Date(Date.now() + 30 * 86_400_000).toISOString(), endsAt: new Date(Date.now() + 31 * 86_400_000).toISOString() }),
   // Allowed writes whose limits matter: aimed, through their range or audience, at Water Works' draft, rotation and readers.
   'POST /api/shifts/publish': () => ({ facilityId: t.facility.id, from: new Date(Date.now() - 86_400_000).toISOString(), to: new Date(Date.now() + 5 * 86_400_000).toISOString(), acknowledgeWarnings: true }),
   'POST /api/shifts/publish/check': () => ({ facilityId: t.facility.id, from: new Date(Date.now() - 86_400_000).toISOString(), to: new Date(Date.now() + 5 * 86_400_000).toISOString() }),
@@ -206,7 +208,6 @@ const UNREACHED: Array<{ route: string; why: string }> = [
   { route: 'POST /api/union/locals/:local/threads/:thread/messages', why: 'the Union Hub isn’t configured in tests (no UNION_DATABASE_URL); membership, not employer roles, decides access' },
   { route: 'POST /api/users/:id/payroll-orders', why: 'needs a pay run, statement or payroll order the sweep doesn’t seed (payroll.test.ts, fullPayroll.test.ts)' },
   { route: 'POST /api/users/:id/payroll-orders/:orderId/end', why: 'needs a pay run, statement or payroll order the sweep doesn’t seed (payroll.test.ts, fullPayroll.test.ts)' },
-  { route: 'POST /api/users/:id/time-off', why: 'records a past absence: it needs a sick or protected day in the last two weeks, which the fuzzer’s dates aren’t; the route checks the person is in the caller’s scope first (assertUserInScope)' },
   { route: 'POST /api/vehicles/:id/return', why: 'needs a vehicle or winter route the sweep doesn’t seed (fleet.test.ts, winter.test.ts)' },
   { route: 'PUT /api/bids/rounds/:id/awards/:itemId', why: 'needs a bid round the sweep doesn’t seed (bidding.test.ts)' },
   { route: 'PUT /api/reviews/:id/manager', why: 'needs a review cycle the sweep doesn’t seed (hr.test.ts)' },
