@@ -100,9 +100,14 @@ const TEMPLATES: Record<string, { 'en-CA': Template; 'fr-CA': Template }> = {
     'en-CA': (p) => ({ subject: `Booking request received: ${p.service}`, text: `We received your request for ${p.service} on ${p.when}.\nReference: ${p.reference}\n\nThis is a request, not a confirmation. Staff will confirm or contact you shortly.` }),
     'fr-CA': (p) => ({ subject: `Demande de réservation reçue : ${p.service}`, text: `Nous avons reçu votre demande pour ${p.service} le ${p.when}.\nRéférence : ${p.reference}\n\nIl s’agit d’une demande, pas d’une confirmation. Le personnel la confirmera ou communiquera avec vous sous peu.` }),
   },
+  // decision: CONFIRMED, DECLINED or CANCELLED (a confirmed booking the facility had to cancel). Older rows have only `confirmed`.
   booking_decided: {
-    'en-CA': (p) => ({ subject: `Booking ${p.confirmed ? 'confirmed' : 'not available'}: ${p.service}`, text: `${p.confirmed ? `Your booking for ${p.service} on ${p.when} is confirmed.` : `Sorry, we can't book ${p.service} on ${p.when}.`}\nReference: ${p.reference}${p.note ? `\n\n${p.note}` : ''}` }),
-    'fr-CA': (p) => ({ subject: `Réservation ${p.confirmed ? 'confirmée' : 'non disponible'} : ${p.service}`, text: `${p.confirmed ? `Votre réservation pour ${p.service} le ${p.when} est confirmée.` : `Désolés, nous ne pouvons pas réserver ${p.service} le ${p.when}.`}\nRéférence : ${p.reference}${p.note ? `\n\n${p.note}` : ''}` }),
+    'en-CA': (p) => p.decision === 'CANCELLED'
+      ? { subject: `Booking cancelled: ${p.service}`, text: `We're sorry: we've had to cancel your booking for ${p.service} on ${p.when}.\nReference: ${p.reference}${p.note ? `\n\n${p.note}` : ''}` }
+      : { subject: `Booking ${p.confirmed ? 'confirmed' : 'not available'}: ${p.service}`, text: `${p.confirmed ? `Your booking for ${p.service} on ${p.when} is confirmed.` : `Sorry, we can't book ${p.service} on ${p.when}.`}\nReference: ${p.reference}${p.note ? `\n\n${p.note}` : ''}` },
+    'fr-CA': (p) => p.decision === 'CANCELLED'
+      ? { subject: `Réservation annulée : ${p.service}`, text: `Désolés : nous avons dû annuler votre réservation pour ${p.service} le ${p.when}.\nRéférence : ${p.reference}${p.note ? `\n\n${p.note}` : ''}` }
+      : { subject: `Réservation ${p.confirmed ? 'confirmée' : 'non disponible'} : ${p.service}`, text: `${p.confirmed ? `Votre réservation pour ${p.service} le ${p.when} est confirmée.` : `Désolés, nous ne pouvons pas réserver ${p.service} le ${p.when}.`}\nRéférence : ${p.reference}${p.note ? `\n\n${p.note}` : ''}` },
   },
   bank_changed: {
     'en-CA': (p) => ({ subject: 'Your direct deposit details were changed', text: `New banking details ending in ${p.last4} were added for your pay. They'll be used once payroll verifies them.\n\nIf you didn't make this change, tell your payroll or HR office right away.` }),
@@ -182,6 +187,36 @@ const TEMPLATES: Record<string, { 'en-CA': Template; 'fr-CA': Template }> = {
     'fr-CA': () => ({
       subject: 'Les paramètres d’authentification unique ont été modifiés',
       text: `Quelqu’un a modifié la façon dont votre organisation se connecte à FlexcityHeadquarters (authentification unique). Si ce n’était pas prévu, vérifiez-le maintenant dans les paramètres et consultez le journal d’audit.`,
+    }),
+  },
+  password_changed_alert: {
+    'en-CA': () => ({
+      subject: 'Your FlexcityHeadquarters password was changed',
+      text: `The password for your FlexcityHeadquarters account was just changed, and every other device was signed out. If this wasn’t you, use “Forgot password” on the sign-in page right away and tell your HR department.`,
+    }),
+    'fr-CA': () => ({
+      subject: 'Votre mot de passe FlexcityHeadquarters a été modifié',
+      text: `Le mot de passe de votre compte FlexcityHeadquarters vient d’être modifié et tous vos autres appareils ont été déconnectés. Si ce n’était pas vous, utilisez sans tarder « Mot de passe oublié » sur la page de connexion et avisez vos RH.`,
+    }),
+  },
+  passkey_added: {
+    'en-CA': (p) => ({
+      subject: 'A passkey was added to your FlexcityHeadquarters account',
+      text: `A passkey (“${p.name}”) was added to your FlexcityHeadquarters account. It lets that device sign in without your password. If this wasn’t you, remove it under Profile › Passkeys, change your password and tell your HR department right away.`,
+    }),
+    'fr-CA': (p) => ({
+      subject: 'Une clé d’accès a été ajoutée à votre compte FlexcityHeadquarters',
+      text: `Une clé d’accès (« ${p.name} ») a été ajoutée à votre compte FlexcityHeadquarters. Elle permet à cet appareil de se connecter sans votre mot de passe. Si ce n’était pas vous, retirez-la dans Profil › Clés d’accès, changez votre mot de passe et avisez vos RH sans tarder.`,
+    }),
+  },
+  passkey_removed: {
+    'en-CA': (p) => ({
+      subject: 'A passkey was removed from your FlexcityHeadquarters account',
+      text: `A passkey (“${p.name}”) was removed from your FlexcityHeadquarters account, and every other device was signed out. If this wasn’t you, change your password and tell your HR department right away.`,
+    }),
+    'fr-CA': (p) => ({
+      subject: 'Une clé d’accès a été retirée de votre compte FlexcityHeadquarters',
+      text: `Une clé d’accès (« ${p.name} ») a été retirée de votre compte FlexcityHeadquarters et tous vos autres appareils ont été déconnectés. Si ce n’était pas vous, changez votre mot de passe et avisez vos RH sans tarder.`,
     }),
   },
   data_exported: {
