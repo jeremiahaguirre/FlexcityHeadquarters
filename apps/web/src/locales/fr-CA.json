@@ -388,6 +388,9 @@
     "maintenance_scheduled": "Maintenance prévue le {{whenFr}} : {{messageFr}}",
     "maintenance_soon": "Maintenance demain, le {{whenFr}} : {{messageFr}}",
     "cert_rejected": "Votre certification {{nameFr}} n’a pas été acceptée : {{reason}}. Vérifiez-la et ajoutez-la de nouveau.",
+    "time_off_cancelled": "{{name}} a annulé un congé approuvé. {{restored}} de ses quarts lui ont été rendus; {{taken}} avaient déjà été pris par quelqu’un d’autre.",
+    "time_off_revoked": "Votre congé approuvé a été annulé : {{reason}}",
+    "time_off_shortened": "Votre congé approuvé se termine maintenant plus tôt : {{reason}}",
     "punch_corrected": "Un superviseur a corrigé un de vos pointages : {{reason}}",
     "punch_added": "Un superviseur a ajouté du temps pour vous : {{reason}}"
   },
@@ -794,9 +797,13 @@
     "NTH_WEEKDAY_FIFTH": "Un cinquième jour de semaine du mois n’existe pas chaque année. Choisissez plutôt « dernier jour de semaine du mois ».",
     "NOT_LAST_WEEKDAY": "Pour « dernier jour de semaine du mois », choisissez une date qui est le dernier de ces jours de semaine de son mois.",
     "BOOKING_OVER": "Cette réservation a déjà eu lieu.",
+    "BAD_END": "Le nouveau dernier jour doit suivre le début et précéder la fin actuelle.",
+    "TIME_OFF_TOO_OLD": "Un congé de plus de deux semaines ne peut pas être inscrit ici. Adressez-vous aux RH.",
+    "LEAVE_NOT_APPROVED": "Seul un congé approuvé peut être modifié de cette façon.",
     "CLAIMS_BUSY": "Un autre envoi de paie utilise ces demandes de remboursement. Réessayez dans une minute.",
     "PAYROLL_IN_APP": "La paie se fait dans l’application : les demandes de remboursement sont payées par les paies.",
     "OWN_REQUEST": "Vous ne pouvez pas trancher votre propre demande. Un autre superviseur doit le faire.",
+    "PERSON_NOT_ACTIVE": "Cette personne n’est pas un membre actif du personnel.",
     "PUNCH_TOO_LONG": "Un pointage ne peut pas dépasser 24 heures.",
     "POSITION_NOT_HELD": "Cette personne n’occupe pas ce poste.",
     "BAD_TIME_OFFSET": "Cette heure et ce décalage ne correspondent pas au fuseau horaire de l’installation.",
@@ -817,6 +824,7 @@
     "RUN_CHANGED": "Cette paie a changé pendant que vous l’annuliez. Ouvrez-la de nouveau.",
     "RUN_SENT_TO_BANK": "Le fichier de dépôt de cette paie a été envoyé à la banque; elle ne peut donc pas être annulée. Corrigez-la à la prochaine paie.",
     "PERIOD_PAID": "Ceci est dans une période de paie déjà approuvée ou payée. Corrigez-le avec un élément ponctuel sur la prochaine paie.",
+    "END_REQUIRED": "Choisissez le nouveau dernier jour.",
     "OWN_CORRECTION": "Vous avez ajouté ou modifié ce temps; un autre superviseur doit donc l’approuver."
   },
   "timeclock": {
@@ -1233,6 +1241,26 @@
     "whose": "Demandes de qui",
     "myTeam": "Mon équipe",
     "everyone": "Tous ceux que je peux approuver",
+    "leaveView": "Quels congés",
+    "leaveViews": {
+      "PENDING": "En attente de décision",
+      "APPROVED": "Approuvés"
+    },
+    "noApprovedLeave": "Aucun congé approuvé à venir",
+    "noApprovedLeaveHelp": "Les congés approuvés qui ne sont pas terminés s’affichent ici, pour que vous puissiez les écourter ou les annuler.",
+    "changeLeave": "Modifier",
+    "changeLeaveFor": "Modifier le congé de {{name}}",
+    "changeLeaveHelp": "Les quarts libérés que personne n’a pris lui sont rendus. Les heures de congé sont recalculées.",
+    "changeLeaveReason": "La personne voit cette raison. Elle est conservée dans le journal d’audit.",
+    "leaveActions": {
+      "END_EARLY": "L’écourter",
+      "CANCEL": "Annuler le congé"
+    },
+    "newLastDay": "Nouveau dernier jour de congé",
+    "recordTimeOff": "Inscrire un congé",
+    "recordTimeOffHelp": "Pour une personne qui s’est déclarée malade, ou un congé que les RH inscrivent. Il est enregistré comme approuvé, jusqu’à deux semaines en arrière, et la personne en est informée.",
+    "recordNoteHint": "Facultatif. La personne le voit.",
+    "timeOffRecorded": "Congé inscrit.",
     "punchView": "Quels pointages",
     "punchViews": {
       "PENDING": "En attente de révision",
