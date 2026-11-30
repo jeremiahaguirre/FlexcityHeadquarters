@@ -95,6 +95,8 @@ describe('a department-limited "Organization settings" holder', () => {
 
   it('can’t read every enrolment or change benefit plans (SEC-26)', async () => {
     refused(await call(tok.parks).get('/api/benefits'), 'list');
+    // Nor the organization's staff to enrol (#85's list for benefits administrators).
+    refused(await call(tok.parks).get('/api/benefits/people'), 'people');
     refused(await call(tok.parks).post('/api/benefits/plans', { name: 'Free money', kind: 'OTHER' }), 'plan');
   });
 
@@ -138,6 +140,7 @@ describe('HR, for the whole organization', () => {
     expect((await call(tok.hr).get('/api/settings')).status).toBe(200);
     expect((await call(tok.hr).get('/api/data-export')).status).toBe(200);
     expect((await call(tok.hr).get('/api/benefits')).status).toBe(200);
+    expect((await call(tok.hr).get('/api/benefits/people')).body.map((p: { id: string }) => p.id)).toContain(ids.worker);
     expect((await call(tok.hr).get('/api/policies')).status).toBe(200);
     expect((await call(tok.hr).put('/api/care/settings', { eap: 'EAP: 1-800-000-0000' })).status).toBe(200);
     expect((await call(tok.hr).put(`/api/departments/${dept.parks}`, { name: 'Parks', positionIds: [pos.parks], managerIds: [] })).status).toBe(200);
@@ -211,6 +214,9 @@ describe('more organization-wide settings a department-limited role can’t chan
       ['another department’s onboarding checklist', () => call(limited).put(`/api/onboarding/positions/${pos.guard}`, { itemIds: [] })],
     ];
     for (const [what, send] of writes) refused(await send(), what);
+    // Organization-wide lists: everyone to enrol in benefits, and the pay runs finance posts.
+    refused(await call(limited).get('/api/benefits/people'), 'benefits people');
+    refused(await call(limited).get('/api/accounting/runs'), 'accounting runs');
     // Another department's position reads as not found to a department-limited lead (staff.ts).
     const move = await call(limited).put(`/api/positions/${pos.guard}`, { name: 'Pool Lifeguard', requiredCertificationIds: [], departmentId: dept.parks });
     expect([403, 404], `move a position → ${move.status}`).toContain(move.status);
@@ -308,6 +314,8 @@ describe('a city without departments: whole-organization access is per capabilit
     for (const p of ['/api/payroll/t4?year=2025', '/api/payroll/t4.xml?year=2025', '/api/payroll/remittance?month=2025-01', '/api/payroll/provider', '/api/payees']) refused(await ncall(token).get(p), p);
     refused(await put('/api/payroll/export-settings', { format: 'GENERIC_CSV' }), 'export settings');
     refused(await put('/api/accounting/accounts', { accounts: [] }), 'chart of accounts');
+    // The pay runs finance posts: no department limit here, but accounting.manage only through a facility-limited role.
+    refused(await ncall(token).get('/api/accounting/runs'), 'accounting runs');
     refused(await ncall(token).post('/api/training/courses', { name: 'Course', validityMonths: 12 }), 'training course');
     expect((await owner.tenant.findUniqueOrThrow({ where: { id: n.tenant.id }, select: { payrollSettings: true } })).payrollSettings).toEqual(before.payrollSettings);
     // HR, for the whole organization, still reaches them.
