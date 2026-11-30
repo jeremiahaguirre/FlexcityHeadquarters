@@ -77,7 +77,7 @@ import { accommodationRouter } from './accommodation.js';
 import { benchmarksRouter } from './benchmarks.js';
 import { settingsRouter } from './settings.js';
 import { lessonsRouter } from './lessons.js';
-import { unionRouter } from './union.js';
+import { unionCheck, unionRouter } from './union.js';
 import { jobsRouter } from './jobs.js';
 import { myPasskeysRouter } from './passkeys.js';
 import { rolesRouter } from './roles.js';
@@ -182,8 +182,10 @@ api.use(benchmarksRouter);
 api.use(settingsRouter);
 api.use(lessonsRouter);
 // The Union Hub runs here unless it has its own service (UNION_HUB_MODE=separate): then this API
-// doesn't answer for it, and holds no union credentials.
-api.use('/union', (_req, _res, next) => next(process.env.UNION_HUB_MODE === 'separate' ? new HttpError(404, 'UNION_ELSEWHERE', 'The Union Hub is served by its own service.') : undefined));
+// doesn't answer for it and holds no union credentials, but it is where the hub checks each
+// request's sign-in (lib/unionAccess.ts): requireAuth and requireConsent above have run, as for
+// every route here, then the union feature; the answer is who and which organization, nothing more.
+api.use('/union', unionCheck);
 api.use(unionRouter);
 api.use(jobsRouter);
 
