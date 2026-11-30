@@ -15,8 +15,9 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { ListSkeleton } from '@/components/ui/Skeleton';
 import { StatusPill, type Tone } from '@/components/ui/StatusPill';
 import { api } from '@/lib/api';
-import { useAction, useQuery, todayIso } from '@/lib/useQuery';
+import { plusDays, useAction, useQuery, todayIso } from '@/lib/useQuery';
 import { dateFormat } from '@/lib/format';
+import { type LeaveKind, type LeaveKindBrief, leaveLabel } from '@/lib/leaveTypes';
 
 type Status = 'PENDING' | 'APPROVED' | 'DENIED' | 'CANCELLED';
 interface Request {
@@ -27,6 +28,7 @@ interface Request {
   endsAt: string;
   note: string | null;
   decisionNote: string | null;
+  leaveType?: LeaveKindBrief | null;
 }
 const TONE: Record<Status, Tone> = { PENDING: 'pending', APPROVED: 'ok', DENIED: 'warn', CANCELLED: 'inactive' };
 const TYPES = ['VACATION', 'SICK', 'PROTECTED_LEAVE', 'UNPAID_PERSONAL', 'OTHER', 'LIEU'] as const;
@@ -43,9 +45,16 @@ export default function TimeOffPage() {
   const types = TYPES.filter((x) => x !== 'LIEU' || lieu.data?.policy.enabled);
   const { run, busy } = useAction();
   const [open, setOpen] = useState(false);
-  const [type, setType] = useState<(typeof TYPES)[number]>('VACATION');
+  // A built-in type's code, or the id of one of the organization's own kinds.
+  const [type, setType] = useState<string>('VACATION');
+  // The organization's own kinds of leave (bereavement, jury duty…), after the built-in ones.
+  const kinds = useQuery<{ types: LeaveKind[] }>('/api/leave-types');
+  const own = (kinds.data?.types ?? []).filter((k) => !k.system && !k.archived);
+  const ownKind = own.find((k) => k.id === type);
   const [partial, setPartial] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A sick day or protected leave can be entered afterwards (called in sick, opened the app the next day), up to two weeks back.
+  const earliest = type === 'SICK' || type === 'PROTECTED_LEAVE' ? plusDays(todayIso(), -14) : todayIso();
 
   const fmt = (iso: string) => dateFormat(lng, { weekday: 'short', month: 'short', day: 'numeric', ...(partial ? {} : {}) }).format(new Date(iso));
   const fmtRange = (r: Request) => {
@@ -72,7 +81,7 @@ export default function TimeOffPage() {
     })();
     if (endsAt <= startsAt) return setError(t('timeOff.endBeforeStart'));
     setError(null);
-    const r = await run('submit', () => api<{ affectedShifts: number }>('/api/me/time-off', { method: 'POST', body: { type, startsAt, endsAt, note: String(f.get('note') || '') || null } }));
+    const r = await run('submit', () => api<{ affectedShifts: number }>('/api/me/time-off', { method: 'POST', body: { ...(ownKind ? { leaveTypeId: ownKind.id } : { type }), startsAt, endsAt, note: String(f.get('note') || '') || null } }));
     if (r) {
       setOpen(false);
       setPartial(false);
@@ -106,7 +115,7 @@ export default function TimeOffPage() {
           {list.data.map((r) => (
             <Card key={r.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
               <div className="min-w-0">
-                <p className="text-subheading">{t(`timeOff.types.${r.type}`)}</p>
+                <p className="text-subheading">{leaveLabel(t, lng, r.leaveType, r.type)}</p>
                 <p className="text-small text-muted">{fmtRange(r)}</p>
                 {r.decisionNote ? <p className="mt-1 text-small text-ink">“{r.decisionNote}”</p> : null}
               </div>
@@ -125,12 +134,17 @@ export default function TimeOffPage() {
 
       <Dialog open={open} onClose={() => setOpen(false)} title={t('timeOff.request')} closeLabel={t('common.close')}>
         <form onSubmit={(e) => void submit(e)} className="grid gap-4">
-          <Field label={t('timeOff.type')} hint={type === 'SICK' || type === 'PROTECTED_LEAVE' ? t('timeOff.protectedHint') : type === 'LIEU' ? t('timeOff.lieuHint', { n: Math.max(0, lieu.data?.available ?? 0) }) : undefined}>
+          <Field label={t('timeOff.type')} hint={type === 'SICK' || type === 'PROTECTED_LEAVE' || ownKind?.protectedLeave ? t('timeOff.protectedHint') : type === 'LIEU' ? t('timeOff.lieuHint', { n: Math.max(0, lieu.data?.available ?? 0) }) : undefined}>
             {(p) => (
-              <Select {...p} value={type} onChange={(e) => setType(e.target.value as (typeof TYPES)[number])}>
+              <Select {...p} value={type} onChange={(e) => setType(e.target.value)}>
                 {types.map((x) => (
                   <option key={x} value={x}>
                     {t(`timeOff.types.${x}`)}
+                  </option>
+                ))}
+                {own.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {leaveLabel(t, lng, k)}
                   </option>
                 ))}
               </Select>
@@ -141,8 +155,8 @@ export default function TimeOffPage() {
             {t('timeOff.partOfDay')}
           </label>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={partial ? t('timeOff.date') : t('timeOff.from')}>{(p) => <Input {...p} type="date" name="startDate" min={todayIso()} required />}</Field>
-            {partial ? null : <Field label={t('timeOff.to')}>{(p) => <Input {...p} type="date" name="endDate" min={todayIso()} />}</Field>}
+            <Field label={partial ? t('timeOff.date') : t('timeOff.from')}>{(p) => <Input {...p} type="date" name="startDate" min={earliest} required />}</Field>
+            {partial ? null : <Field label={t('timeOff.to')}>{(p) => <Input {...p} type="date" name="endDate" min={earliest} />}</Field>}
             {partial ? (
               <>
                 <Field label={t('timeOff.startTime')}>{(p) => <Input {...p} type="time" name="startTime" required />}</Field>

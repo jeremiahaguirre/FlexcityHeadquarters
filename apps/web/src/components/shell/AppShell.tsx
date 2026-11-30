@@ -1,5 +1,6 @@
 'use client';
 
+import { useVocabulary } from '@/lib/useVocabulary';
 import { useLogoSeen } from '@/lib/colorScheme';
 import { Lock, MoreHorizontal, ShieldCheck, Sparkles, UserRound } from 'lucide-react';
 import Link from 'next/link';
@@ -42,6 +43,7 @@ export function AppShell({ children, organization: org }: { children: ReactNode;
   const { t, i18n } = useTranslation();
   // The demo's sample city is named in the language on screen; a real organization keeps its own name.
   const organization = DEMO ? { ...org, name: localizedOrgName(org.name, i18n.language) } : org;
+  const vocab = useVocabulary();
   const { can, me } = useSession();
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
@@ -65,7 +67,7 @@ export function AppShell({ children, organization: org }: { children: ReactNode;
       </span>
     ) : null;
   const destinations: Destination[] = [
-    ...items.map((n) => ({ href: n.href, label: t(`nav.${n.key}`), group: n.section ? t(`navSections.${n.section}`) : t(`navGroups.${n.group}`), icon: n.icon })),
+    ...items.map((n) => ({ href: n.href, label: t(`nav.${n.key}`), group: n.section ? t(`navSections.${n.section}`) : vocab.group(n.group), icon: n.icon })),
     { href: '/profile', label: t('jump.profile'), group: t('navGroups.mine'), icon: UserRound },
     { href: '/whats-new', label: t('whatsNew.menu'), group: t('navGroups.mine'), icon: Sparkles },
   ];

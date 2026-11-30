@@ -238,12 +238,12 @@ those the file names in `requirePermission(...)` or checks inline.
 | Route file | Reached through | Permissions checked | Notes |
 | :--- | :--- | :--- | :--- |
 | `apps/api/src/routes/accommodation.ts` | org | accommodation.manage | |
-| `apps/api/src/routes/accounting.ts` | org | accounting.manage | |
+| `apps/api/src/routes/accounting.ts` | org | accounting.manage | The pay runs finance posts (`/accounting/runs`, `apps/api/src/routes/accounting.ts:20-24`) need it for the whole organization, like the journal |
 | `apps/api/src/routes/applications.ts` | public, org | jobs.manage, users.write | Anonymous résumé upload |
-| `apps/api/src/routes/attendance.ts` | org | availability.self, schedule.write, timeclock.review, timeoff.approve, timeoff.self | |
+| `apps/api/src/routes/attendance.ts` | org | availability.self, leave.manage, schedule.write, timeclock.review, timeoff.approve, timeoff.self | A request with an approval chain: the manager step needs timeoff.approve, the HR step leave.manage (`apps/api/src/services/people/timeOff.ts` decideTimeOff, LEAVE_STEP_NOT_YOURS) |
 | `apps/api/src/routes/auth.ts` | public | none (sign-in); `tenant.configure` decides who may still sign in with a password to a closed or single-sign-on-only organization (`apps/api/src/routes/auth.ts:158`) | 2.4 |
 | `apps/api/src/routes/benchmarks.ts` | org | reliability.read, tenant.configure | |
-| `apps/api/src/routes/benefits.ts` | org | benefits.manage | |
+| `apps/api/src/routes/benefits.ts` | org | benefits.manage | For the whole organization on every route, including the people to enrol (`/benefits/people`, `apps/api/src/routes/benefits.ts:22-24`) |
 | `apps/api/src/routes/bidding.ts` | org | bidding.bid, bidding.manage, bidding.observe, tenant.configure | |
 | `apps/api/src/routes/billing.ts` | anon (Stripe webhook, signed), org | billing.manage | |
 | `apps/api/src/routes/calendar.ts` | org, anon (feed link) | shifts.self | 2.4 |
@@ -252,6 +252,7 @@ those the file names in `requirePermission(...)` or checks inline.
 | `apps/api/src/routes/consent.ts` | org | none (each person's own agreement) | |
 | `apps/api/src/routes/context.ts` | helper | none | Finds the organization from the address |
 | `apps/api/src/routes/coverage.ts` | org | coverage.manage, schedule.write | |
+| `apps/api/src/routes/customFields.ts` | org | tenant.configure, users.read | Definitions: tenant.configure, whole organization only (403 for a department-limited role). Values on the staff file: users.read to see, then each field by its access (HR-only fields need users.write and never reach FH support; manager-level fields users.read, users.scheduling to change), the person reached through department scope (`apps/api/src/services/people/customFields.ts` canView, canEdit); HR-only values are sealed with the organization key |
 | `apps/api/src/routes/dataExport.ts` | org | tenant.configure | Whole-organization export by one person (2.1, two-person approval planned) |
 | `apps/api/src/routes/deck.ts` | org | compliance.report, deck.rotate, ops.configure, schedule.write | The facility guard reads only the query and refuses a repeated `facilityId` (`apps/api/src/routes/deck.ts:17-28`); rotate, close and station creation check the body's facility (`apps/api/src/routes/deck.ts:55,106,124`), and PATCH checks the stored station's (`apps/api/src/routes/deck.ts:78-79`). Tested in `apps/api/test/integration/deckScope.test.ts` (WP-2). Gap: a facility limit on a custom role applies only when the role also holds a supervisory permission (`apps/api/src/services/people/customRoles.ts:107-112`), so a deck-only role limited to one pool reaches every pool (WP-3). |
 | `apps/api/src/routes/departments.ts` | org | tenant.configure, users.read | |
@@ -269,6 +270,7 @@ those the file names in `requirePermission(...)` or checks inline.
 | `apps/api/src/routes/integrations.ts` | org | tenant.configure | API keys and webhooks |
 | `apps/api/src/routes/jobs.ts` | public, org | jobs.manage | |
 | `apps/api/src/routes/kiosk.ts` | device, org | timeclock.punch, timeclock.review | 2.4, 2.5 |
+| `apps/api/src/routes/leaveTypes.ts` | org | leave.manage, payroll.approve, tenant.configure | Kinds of leave: whole organization only (a department-limited role gets 403); changing a pay code also needs tenant.configure or payroll.approve (LEAVE_PAY_CODE_NOT_YOURS) |
 | `apps/api/src/routes/lessons.ts` | org | schedule.write | |
 | `apps/api/src/routes/lieu.ts` | org | leave.manage, payroll.export | |
 | `apps/api/src/routes/loneWork.ts` | org | lonework.monitor, lonework.self | |
@@ -285,7 +287,7 @@ those the file names in `requirePermission(...)` or checks inline.
 | `apps/api/src/routes/payees.ts` | org | payroll.export | |
 | `apps/api/src/routes/payroll.ts` | org | pay.self, payroll.approve, payroll.export; void needs a recent sign-in; your own tax profile is someone else's to change while pay runs need two people (`apps/api/src/routes/payroll.ts:502`) | SIN, pay profile and bank routes (`apps/api/src/routes/payroll.ts:492-578`) rely on the central person guard only. Resolving a stuck bank send (`POST /payroll/runs/:id/transmissions/:tid/resolve`, `apps/api/src/routes/payroll.ts:275`) needs `payroll.approve`, a recent sign-in, the run's scope and a reason |
 | `apps/api/src/routes/payrollFull.ts` | org | payroll.approve, payroll.export; your own salary and court or CRA deduction orders are someone else's to set or end (`apps/api/src/routes/payrollFull.ts:56,80,210,230`) | |
-| `apps/api/src/routes/payrollProvider.ts` | org | payroll.approve, payroll.export | |
+| `apps/api/src/routes/payrollProvider.ts` | org | payroll.approve, payroll.export | Whole organization only (`holdsForWholeOrganization`, also for the claims download, `apps/api/src/routes/features.ts:521`). Expense claims in a downloaded provider file are held, then marked reimbursed or put back (`apps/api/src/routes/payrollProvider.ts:250`), with a recent sign-in, under the organization's provider lock (`apps/api/src/routes/payrollProvider.ts:189,260`) so two sends never pay a claim twice |
 | `apps/api/src/routes/people.ts` | org | reliability.read, reliability.write | |
 | `apps/api/src/routes/planner.ts` | org | schedule.write | |
 | `apps/api/src/routes/platform/auth.ts` | anon (console sign-in) | none | 2.4 |
@@ -306,13 +308,13 @@ those the file names in `requirePermission(...)` or checks inline.
 | `apps/api/src/routes/preferences.ts` | org | preferences.self, schedule.write | |
 | `apps/api/src/routes/programs.ts` | org | lessons.plan, or members.manage where either may (`anyOf`) | |
 | `apps/api/src/routes/publicApi.ts` | key | key scopes | [docs/PUBLIC-API.md](docs/PUBLIC-API.md) |
-| `apps/api/src/routes/publicApiShared.ts` | helper | none | Shared by the key routes |
+| `apps/api/src/routes/publicApiShared.ts` | helper | users.write | Shared by the key routes. `assertKeyOwnerSeesEveryone`: a key reads or writes custom fields only while its maker is active and holds users.write for the whole organization (KEY_OWNER_INACTIVE, KEY_OWNER_LACKS_PERMISSION) |
 | `apps/api/src/routes/publicApiWrite.ts` | key | write scopes; timeoff.approve of the key's maker | |
 | `apps/api/src/routes/publicLogo.ts` | anon | none | |
 | `apps/api/src/routes/reporting.ts` | org | users.read | Reporting lines |
 | `apps/api/src/routes/reports.ts` | org | per report, in `apps/api/src/services/reports/catalog.ts` | |
 | `apps/api/src/routes/roles.ts` | org | roles.manage, tenant.configure, users.read | |
-| `apps/api/src/routes/rotations.ts` | org | schedule.write, winter.callout | |
+| `apps/api/src/routes/rotations.ts` | org | schedule.write, winter.callout | The people to schedule (`/schedule/people`, `apps/api/src/routes/rotations.ts:22-28`) are only those in the caller's departments (`peopleWhere`) |
 | `apps/api/src/routes/scheduling.ts` | org | schedule.read, schedule.write, shiftboard.approve, shiftboard.assign_emergency, shiftboard.claim | |
 | `apps/api/src/routes/serializers.ts` | helper | none | Response shapes |
 | `apps/api/src/routes/settings.ts` | org | tenant.configure | |
@@ -324,7 +326,7 @@ those the file names in `requirePermission(...)` or checks inline.
 | `apps/api/src/routes/support.ts` | public (code exchange), org | tenant.configure | |
 | `apps/api/src/routes/surveys.ts` | org | surveys.department, surveys.manage, surveys.respond, tenant.configure | |
 | `apps/api/src/routes/trades.ts` | org | shiftboard.approve, shiftboard.post | |
-| `apps/api/src/routes/union.ts` | org, hub | membership of the local (database role) | `union.hub` is in the matrix but no route checks it |
+| `apps/api/src/routes/union.ts` | org, hub | membership of the local (database role) | `union.hub` is in the matrix but no route checks it; it only shows the menu item, from HR's union-member flag (`apps/api/src/routes/staff.ts:82`). Stewards add only staff with that flag (`apps/api/src/services/union/unionHub.ts:69`); their directory lists flagged staff and current members (`apps/api/src/services/union/unionHub.ts:86`). Gap: a member whose flag is cleared later, or who was added before this rule, keeps hub access without the menu item |
 | `apps/api/src/routes/updates.ts` | public (maintenance notice), org | tenant.configure | |
 | `apps/api/src/routes/winter.ts` | org | winter.callout, winter.manage, winter.patrol, winter.records | |
 | `apps/api/src/routes/workRules.ts` | org | payroll.export, positions.manage, schedule.assist, schedule.write, tenant.configure | |

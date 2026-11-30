@@ -99,6 +99,8 @@ const BODIES: Record<string, () => Record<string, unknown>> = {
   'POST /api/punches/decision': () => ({ ids: kinds.punch, decision: 'APPROVE' }),
   'POST /api/roles': () => ({ name: 'Swept role', permissions: ['schedule.read', 'users.read'] }),
   'POST /api/notifications/read': () => ({ ids: [] }),
+  // Recording leave for someone: the fuzzer's dates are three weeks back, past the route's 15-day limit.
+  'POST /api/users/:id/time-off': () => ({ type: 'VACATION', startsAt: new Date(Date.now() + 30 * 86_400_000).toISOString(), endsAt: new Date(Date.now() + 31 * 86_400_000).toISOString() }),
   // Allowed writes whose limits matter: aimed, through their range or audience, at Water Works' draft, rotation and readers.
   'POST /api/shifts/publish': () => ({ facilityId: t.facility.id, from: new Date(Date.now() - 86_400_000).toISOString(), to: new Date(Date.now() + 5 * 86_400_000).toISOString(), acknowledgeWarnings: true }),
   'POST /api/shifts/publish/check': () => ({ facilityId: t.facility.id, from: new Date(Date.now() - 86_400_000).toISOString(), to: new Date(Date.now() + 5 * 86_400_000).toISOString() }),
@@ -136,6 +138,7 @@ const UNREACHED: Array<{ route: string; why: string }> = [
   { route: 'DELETE /api/reports/saved/:id', why: 'needs a saved report the sweep doesn’t seed; the caller’s own (reports.test.ts)' },
   { route: 'GET /api/applications/:id/resume', why: 'needs a job posting or application the sweep doesn’t seed (applications.test.ts, jobs.test.ts)' },
   { route: 'GET /api/bids/rounds/:id', why: 'needs a bid round the sweep doesn’t seed (bidding.test.ts)' },
+  { route: 'PATCH /api/settings/leave-types/:id', why: 'needs one of the organization’s kinds of leave, which the sweep doesn’t seed; a department-limited role is refused first (leaveTypes.test.ts)' },
   { route: 'GET /api/calendar/:tenantId/:file', why: 'a signed link, webhook or calendar token, not a sign-in' },
   { route: 'GET /api/campaigns/:id', why: 'needs a member-services record the sweep doesn’t seed (programs.test.ts, signup.test.ts, lessons.test.ts)' },
   { route: 'GET /api/documents/:id/file', why: 'needs an uploaded document the sweep doesn’t seed (documents.test.ts)' },
@@ -192,6 +195,7 @@ const UNREACHED: Array<{ route: string; why: string }> = [
   { route: 'POST /api/messages/conversations/:id/mute', why: 'needs a conversation or message the sweep doesn’t seed (the rule of two is tested in messagingSecurity.test.ts)' },
   { route: 'POST /api/messages/conversations/:id/read', why: 'needs a conversation or message the sweep doesn’t seed (the rule of two is tested in messagingSecurity.test.ts)' },
   { route: 'POST /api/offboarding/:id/complete', why: 'needs an HR record the sweep doesn’t seed (hr.test.ts, injury.test.ts)' },
+  { route: 'POST /api/overtime/entries/:id/void', why: 'needs an overtime entry the sweep doesn’t seed; the entry’s position is checked against the caller’s scope first (assertPositionInScope; overtime.test.ts)' },
   { route: 'POST /api/payroll/runs', why: 'needs a pay run, statement or payroll order the sweep doesn’t seed (payroll.test.ts, fullPayroll.test.ts)' },
   { route: 'POST /api/payroll/runs/:id/approve', why: 'needs a pay run, statement or payroll order the sweep doesn’t seed (payroll.test.ts, fullPayroll.test.ts)' },
   { route: 'POST /api/payroll/runs/:id/paid', why: 'needs a pay run, statement or payroll order the sweep doesn’t seed (payroll.test.ts, fullPayroll.test.ts)' },
@@ -199,6 +203,7 @@ const UNREACHED: Array<{ route: string; why: string }> = [
   { route: 'POST /api/payroll/runs/:id/send', why: 'needs a pay run, statement or payroll order the sweep doesn’t seed (payroll.test.ts, fullPayroll.test.ts)' },
   { route: 'POST /api/payroll/runs/:id/transmissions/:tid/resolve', why: 'needs a pay run, statement or payroll order the sweep doesn’t seed (payroll.test.ts, fullPayroll.test.ts)' },
   { route: 'POST /api/payroll/runs/:id/void', why: 'needs a pay run, statement or payroll order the sweep doesn’t seed (payroll.test.ts, fullPayroll.test.ts)' },
+  { route: 'POST /api/punches', why: 'adds a forgotten punch: it needs local times, a facility and a position the person holds, which the fuzzer doesn’t build; the person, position and facility are checked against the caller’s scope first (attendance.test.ts)' },
   { route: 'POST /api/reviews', why: 'needs a review cycle the sweep doesn’t seed (hr.test.ts)' },
   { route: 'POST /api/reviews/:id/acknowledge', why: 'needs a review cycle the sweep doesn’t seed (hr.test.ts)' },
   { route: 'POST /api/schedule/changes/:id/waive', why: 'needs a late schedule change the sweep doesn’t seed (workRules.test.ts)' },
