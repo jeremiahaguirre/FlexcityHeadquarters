@@ -1,7 +1,7 @@
 import { pageMeta } from '@/lib/seo';
 import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import { AdVideo } from '@/components/AdVideo';
-import { adFiles } from '@/lib/adVideo';
+import { adVideoLd } from '@/lib/adVideo';
 import { LeadForm } from '@/components/LeadForm';
 import { reveal } from '@/lib/reveal';
 import { Kicker, Section, SectionHead } from '@/components/Section';
@@ -31,19 +31,8 @@ export default async function Demo(props: { params: Promise<{ lang: Lang }> }) {
   const c = all.demo;
   const sc = captions(params.lang);
   const roleTitle = (id: string) => c.roles.find((r) => r.id === id)?.title ?? id;
-  // Structured data for the video: what it is, in this page's language (the landscape cut and its poster).
-  const ad = adFiles(params.lang, '16x9');
-  const ld = {
-    '@context': 'https://schema.org',
-    '@type': 'VideoObject',
-    name: c.ad.name,
-    description: c.ad.description,
-    thumbnailUrl: `${SITE_URL}${ad.poster}`,
-    contentUrl: `${SITE_URL}${ad.src}`,
-    uploadDate: '2026-11-23',
-    duration: 'PT20S',
-    inLanguage: params.lang === 'fr' ? 'fr-CA' : 'en-CA',
-  };
+  // Structured data for the video, in this page's language: the landscape cut, both posters and its length.
+  const ld = adVideoLd(params.lang, SITE_URL, c.ad);
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, '\\u003c') }} />

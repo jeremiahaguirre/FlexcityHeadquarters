@@ -4,10 +4,20 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { copy } from '../content/copy';
-import { type Cut, PORTRAIT_QUERY, adFiles, pickCut } from '../lib/adVideo';
+import { AD_SECONDS, type Cut, PORTRAIT_QUERY, adFiles, adVideoLd, pickCut } from '../lib/adVideo';
 import { AdVideo } from './AdVideo';
 
 const SITE = resolve(__dirname, '../..');
+/** Length in seconds of an MP4, from its movie header (mvhd) box. */
+function mp4Seconds(file: string) {
+  const b = readFileSync(file);
+  const at = b.indexOf('mvhd') + 4;
+  const v1 = b[at] === 1;
+  const scale = b.readUInt32BE(at + (v1 ? 20 : 12));
+  const length = v1 ? Number(b.readBigUInt64BE(at + 24)) : b.readUInt32BE(at + 16);
+  return length / scale;
+}
+
 const render = (lang: 'en' | 'fr', cut: Cut | null) => renderToStaticMarkup(createElement(AdVideo, { lang, labels: copy(lang).demo.ad, initialCut: cut }));
 
 describe('the demo page video ad', () => {
@@ -60,6 +70,17 @@ describe('the demo page video ad', () => {
         expect(statSync(join(SITE, 'public', f.poster)).size, f.poster).toBeLessThan(150 * 1024);
         expect(readFileSync(join(SITE, 'public', f.captions), 'utf8')).toMatch(/^WEBVTT\n/);
       }
+    }
+  });
+
+  it.each(['en', 'fr'] as const)('%s VideoObject: both posters as thumbnails, and the real length of the files', (lang) => {
+    const ld = adVideoLd(lang, 'https://example.test', copy(lang).demo.ad);
+    expect(ld.thumbnailUrl).toEqual([`https://example.test/clips/ad-${lang}-16x9.jpg`, `https://example.test/clips/ad-${lang}-9x16.jpg`]);
+    expect(ld.contentUrl).toBe(`https://example.test/clips/ad-${lang}-16x9.mp4`);
+    expect(ld.inLanguage).toBe(lang === 'fr' ? 'fr-CA' : 'en-CA');
+    expect(ld.duration).toBe(`PT${AD_SECONDS}S`);
+    for (const cut of ['16x9', '9x16'] as const) {
+      expect(Math.round(mp4Seconds(join(SITE, 'public', adFiles(lang, cut).src))), `${lang} ${cut}`).toBe(AD_SECONDS);
     }
   });
 
