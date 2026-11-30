@@ -11,6 +11,7 @@
 import type { User } from '../../generated/prisma/client.js';
 import type { AuthContext } from '../../auth/middleware.js';
 import { appUrl, consumeAuthToken, issueAuthToken } from '../../auth/authTokens.js';
+import { hasProtectedSignIn, isWholeOrgHrAdmin } from '../../auth/roles.js';
 import { lockSessions } from '../../auth/tokens.js';
 import { audit, type Tx } from '../../lib/db.js';
 import { HttpError, conflict } from '../../lib/errors.js';
@@ -27,12 +28,12 @@ export const masked = (email: string) => {
 /** Refuses an email or status change for someone whose access isn't covered by the editor's own. */
 export async function assertMayChangeIdentity(tx: Tx, a: AuthContext, target: Pick<User, 'id' | 'roles'>) {
   if (target.id === a.userId) return;
-  if (a.roles.includes('HR_ADMIN') && !a.scope) return;
+  if (isWholeOrgHrAdmin(a)) return;
   const [{ overrides }, custom] = await Promise.all([tenantSettings(a.tenantId), tx.userCustomRole.findMany({ where: { userId: target.id }, select: { customRole: { select: { permissions: true } } } })]);
   const theirs = new Set([...permissionsWithOverrides(target.roles, overrides), ...custom.flatMap((c) => c.customRole.permissions.filter(isAllowedCustomPermission))]);
   // What they can do to others (supervisory and administrator capabilities), not their own self-service.
   const beyond = [...theirs].filter((p) => SUPERVISORY.has(p) && !a.permissions.has(p));
-  if (target.roles.includes('HR_ADMIN') || target.roles.includes('UNION_STEWARD') || beyond.length) {
+  if (hasProtectedSignIn(target.roles) || beyond.length) {
     throw new HttpError(403, 'ACCOUNT_PROTECTED', 'Only an HR administrator for the whole organization can change this person’s sign-in email or status: their access goes beyond yours.');
   }
 }
