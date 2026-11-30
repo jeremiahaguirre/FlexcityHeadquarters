@@ -244,7 +244,7 @@ those the file names in `requirePermission(...)` or checks inline.
 | `apps/api/src/routes/bidding.ts` | org | bidding.bid, bidding.manage, bidding.observe, tenant.configure | |
 | `apps/api/src/routes/billing.ts` | anon (Stripe webhook, signed), org | billing.manage | |
 | `apps/api/src/routes/calendar.ts` | org, anon (feed link) | shifts.self | 2.4 |
-| `apps/api/src/routes/care.ts` | org | care.manage | |
+| `apps/api/src/routes/care.ts` | org | care.manage, deck.rotate | A break request (`/me/care/:id/break`) goes to deck.rotate holders on shift at the facility, else care.manage holders, each only if their department scope reaches the person and the facility (`usersWithPermission` with `about`, `apps/api/src/services/notifications/notifier.ts`) |
 | `apps/api/src/routes/communication.ts` | org | announcements.post, logbook.write | |
 | `apps/api/src/routes/consent.ts` | org | none (each person's own agreement) | |
 | `apps/api/src/routes/context.ts` | helper | none | Finds the organization from the address |
