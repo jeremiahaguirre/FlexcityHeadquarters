@@ -312,6 +312,8 @@ describe('a city without departments: whole-organization access is per capabilit
     for (const p of ['/api/payroll/t4?year=2025', '/api/payroll/t4.xml?year=2025', '/api/payroll/remittance?month=2025-01', '/api/payroll/provider', '/api/payees']) refused(await ncall(token).get(p), p);
     refused(await put('/api/payroll/export-settings', { format: 'GENERIC_CSV' }), 'export settings');
     refused(await put('/api/accounting/accounts', { accounts: [] }), 'chart of accounts');
+    // The pay runs finance posts: no department limit here, but accounting.manage only through a facility-limited role.
+    refused(await ncall(token).get('/api/accounting/runs'), 'accounting runs');
     refused(await ncall(token).post('/api/training/courses', { name: 'Course', validityMonths: 12 }), 'training course');
     expect((await owner.tenant.findUniqueOrThrow({ where: { id: n.tenant.id }, select: { payrollSettings: true } })).payrollSettings).toEqual(before.payrollSettings);
     // HR, for the whole organization, still reaches them.
