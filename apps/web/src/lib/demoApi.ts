@@ -11,6 +11,7 @@ import { ApiError } from './apiError';
 import { demoConsoleNotes, demoWhatsNew } from './demoUpdates';
 import { DEMO_ACCOUNTS, DEMO_PASSWORD, type DemoAccount } from './demo';
 import { type DemoRole, type Fixtures, loadFixtures } from './demoFixtures';
+import { demoLocale, frenchSample } from './demoFrench';
 import * as plan from './demoPlanner';
 import { loadSession, saveSession, sessionRead, sessionWrite } from './demoSession';
 import type { Board } from './planner';
@@ -116,7 +117,13 @@ const SAMPLE_CSV = [
   'E103,VAC_PAY_4,0.00,0.00,47.25,CC-405-AQUATICS,{{start}},{{end}}',
 ].join('\r\n');
 
+/** Answers a request the way the API would, with the sample city's own words in French when the demo is in French. */
 export async function demoApi<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  const body = await answer<T>(path, init);
+  return demoLocale() === 'fr-CA' ? frenchSample(body) : body;
+}
+
+async function answer<T>(path: string, init: { method?: string; body?: unknown }): Promise<T> {
   await delay();
   const state = load();
   const method = init.method ?? 'GET';
