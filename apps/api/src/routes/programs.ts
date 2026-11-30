@@ -284,6 +284,7 @@ programsRouter.patch(
 programsRouter.delete(
   '/campaigns/:id',
   requirePermission('lessons.plan'),
+  campaignWrite,
   h(async (req, res) => {
     const a = authOf(req);
     const id = uuid.parse(req.params.id);
