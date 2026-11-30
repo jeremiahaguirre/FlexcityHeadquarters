@@ -197,6 +197,7 @@ const UNREACHED: Array<{ route: string; why: string }> = [
   { route: 'POST /api/payroll/runs/:id/recalculate', why: 'needs a pay run, statement or payroll order the sweep doesn’t seed (payroll.test.ts, fullPayroll.test.ts)' },
   { route: 'POST /api/payroll/runs/:id/send', why: 'needs a pay run, statement or payroll order the sweep doesn’t seed (payroll.test.ts, fullPayroll.test.ts)' },
   { route: 'POST /api/payroll/runs/:id/void', why: 'needs a pay run, statement or payroll order the sweep doesn’t seed (payroll.test.ts, fullPayroll.test.ts)' },
+  { route: 'POST /api/punches', why: 'adds a forgotten punch: it needs local times, a facility and a position the person holds, which the fuzzer doesn’t build; the person, position and facility are checked against the caller’s scope first (attendance.test.ts)' },
   { route: 'POST /api/reviews', why: 'needs a review cycle the sweep doesn’t seed (hr.test.ts)' },
   { route: 'POST /api/reviews/:id/acknowledge', why: 'needs a review cycle the sweep doesn’t seed (hr.test.ts)' },
   { route: 'POST /api/schedule/changes/:id/waive', why: 'needs a late schedule change the sweep doesn’t seed (workRules.test.ts)' },
