@@ -161,6 +161,15 @@
     "expired": "Ce lien est expiré ou a déjà servi. Demandez-en un nouveau à la page de connexion.",
     "doneTitle": "Votre mot de passe est enregistré"
   },
+  "confirmEmail": {
+    "title": "Confirmez votre nouveau courriel de connexion",
+    "body": "Votre organisation a demandé que vous vous connectiez désormais avec cette adresse. Confirmez-la pour qu’elle devienne votre courriel de connexion. D’ici là, votre ancienne adresse reste en vigueur.",
+    "submit": "Confirmer ce courriel",
+    "expired": "Ce lien a expiré ou a déjà été utilisé. Demandez-en un nouveau à vos RH.",
+    "taken": "Une personne de votre organisation utilise déjà ce courriel. Communiquez avec vos RH.",
+    "doneTitle": "Votre courriel de connexion est modifié",
+    "doneBody": "Toutes vos sessions ont été fermées. Reconnectez-vous avec votre nouveau courriel."
+  },
   "shell": {
     "mainNav": "Principal",
     "notifications": "Notifications",
@@ -479,6 +488,9 @@
     "NO_PASSKEY": "Aucune clé d’accès sur ce compte.",
     "TOO_MANY_PASSKEYS": "Retirez une clé d’accès avant d’en ajouter une autre.",
     "MFA_REQUIRED": "Votre organisation exige une clé d’accès pour ce compte.",
+    "ACCOUNT_PROTECTED": "Seul un administrateur RH pour toute l’organisation peut modifier le courriel de connexion ou le statut de cette personne.",
+    "ALREADY_SET_UP": "Cette personne a déjà configuré sa connexion. Elle peut utiliser « Mot de passe oublié » sur la page de connexion.",
+    "KEY_CANNOT_CHANGE_EMAIL": "Une clé d’API ne peut pas modifier le courriel de connexion d’une personne ayant un accès de supervision ou d’administration.",
     "MFA_CODE_FIRST": "Confirmez d’abord avec un code de connexion, puis ajoutez une clé d’accès.",
     "SESSION_ENDED": "Cette session a été déconnectée parce que le mot de passe a changé ou qu’une clé d’accès a été retirée. Reconnectez-vous.",
     "WHOLE_ORGANIZATION_ONLY": "Ce réglage vaut pour toute l’organisation et revient à une personne dont l’accès n’est pas limité à un service.",

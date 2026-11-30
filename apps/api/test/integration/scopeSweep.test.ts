@@ -170,6 +170,7 @@ const UNREACHED: Array<{ route: string; why: string }> = [
   { route: 'PATCH /api/vehicles/:id', why: 'needs a vehicle or winter route the sweep doesn’t seed (fleet.test.ts, winter.test.ts)' },
   { route: 'PATCH /api/winter/routes/:id', why: 'needs a vehicle or winter route the sweep doesn’t seed (fleet.test.ts, winter.test.ts)' },
   { route: 'POST /api/applications/:id/hire', why: 'needs a job posting or application the sweep doesn’t seed (applications.test.ts, jobs.test.ts)' },
+  { route: 'POST /api/auth/email-change/confirm', why: 'a signed link: the one-time token emailed to the new address, no session (accountTakeover.test.ts)' },
   { route: 'POST /api/auth/passkey', why: 'a sign-in step: needs a live challenge, code or emailed token' },
   { route: 'POST /api/auth/passkeys', why: 'a sign-in step: needs a live challenge, code or emailed token' },
   { route: 'POST /api/auth/reset', why: 'a sign-in step: needs a live challenge, code or emailed token' },
