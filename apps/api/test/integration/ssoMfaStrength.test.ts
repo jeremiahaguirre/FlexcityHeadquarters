@@ -287,7 +287,7 @@ describe('sessions that exist when this ships', () => {
     const withoutFactor = await mint(null);
     // The release's data step, exactly as the migration runs it.
     const sql = readFileSync(new URL('../../prisma/migrations/20261124170000_sso_strength/migration.sql', import.meta.url), 'utf8');
-    const backfill = sql.split(';').map((x) => x.replace(/--[^\n]*\n/g, '').trim()).find((x) => x.startsWith('UPDATE "RefreshToken"'));
+    const backfill = sql.replace(/--[^\n]*\n/g, '').split(';').map((x) => x.trim()).find((x) => x.startsWith('UPDATE "RefreshToken"'));
     expect(backfill, 'the migration backfills existing sessions').toBeTruthy();
     await owner.$executeRawUnsafe(backfill!);
     for (const raw of [withFactor, withoutFactor]) {
