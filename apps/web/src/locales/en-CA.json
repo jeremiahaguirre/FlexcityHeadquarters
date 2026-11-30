@@ -5497,7 +5497,8 @@
     "lastUsed": "Last used {{time}}",
     "safety": "Each account is linked to its directory account the first time it’s used. Every sign-in and refusal is in the audit log.",
     "link": "Link my directory account",
-    "linkHint": "Administrator accounts aren’t linked by the directory alone. Sign in with your passkey first, then link here once."
+    "linkHint": "Administrator accounts aren’t linked by the directory alone. Sign in with your passkey first, then link here once.",
+    "hrOnly": "Only an HR administrator for the whole organization can change single sign-on. You can see how it’s set up."
   },
   "address": {
     "line1": "Street address",

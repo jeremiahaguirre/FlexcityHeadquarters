@@ -291,6 +291,9 @@ describe('OpenID Connect (Microsoft Entra ID)', () => {
     expect(reason((await oidcRound({ email: hrEmail, sub: 'whoever-the-provider-says' }, { session: await session(hrId, { mfa: false }) })).location)).toBe('SSO_LINK_FIRST');
     expect(reason((await oidcRound({ email: hrEmail, sub: 'whoever-the-provider-says' }, { session: await session(hrId, { mfa: true, minutesAgo: 30 }) })).location)).toBe('SSO_LINK_FIRST');
     expect(reason((await oidcRound({ email: hrEmail, sub: 'whoever-the-provider-says' }, { session: await session(t.users[0]!.id, { mfa: true }) })).location)).toBe('SSO_LINK_FIRST');
+    // A recent password step-up on a session whose second factor is old isn't enough either: the factor must be recent.
+    const oldFactor = await issueRefreshToken(owner as never, t.tenant.id, hrId, undefined, new Date(), new Date(Date.now() - 30 * 60_000));
+    expect(reason((await oidcRound({ email: hrEmail, sub: 'whoever-the-provider-says' }, { session: oldFactor })).location)).toBe('SSO_LINK_FIRST');
     expect((await owner.user.findUniqueOrThrow({ where: { id: hrId } })).ssoSubject).toBeNull();
     expect(await owner.auditLog.count({ where: { tenantId: t.tenant.id, action: 'auth.sso.refused', actorId: hrId } })).toBeGreaterThanOrEqual(4);
     // Their own recent sign-in with a passkey links it,

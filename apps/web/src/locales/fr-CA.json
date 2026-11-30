@@ -5497,7 +5497,8 @@
     "lastUsed": "Dernière utilisation : {{time}}",
     "safety": "Chaque compte est lié à son compte d’annuaire à la première utilisation. Chaque connexion et chaque refus figurent dans le journal d’audit.",
     "link": "Lier mon compte d’annuaire",
-    "linkHint": "Les comptes administrateurs ne sont pas liés par l’annuaire seul. Connectez-vous d’abord avec votre clé d’accès, puis faites le lien ici une seule fois."
+    "linkHint": "Les comptes administrateurs ne sont pas liés par l’annuaire seul. Connectez-vous d’abord avec votre clé d’accès, puis faites le lien ici une seule fois.",
+    "hrOnly": "Seul un administrateur RH de toute l’organisation peut modifier l’authentification unique. Vous pouvez consulter sa configuration."
   },
   "address": {
     "line1": "Adresse",
