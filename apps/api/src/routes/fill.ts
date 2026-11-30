@@ -2,8 +2,9 @@
 import type { Prisma } from '../generated/prisma/client.js';
 import { Router } from 'express';
 import { z } from 'zod';
-import { authOf, requirePermission } from '../auth/middleware.js';
+import { authOf, holdsForWholeOrganization, requirePermission } from '../auth/middleware.js';
 import { audit, withTenant } from '../lib/db.js';
+import { lockTenant } from '../lib/tenantSettings.js';
 import { forbidden, notFound } from '../lib/errors.js';
 import { notify } from '../services/notifications/notifier.js';
 import { facilitiesOf, peopleWhere } from '../services/people/scope.js';
@@ -185,11 +186,13 @@ fillRouter.put(
       })
       .parse(req.body);
     const out = await withTenant(a.tenantId, async (tx) => {
+      // Read under the row lock: a schedule fill or another settings change waits, then starts from this one.
+      await lockTenant(tx, a.tenantId);
       const tenant = await tx.tenant.findFirstOrThrow({ select: { overtimePolicy: true, features: true } });
       const s = parseSolverSettings(tenant.overtimePolicy);
       const before = structuredClone(s);
       if (body.departmentId === null) {
-        if (!a.permissions.has('tenant.configure')) throw forbidden();
+        if (!holdsForWholeOrganization(a, 'tenant.configure')) throw forbidden();
         if (body.planAheadWeeks) s.planAheadWeeks = body.planAheadWeeks;
         s.weights = { ...s.weights, ...(body.weights ?? {}) };
         s.toggles = { ...s.toggles, ...(body.toggles ?? {}) };
@@ -198,7 +201,7 @@ fillRouter.put(
       } else {
         if (!a.permissions.has('schedule.assist')) throw forbidden();
         // Limits and the federal switch are organization policy, even per department.
-        if ((body.limits || body.federallyRegulated !== undefined) && !a.permissions.has('tenant.configure')) throw forbidden();
+        if ((body.limits || body.federallyRegulated !== undefined) && !holdsForWholeOrganization(a, 'tenant.configure')) throw forbidden();
         if (!(await schedulableDepartments(tx, a)).some((d) => d.id === body.departmentId)) throw notFound('Department');
         const prev = s.departments[body.departmentId] ?? {};
         s.departments[body.departmentId] = body.reset
