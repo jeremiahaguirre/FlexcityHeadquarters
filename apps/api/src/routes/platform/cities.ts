@@ -17,6 +17,7 @@ import { logoUrlFor, parseLogo } from '../../services/platform/logo.js';
 import { previewImport } from '../../services/platform/staffImport.js';
 import { fieldDefs } from '../../services/people/customFields.js';
 import { normalizeValue } from '../../services/people/customFieldValues.js';
+import { vocabularyOf } from '../../services/people/vocabulary.js';
 import { setManagers } from '../../services/people/reporting.js';
 import { createPool, poolDetailsBody, poolDetailsView, updatePool } from '../../services/ops/pools.js';
 import { CUSTOM_ROLE_PERMISSIONS, customRoleBody, deleteCustomRole, listCustomRoles, saveCustomRole, setUserCustomRoles } from '../../services/people/customRoles.js';
@@ -457,7 +458,8 @@ async function preview(tx: Tx, csv: string) {
   ]);
   // Custom fields: manager-level ones are imported; HR-only columns are refused unread (they never reach FH).
   const customFields = fields.map((f) => ({ id: f.id, key: f.key, label: f.label, labelFr: f.labelFr, type: f.type, choices: f.choices, required: f.required, viewAccess: f.viewAccess }));
-  return previewImport(csv, { existingEmails: new Set(users.map((u) => u.email.toLowerCase())), positions, customRoles, customFields, normalize: normalizeValue, today: new Date().toISOString().slice(0, 10) });
+  const { profile } = await vocabularyOf(tx, (await tx.tenant.findFirstOrThrow({ select: { id: true } })).id);
+  return previewImport(csv, { existingEmails: new Set(users.map((u) => u.email.toLowerCase())), positions, customRoles, customFields, normalize: normalizeValue, profile, today: new Date().toISOString().slice(0, 10) });
 }
 
 citiesRouter.post(

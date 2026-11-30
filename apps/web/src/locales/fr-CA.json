@@ -276,7 +276,8 @@
     "mine": "Mon travail",
     "deck": "Bord du bassin",
     "manage": "Gestion",
-    "union": "Syndicat"
+    "union": "Syndicat",
+    "deckGeneral": "Sur place"
   },
   "roles": {
     "HR_ADMIN": "Administration RH",
@@ -2623,6 +2624,7 @@
         "MANAGER_SELF": "Une personne ne peut pas relever d’elle-même.",
         "MANAGER_UNKNOWN": "Personne avec le courriel {{value}} dans le personnel ou le fichier.",
         "MANAGER_CYCLE": "Les gestionnaires du fichier tournent en rond (en passant par {{value}}).",
+        "POOL_ROLE": "« {{value}} » est un rôle de piscine, et cette organisation n’a pas de piscine. Utilisez un de ses propres noms de rôle.",
         "CUSTOM_FIELD_INVALID": "« {{value}} » n’est pas une valeur valide pour {{field}}."
       },
       "help_one": "Téléversez un CSV (depuis Excel ou Google Sheets : Fichier → Enregistrer sous / Télécharger → CSV). Chaque ligne est vérifiée avant toute création. Cette ville compte {{count}} poste reconnu.",
@@ -9076,6 +9078,48 @@
     "until": "jusqu’en {{year}}",
     "name": "Nom (anglais)",
     "addTitle": "Ajouter un jour férié ou de fermeture"
+  },
+  "roleLabels": {
+    "profileAuto": "Automatique",
+    "profileNames": {
+      "PRIVATE": "Milieu de travail (Membre de l’équipe, Gestionnaire)",
+      "MUNICIPAL": "Municipal (Personnel de première ligne, Sur place)",
+      "AQUATIC": "Aquatique (Sauveteur / moniteur, Bord du bassin)"
+    },
+    "profiles": {
+      "PRIVATE": "de milieu de travail",
+      "MUNICIPAL": "municipaux",
+      "AQUATIC": "aquatiques"
+    },
+    "both": "Donnez le nom dans les deux langues, ou laissez les deux vides.",
+    "profile": "Termes par défaut",
+    "title": "Noms des rôles intégrés",
+    "saved": "Noms des rôles enregistrés.",
+    "wordsOnly": "Seuls les noms changent; ce que chaque rôle peut faire reste le même.",
+    "fr": "Français",
+    "help": "Votre organisation utilise les termes {{profile}} par défaut. Donnez à un rôle votre propre nom en anglais et en français; laissez les deux vides pour garder celui par défaut.",
+    "en": "Anglais",
+    "profileHint": "Automatique : termes de milieu de travail pour un employeur privé, termes aquatiques si vous avez des bassins ou un service aquatique, termes neutres dès que vous avez des services et qu’aucun n’est aquatique."
+  },
+  "roleNames": {
+    "PRIVATE": {
+      "STAFF": "Membre de l’équipe",
+      "UNION_STEWARD": "Délégué syndical",
+      "HEAD_LIFEGUARD": "Chef d’équipe",
+      "EMPLOYEE": "Employé",
+      "AQUATIC_SUPERVISOR": "Gestionnaire",
+      "HR_ADMIN": "Administration RH",
+      "FRONT_DESK": "Réception"
+    },
+    "MUNICIPAL": {
+      "HR_ADMIN": "Administration RH",
+      "FRONT_DESK": "Accueil",
+      "EMPLOYEE": "Employé (général)",
+      "AQUATIC_SUPERVISOR": "Superviseur",
+      "STAFF": "Personnel de première ligne",
+      "UNION_STEWARD": "Délégué syndical",
+      "HEAD_LIFEGUARD": "Chef d’équipe"
+    }
   },
   "customFields": {
     "yes": "Oui",
