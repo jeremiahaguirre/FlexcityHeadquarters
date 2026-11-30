@@ -131,7 +131,7 @@ jobs:
           role-to-assume: ${{ vars.STAGING_AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION || 'ca-central-1' }}
           role-duration-seconds: 7200
-      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
@@ -171,7 +171,7 @@ jobs:
           aws-region: ${{ vars.AWS_REGION || 'ca-central-1' }}
           # Two hours (the role's max_session_duration): the rollback, last, must still be signed in.
           role-duration-seconds: 7200
-      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
