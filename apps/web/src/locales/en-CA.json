@@ -797,6 +797,7 @@
     "NTH_WEEKDAY_FIFTH": "A fifth weekday of the month isn’t there every year. Use “last weekday of the month” instead.",
     "NOT_LAST_WEEKDAY": "For “last weekday of the month”, pick a date that is the last such weekday of its month.",
     "BOOKING_OVER": "This booking has already happened.",
+    "NOT_UNION_MEMBER": "HR hasn’t marked this person as a union member on their staff record. Ask HR to set it, then add them.",
     "AGE_RANGE": "The oldest age must be above the youngest.",
     "CAMPAIGN_NOT_DRAFT": "Only a draft campaign can be deleted. Close a published one instead.",
     "LEVEL_EXISTS": "This program already has a level with that name.",
@@ -2279,7 +2280,8 @@
     "added": "{{name}} added to the local",
     "makeSteward": "Make steward",
     "madeSteward": "{{name}} is now a steward",
-    "search": "Search by name"
+    "search": "Search by name",
+    "membersHelp": "Staff HR has marked as union members, and everyone already in this local. HR sets the union member flag on the staff record; it’s what gives a person the Union hub menu item."
   },
   "platform": {
     "home": "FH Dev console home",

@@ -270,6 +270,7 @@ function Members({ local: l }: { local: Local }) {
   const shown = people.data?.filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase())) ?? [];
   return (
     <div className="grid max-w-3xl gap-4">
+      <p className="text-small text-muted">{t('union.membersHelp')}</p>
       <div className="max-w-sm">
         <Input aria-label={t('union.search')} placeholder={t('union.search')} value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
