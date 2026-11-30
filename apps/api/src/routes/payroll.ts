@@ -341,7 +341,10 @@ payrollRouter.post(
       // Once its deposit file exists, the run may already be at the bank: voiding it would reopen the
       // period to be paid again (SEC-19). Mark it paid and correct it in the next run instead.
       if (r.depositFileSha256 || (await tx.payTransmission.count({ where: { payRunId: id, status: 'SENT' } }))) throw conflict('VOID_AFTER_FILE', 'This pay run’s deposit file was already created or sent, so it can’t be voided. Mark it paid and correct it in the next run.');
-      await tx.payRun.update({ where: { id }, data: { status: 'VOID', voidedAt: new Date() } });
+      // Conditional: a deposit file written since the read above (its update waits on, then
+      // changes, this row) leaves nothing to void (review of 7eb69ed).
+      const voided = await tx.payRun.updateMany({ where: { id, status: r.status, depositFileSha256: null }, data: { status: 'VOID', voidedAt: new Date() } });
+      if (!voided.count) throw conflict('VOID_AFTER_FILE', 'This pay run’s deposit file was already created or sent, so it can’t be voided. Mark it paid and correct it in the next run.');
       // Expense claims it was paying go back to waiting for a run.
       await tx.expenseClaim.updateMany({ where: { payRunId: id, status: 'PAID' }, data: { status: 'APPROVED', payRunId: null } });
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'payroll.run.void', entity: 'PayRun', entityId: id, after: { reason, wasApproved: r.status === 'APPROVED', depositFileCreated: !!r.depositFileSha256 } });

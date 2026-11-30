@@ -64,7 +64,13 @@ describe('nobody changes their own pay while pay runs need two people (SEC-10)',
       await call(tok.approver).post(`/api/users/${ids.approver}/salary/end`, { lastDay: '2026-03-01' }),
       await call(tok.approver).put(`/api/users/${ids.approver}/pay-profile`, { federalClaim: 99_999 }),
     ];
+    // A court or CRA order deducted from their own pay is someone else's to add or end too.
+    own.push(await call(tok.approver).post(`/api/users/${ids.approver}/payroll-orders`, { kind: 'GARNISHMENT', payee: 'Court of Appeal', amountPerPay: 50, startsOn: '2026-03-02' }));
+    const order = await owner.payDeductionOrder.create({ data: { tenantId: t.tenant.id, userId: ids.approver, kind: 'GARNISHMENT', payee: 'Provincial court', amountPerPay: 200, startsOn: new Date('2026-01-01'), createdById: ids.prep } });
+    own.push(await call(tok.approver).post(`/api/users/${ids.approver}/payroll-orders/${order.id}/end`, { endsOn: '2026-02-28' }));
     for (const r of own) expect([r.status, r.body.code]).toEqual([403, 'SELF_PAY_CHANGE']);
+    expect((await owner.payDeductionOrder.findUniqueOrThrow({ where: { id: order.id } })).endsOn).toBeNull();
+    expect(await owner.payDeductionOrder.count({ where: { userId: ids.approver } })).toBe(1);
     expect(await owner.payRate.count({ where: { userId: ids.approver, hourlyRate: 999.99 } })).toBe(0);
     expect(await owner.salary.count({ where: { userId: ids.approver } })).toBe(0);
     expect((await call(tok.prep).post(`/api/users/${ids.approver}/pay-rates`, { ...rate, hourlyRate: '26.00' })).status).toBe(201);
@@ -119,6 +125,20 @@ describe('a pay run whose deposit file went out can’t be voided and paid again
     await owner.payRun.update({ where: { id: run.id }, data: { depositFileSha256: 'f'.repeat(64), fileCreationNumber: 1 } });
     const refused = await call(tok.approver).post(`/api/payroll/runs/${run.id}/void`, { reason: 'Pay it again' });
     expect([refused.status, refused.body.code]).toEqual([409, 'VOID_AFTER_FILE']);
+    expect((await owner.payRun.findUniqueOrThrow({ where: { id: run.id } })).status).toBe('APPROVED');
+    // A deposit file written while the void is in flight still stops it: the void waits for the
+    // run's row, then finds the file (review of 7eb69ed).
+    const racing = await owner.payRun.findFirstOrThrow({ where: { id: run.id } });
+    await owner.payRun.update({ where: { id: run.id }, data: { depositFileSha256: null } });
+    let voided: request.Response | undefined;
+    await owner.$transaction(async (x) => {
+      await x.$executeRaw`UPDATE "PayRun" SET "depositFileSha256" = ${racing.depositFileSha256} WHERE id = ${run.id}::uuid`;
+      const pending = call(tok.approver).post(`/api/payroll/runs/${run.id}/void`, { reason: 'Racing the file' }).then((r) => (voided = r));
+      await new Promise((r) => setTimeout(r, 500));
+      void pending;
+    });
+    while (!voided) await new Promise((r) => setTimeout(r, 50));
+    expect([voided.status, voided.body.code]).toEqual([409, 'VOID_AFTER_FILE']);
     expect((await owner.payRun.findUniqueOrThrow({ where: { id: run.id } })).status).toBe('APPROVED');
     // A run marked paid by its file stays paid: the clash check keeps the period from being paid twice.
     expect((await call(tok.prep).post('/api/payroll/runs', { departmentId: null, periodStart: '2026-03-02', weeks: 2, payDate: '2026-03-20' })).status).toBe(409);

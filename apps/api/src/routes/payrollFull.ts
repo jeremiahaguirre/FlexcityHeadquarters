@@ -207,6 +207,7 @@ payrollFullRouter.post(
       .parse(req.body);
     const row = await withTenant(a.tenantId, async (tx) => {
       await person(tx, userId);
+      await assertNotOwnPay(tx, a.userId, userId);
       const o = await tx.payDeductionOrder.create({ data: { tenantId: a.tenantId, userId, ...b, reference: b.reference ?? null, amountPerPay: b.amountPerPay ?? null, percentOfNet: b.percentOfNet ?? null, totalOwed: b.totalOwed ?? null, startsOn: new Date(b.startsOn), endsOn: b.endsOn ? new Date(b.endsOn) : null, createdById: a.userId } });
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'payroll.order.add', entity: 'PayDeductionOrder', entityId: o.id, after: b });
       return o;
@@ -226,6 +227,7 @@ payrollFullRouter.post(
     const id = uuid.parse(req.params.orderId);
     const { endsOn } = z.object({ endsOn: isoDate }).parse(req.body);
     const row = await withTenant(a.tenantId, async (tx) => {
+      await assertNotOwnPay(tx, a.userId, userId);
       const o = await tx.payDeductionOrder.findFirst({ where: { id, userId } });
       if (!o) throw notFound('Order');
       const u = await tx.payDeductionOrder.update({ where: { id }, data: { endsOn: new Date(endsOn) } });

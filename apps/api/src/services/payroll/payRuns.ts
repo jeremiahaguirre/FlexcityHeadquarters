@@ -583,7 +583,9 @@ export async function depositFile(tx: Tx, tenantId: string, runId: string, setti
     new Date().toISOString().slice(0, 10),
   );
   const sha256 = createHash('sha256').update(file).digest('hex');
-  await tx.payRun.update({ where: { id: runId }, data: { fileCreationNumber: fcn, depositFileSha256: sha256 } });
+  // Conditional: a void committed since the run was read wins, and no file is made for it (SEC-19).
+  const marked = await tx.payRun.updateMany({ where: { id: runId, status: { in: ['APPROVED', 'PAID'] } }, data: { fileCreationNumber: fcn, depositFileSha256: sha256 } });
+  if (!marked.count) throw conflict('NOT_APPROVED', 'Approve the pay run before creating its deposit file.');
   return { file, sha256, fileCreationNumber: fcn, count: payments.length, totalCents: payments.reduce((s, p) => s + p.amountCents, 0) };
 }
 
