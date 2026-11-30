@@ -1,6 +1,6 @@
 'use client';
 
-import { useVocabulary } from '@/lib/vocabulary';
+import { useVocabulary } from '@/lib/useVocabulary';
 import { useLogoSeen } from '@/lib/colorScheme';
 import { Lock, MoreHorizontal, ShieldCheck, Sparkles, UserRound } from 'lucide-react';
 import Link from 'next/link';

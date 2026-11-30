@@ -13,7 +13,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Segmented } from '@/components/ui/Segmented';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StatusPill } from '@/components/ui/StatusPill';
-import { useVocabulary } from '@/lib/vocabulary';
+import { useVocabulary } from '@/lib/useVocabulary';
 import { formatDate } from '@/lib/format';
 import { type ReviewRow, dayOf } from '@/lib/people';
 import { useQuery } from '@/lib/useQuery';

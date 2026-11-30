@@ -14,7 +14,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Segmented } from '@/components/ui/Segmented';
 import { ListSkeleton } from '@/components/ui/Skeleton';
 import { StatusPill } from '@/components/ui/StatusPill';
-import { useVocabulary } from '@/lib/vocabulary';
+import { useVocabulary } from '@/lib/useVocabulary';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { type CustomRole, roleName } from '@/lib/customRoles';

@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
-import { useVocabulary } from '@/lib/vocabulary';
+import { useVocabulary } from '@/lib/useVocabulary';
 import { cn } from '@/lib/cn';
 import { formatDate, formatTime } from '@/lib/format';
 import { type QueuedPunch, clearPunches, deviceLocalIso, queuedPunches } from '@/lib/offlinePunches';

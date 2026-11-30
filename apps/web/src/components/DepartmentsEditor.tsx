@@ -9,7 +9,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Field, Input } from '@/components/ui/Field';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { MultiSelect } from '@/components/ui/MultiSelect';
-import { useVocabulary } from '@/lib/vocabulary';
+import { useVocabulary } from '@/lib/useVocabulary';
 import type { Department, Departments } from '@/lib/departments';
 import { useAction } from '@/lib/useQuery';
 

@@ -6,8 +6,6 @@
  * ("Lifeguard / instructor", "Pool deck"); a municipal one without pools gets neutral words; a
  * private employer its own defaults; and any organization can name each role itself (EN and FR).
  */
-import { useTranslation } from 'react-i18next';
-import { useSession } from './session';
 
 export type Profile = 'AQUATIC' | 'MUNICIPAL' | 'PRIVATE';
 export interface Vocabulary { profile: Profile; /** The organization's own choice; null = worked out. */ chosen?: Profile | null; roleLabels: Partial<Record<string, { en: string; fr: string }>> }
@@ -27,10 +25,3 @@ export function groupLabel(t: (k: string) => string, vocab: Vocabulary | null | 
   return t(`navGroups.${group}`);
 }
 
-/** The signed-in organization's role and group names. */
-export function useVocabulary() {
-  const { t, i18n } = useTranslation();
-  const { me } = useSession();
-  const vocab = me?.vocabulary ?? null;
-  return { role: (r: string) => roleLabel(t, i18n.language, vocab, r), group: (g: string) => groupLabel(t, vocab, g), vocabulary: vocab };
-}

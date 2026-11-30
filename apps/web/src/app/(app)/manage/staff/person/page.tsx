@@ -17,7 +17,7 @@ import { CaseFilePanel } from '@/components/people/CaseFilePanel';
 import { RecordText } from '@/components/people/RecordText';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StatusPill } from '@/components/ui/StatusPill';
-import { useVocabulary } from '@/lib/vocabulary';
+import { useVocabulary } from '@/lib/useVocabulary';
 import { api, apiDownload, saveBlob } from '@/lib/api';
 import { formatDate, formatMoney } from '@/lib/format';
 import { useSession } from '@/lib/session';

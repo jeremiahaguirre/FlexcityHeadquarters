@@ -16,7 +16,7 @@ import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { Dialog } from '@/components/ui/Dialog';
 import { Field, Input, Select } from '@/components/ui/Field';
 import { StatusPill } from '@/components/ui/StatusPill';
-import { useVocabulary } from '@/lib/vocabulary';
+import { useVocabulary } from '@/lib/useVocabulary';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { LOCALE_COOKIE } from '@/lib/i18n';

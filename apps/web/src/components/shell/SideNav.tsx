@@ -3,7 +3,7 @@
 import { ChevronDown } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useVocabulary } from '@/lib/vocabulary';
+import { useVocabulary } from '@/lib/useVocabulary';
 import { cn } from '@/lib/cn';
 import type { NavItem } from '@/lib/nav';
 import { ManageNav, SECTION_THRESHOLD } from './ManageNav';

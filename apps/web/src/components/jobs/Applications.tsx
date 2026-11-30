@@ -10,7 +10,7 @@ import { FileInput } from '@/components/ui/FileInput';
 import { MultiSelect } from '@/components/ui/MultiSelect';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StatusPill, type Tone } from '@/components/ui/StatusPill';
-import { useVocabulary } from '@/lib/vocabulary';
+import { useVocabulary } from '@/lib/useVocabulary';
 import { api, apiDownload, saveBlob } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { EMPLOYMENT } from '@/lib/staff';
