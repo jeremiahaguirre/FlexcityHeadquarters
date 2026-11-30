@@ -81,6 +81,8 @@ export function unionAccessViaApi(opts: UnionAccessOptions): RequestHandler {
             mfa: body.mfa,
             mfaPending: false,
             scope: null,
+            // The hub decides by union membership, never by an employer role's reach: none held org-wide.
+            wholeOrg: new Set(),
           };
           req.auth = auth;
           req.tenantId = body.tenantId;
