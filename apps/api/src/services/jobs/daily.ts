@@ -4,7 +4,7 @@
  */
 import type { Tx } from '../../lib/db.js';
 import type { Permission } from '../../auth/permissions.js';
-import { type Holder, notify, permissionHolders, reaching } from '../notifications/notifier.js';
+import { type Holder, notify, permissionHolders, reaching, safetyRecipients } from '../notifications/notifier.js';
 import { anonymizeUser } from '../privacy/erasure.js';
 import { loadScoreInputs, reliabilityPolicy, scoreOf } from '../reliability/load.js';
 import { reviewList } from '../people/reviewList.js';
@@ -101,8 +101,8 @@ export async function flagForReview(tx: Tx, now = new Date()): Promise<number> {
 
 /**
  * Every minute: when a rotation is overdue, tell whoever runs the deck (deck.rotate) and is clocked
- * in at that facility, or, if none is, everyone who runs the deck there; and the guard on the
- * chair. Once per rotation.
+ * in at that facility, or, if none is, everyone who runs the deck there (safetyRecipients: never
+ * nobody); and the guard on the chair. Once per rotation.
  */
 export async function rotationAlerts(tx: Tx, now = new Date()): Promise<number> {
   const due = await overdueRotations(tx, now);
@@ -111,7 +111,7 @@ export async function rotationAlerts(tx: Tx, now = new Date()): Promise<number> 
     const atFacility = await reaching(tx, await runners(log.tenantId), { facilityId: log.facilityId });
     const clockedIn = new Set((await tx.timePunch.findMany({ where: { facilityId: log.facilityId, clockOut: null }, select: { userId: true } })).map((p) => p.userId));
     const onDuty = atFacility.filter((id) => clockedIn.has(id));
-    const to = onDuty.length ? onDuty : atFacility;
+    const to = onDuty.length ? onDuty : atFacility.length ? atFacility : await safetyRecipients(tx, log.tenantId, ['deck.rotate'], [log.userId], { facilityId: log.facilityId });
     const station = log.stationId ? await tx.deckStation.findUnique({ where: { id: log.stationId }, select: { name: true } }) : null;
     await notify(tx, log.tenantId, [...new Set([...to, log.userId])].map((userId) => ({ userId, type: 'rotation_overdue', params: { station: station?.name ?? '' }, link: '/deck' })));
     await tx.rotationLog.update({ where: { id: log.id }, data: { overdueNotifiedAt: now } });

@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { signAccessToken } from '../../src/auth/tokens.js';
 import { withTenant } from '../../src/lib/db.js';
-import { certificationReminders } from '../../src/services/jobs/daily.js';
+import { certificationReminders, rotationAlerts } from '../../src/services/jobs/daily.js';
 import { draftsFor, organizationAdmins, usersWithPermission } from '../../src/services/notifications/notifier.js';
 import { recordHeadcount } from '../../src/services/ops/pools.js';
 import { forgetCustomPermissions } from '../../src/services/people/customRoles.js';
@@ -158,5 +158,55 @@ describe('safety alerts always reach someone', () => {
     expect((await withTenant(tid, (tx) => draftsFor(tx, closure))).map((d) => d.userId)).toEqual([sup.id]);
     await withTenant(tid, (tx) => recordHeadcount(tx, tid, o.users[0]!.id, pool.id, 30));
     expect((await owner.notification.findMany({ where: { tenantId: tid, type: 'over_capacity' } })).map((n) => n.userId)).toEqual([sup.id]);
+  });
+});
+
+describe('safety alerts reach someone whatever is switched off or scheduled (review round 3)', () => {
+  let o: Awaited<ReturnType<typeof seedTenant>>;
+  let sup = '';
+  let hr = '';
+  let pool = '';
+  beforeAll(async () => {
+    o = await seedTenant('alertroute3', 1);
+    const tid = o.tenant.id;
+    const aquatics = await owner.department.create({ data: { tenantId: tid, name: 'Aquatics', aquatic: true } });
+    await owner.position.update({ where: { id: o.position.id }, data: { departmentId: aquatics.id } });
+    sup = (await owner.user.create({ data: { tenantId: tid, roles: ['AQUATIC_SUPERVISOR'], employmentStatus: 'FULL_TIME', firstName: 'sup', lastName: 'R', email: 'sup@alertroute3.test' } })).id;
+    await owner.departmentManager.create({ data: { tenantId: tid, departmentId: aquatics.id, userId: sup } });
+    hr = (await owner.user.create({ data: { tenantId: tid, roles: ['HR_ADMIN'], employmentStatus: 'FULL_TIME', firstName: 'hr', lastName: 'R', email: 'hr@alertroute3.test' } })).id;
+    pool = (await owner.poolBody.create({ data: { tenantId: tid, facilityId: o.facility.id, name: 'Main Tank', kind: 'POOL', bathersPerLifeguard: 25, maxCapacity: 10 } })).id;
+    // The facility has shifts, but none for the lifeguards: only the front desk is scheduled in FH.
+    const desk = await owner.position.create({ data: { tenantId: tid, name: 'Front desk' } });
+    const soon = new Date(Date.now() + 86_400_000);
+    await owner.shift.create({ data: { tenantId: tid, facilityId: o.facility.id, positionId: desk.id, startsAt: soon, endsAt: new Date(soon.getTime() + 4 * 3_600_000), status: 'PUBLISHED' } });
+  });
+  const setFeatures = async (features: Record<string, boolean>) => {
+    await owner.tenant.update({ where: { id: o.tenant.id }, data: { features } });
+    forgetFeatures(o.tenant.id);
+  };
+
+  it('an overdue rotation reaches the supervisor when no lead’s positions are scheduled there', async () => {
+    const tid = o.tenant.id;
+    const station = await owner.deckStation.create({ data: { tenantId: tid, facilityId: o.facility.id, name: 'Chair 1' } });
+    const guard = o.users[0]!.id;
+    await owner.rotationLog.create({ data: { tenantId: tid, facilityId: o.facility.id, stationId: station.id, userId: guard, recordedById: guard, startedAt: new Date(Date.now() - 3 * 3_600_000) } });
+    await withTenant(tid, (tx) => rotationAlerts(tx));
+    const told = (await owner.notification.findMany({ where: { tenantId: tid, type: 'rotation_overdue' } })).map((n) => n.userId).sort();
+    expect(told).toEqual([guard, sup].sort());
+  });
+
+  it('a front desk page with the rotation tool off still reaches someone who can act', async () => {
+    await setFeatures({ rotations: false });
+    const from = o.users[0]!.id;
+    const page = { type: 'frontdesk.page' as const, tenantId: o.tenant.id, facilityId: o.facility.id, fromUserId: from, message: 'Lifeguard needed at the front' };
+    expect((await withTenant(o.tenant.id, (tx) => draftsFor(tx, page))).map((d) => d.userId)).toEqual([sup]);
+    await setFeatures({});
+  });
+
+  it('over capacity with the rotation tool and pool chemistry off still reaches the organization’s administrators', async () => {
+    await setFeatures({ rotations: false, poolChemistry: false });
+    await withTenant(o.tenant.id, (tx) => recordHeadcount(tx, o.tenant.id, o.users[0]!.id, pool, 30));
+    expect((await owner.notification.findMany({ where: { tenantId: o.tenant.id, type: 'over_capacity' } })).map((n) => n.userId)).toEqual([hr]);
+    await setFeatures({});
   });
 });

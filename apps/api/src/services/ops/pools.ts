@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { Tx } from '../../lib/db.js';
 import { invalid, notFound } from '../../lib/errors.js';
 import { localIso } from '../../lib/time.js';
-import { notify, usersWithPermission } from '../notifications/notifier.js';
+import { notify, safetyRecipients } from '../notifications/notifier.js';
 import { lifeguardsRequired } from './chemistry.js';
 
 export const poolKinds = z.enum(['POOL', 'LEISURE_POOL', 'HOT_TUB', 'WADING_POOL', 'WAVE_POOL', 'SPLASH_PAD']);
@@ -72,9 +72,8 @@ export async function recordHeadcount(tx: Tx, tenantId: string, userId: string, 
   if (overCapacity) {
     // Whoever can close the pool or runs the deck at its facility (either feature may be off).
     const about = { facilityId: pool.facilityId };
-    const near = [...(await usersWithPermission(tx, tenantId, 'ops.pool.close', [userId], about)), ...(await usersWithPermission(tx, tenantId, 'deck.rotate', [userId], about))];
-    // A safety alert never goes to nobody: when no one's scope reaches the pool, everyone who could act is told.
-    const leads = [...new Set(near.length ? near : [...(await usersWithPermission(tx, tenantId, 'ops.pool.close', [userId])), ...(await usersWithPermission(tx, tenantId, 'deck.rotate', [userId]))])];
+    // A safety alert never goes to nobody (safetyRecipients).
+    const leads = await safetyRecipients(tx, tenantId, ['ops.pool.close', 'deck.rotate'], [userId], about);
     await notify(tx, tenantId, leads.map((id) => ({ userId: id, type: 'over_capacity', params: { pool: pool.name, count, max: pool.maxCapacity }, link: '/headcount' })));
   }
   return { id: hc.id, overCapacity, maxCapacity: pool.maxCapacity, lifeguardsRequired: lifeguardsRequired(count, pool.bathersPerLifeguard) };

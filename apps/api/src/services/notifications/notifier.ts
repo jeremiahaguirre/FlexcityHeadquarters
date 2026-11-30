@@ -176,15 +176,27 @@ export async function reaching(tx: Tx, holders: Holder[], about: AlertAbout): Pr
 /**
  * Everyone who should hear an alert needing `permission` (permissionHolders). With `about`, only
  * those whose department scope reaches it: a library supervisor with certs.verify hears about the
- * library's staff, not the pool's. A safety alert (`orEveryHolder`: a closure recommendation, a pool
- * over capacity, a front desk page) never goes to nobody: when no one's scope reaches it, every
- * holder is told.
+ * library's staff, not the pool's.
  */
-export async function usersWithPermission(tx: Tx, tenantId: string, permission: Permission, exclude: string[] = [], about?: AlertAbout, opts: { orEveryHolder?: boolean } = {}): Promise<string[]> {
+export async function usersWithPermission(tx: Tx, tenantId: string, permission: Permission, exclude: string[] = [], about?: AlertAbout): Promise<string[]> {
   const holders = await permissionHolders(tx, tenantId, permission, exclude);
-  if (!about) return holders.map((h) => h.userId);
-  const reached = await reaching(tx, holders, about);
-  return reached.length || !opts.orEveryHolder ? reached : holders.map((h) => h.userId);
+  return about ? reaching(tx, holders, about) : holders.map((h) => h.userId);
+}
+
+/**
+ * Who hears a safety alert (a closure recommendation, a pool over capacity, a front desk page, an
+ * overdue rotation), which must never go to nobody:
+ * 1. holders of any of `permissions` whose scope reaches what it's about;
+ * 2. if none, every holder of any of them;
+ * 3. if there are none at all (the tools that carry those permissions are switched off), the
+ *    organization's own administrators (organizationAdmins).
+ */
+export async function safetyRecipients(tx: Tx, tenantId: string, permissions: Permission[], exclude: string[], about: AlertAbout): Promise<string[]> {
+  const holders = (await Promise.all(permissions.map((p) => permissionHolders(tx, tenantId, p, exclude)))).flat();
+  const reached = [...new Set(await reaching(tx, holders, about))];
+  if (reached.length) return reached;
+  if (holders.length) return [...new Set(holders.map((h) => h.userId))];
+  return (await organizationAdmins(tx, tenantId)).filter((id) => !exclude.includes(id));
 }
 
 /** Who hears about what. Pure mapping except for role lookups. */
@@ -223,14 +235,15 @@ export async function draftsFor(tx: Tx, e: DomainEvent): Promise<NotificationDra
     case 'shift.offer.denied':
       return [{ userId: e.claimantId, type: 'claim_denied', params: { offerId: e.offerId }, link: '/board' }];
     case 'pool.closure_recommended': {
-      const ids = await usersWithPermission(tx, e.tenantId, 'ops.pool.close', [], { facilityId: e.facilityId }, { orEveryHolder: true });
+      const ids = await safetyRecipients(tx, e.tenantId, ['ops.pool.close'], [], { facilityId: e.facilityId });
       return ids.map((userId) => ({ userId, type: 'closure_recommended', params: { poolBodyId: e.poolBodyId, reasons: e.reasons }, link: '/ops' }));
     }
     case 'pool.status_changed':
       return [];
     case 'frontdesk.page': {
       // Whoever runs the deck at that facility.
-      const ids = await usersWithPermission(tx, e.tenantId, 'deck.rotate', [e.fromUserId], { facilityId: e.facilityId }, { orEveryHolder: true });
+      // Whoever runs the deck or can close the pool there (either tool may be switched off).
+      const ids = await safetyRecipients(tx, e.tenantId, ['deck.rotate', 'ops.pool.close'], [e.fromUserId], { facilityId: e.facilityId });
       return ids.map((userId) => ({ userId, type: 'front_desk_page', params: { message: e.message, facilityId: e.facilityId }, link: '/notifications' }));
     }
     case 'notify':
