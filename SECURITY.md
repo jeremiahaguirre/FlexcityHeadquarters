@@ -281,7 +281,7 @@ those the file names in `requirePermission(...)` or checks inline.
 | `apps/api/src/routes/onboarding.ts` | org | onboarding.configure, onboarding.hr, onboarding.lead | |
 | `apps/api/src/routes/ops.ts` | org | incidents.read, ops.chemical.record, ops.chemical.signoff, ops.configure, ops.headcount.record, ops.status.read | |
 | `apps/api/src/routes/overtime.ts` | org | overtime.manage, seniority.read, shiftboard.approve | |
-| `apps/api/src/routes/passkeys.ts` | public (sign-in), org | tenant.configure | 2.4 |
+| `apps/api/src/routes/passkeys.ts` | public (sign-in), org | tenant.configure; users.write chooses who hears of a first passkey added after an unproven single sign-on | 2.4 |
 | `apps/api/src/routes/payees.ts` | org | payroll.export | |
 | `apps/api/src/routes/payroll.ts` | org | pay.self, payroll.approve, payroll.export | SIN, pay profile and bank routes (`apps/api/src/routes/payroll.ts:424-488`) rely on the central person guard only. Resolving a stuck bank send (`POST /payroll/runs/:id/transmissions/:tid/resolve`, `apps/api/src/routes/payroll.ts:273`) needs `payroll.approve`, a recent sign-in, the run's scope and a reason |
 | `apps/api/src/routes/payrollFull.ts` | org | payroll.approve, payroll.export | |

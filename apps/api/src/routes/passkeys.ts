@@ -4,7 +4,7 @@
  */
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import { Router } from 'express';
-import { notify } from '../services/notifications/notifier.js';
+import { notify, usersWithPermission } from '../services/notifications/notifier.js';
 import { z } from 'zod';
 import { authOf, requireAuth, requireRecentAuth } from '../auth/middleware.js';
 import { epochSeconds, issueRefreshToken, markReauthenticated, revokeOtherSessions, signAccessToken, verifyPassword } from '../auth/tokens.js';
@@ -190,7 +190,8 @@ const addPasskey = h(async (req, res) => {
     // that enrols its own passkey is seen.
     if (a.passkeyRequired) {
       const me = await tx.user.findUniqueOrThrow({ where: { id: a.userId }, select: { firstName: true, lastName: true } });
-      const hr = await tx.user.findMany({ where: { roles: { has: 'HR_ADMIN' }, status: 'ACTIVE', id: { not: a.userId } }, select: { id: true } });
+      // HR by permission (users.write), so custom HR roles and overrides count (test/unit/roleLiterals.test.ts).
+      const hr = (await usersWithPermission(tx, a.tenantId, 'users.write', [a.userId])).map((id) => ({ id }));
       await notify(tx, a.tenantId, [
         { userId: a.userId, type: 'passkey_added_after_sso', link: '/profile' },
         ...hr.map((h) => ({ userId: h.id, type: 'staff_passkey_added_after_sso', params: { name: `${me.firstName} ${me.lastName}` }, link: `/manage/staff/person?id=${a.userId}` })),

@@ -44,7 +44,7 @@ let issuer = '';
 let nextClaims: Record<string, unknown> = {};
 let signingKey: CryptoKey;
 let setup = '';
-const people = { guard: '', hr: '', sup: '', mgr: '', promo: '', promo2: '', hr2: '' };
+const people = { guard: '', hr: '', sup: '', mgr: '', promo: '', promo2: '', hr2: '', hr3: '' };
 const now = () => Math.floor(Date.now() / 1000);
 
 beforeAll(async () => {
@@ -90,7 +90,7 @@ afterAll(async () => {
   await owner.$disconnect();
 });
 
-const emailOf = { guard: `guard0@${SUB}.test`, hr: `hr@${SUB}.test`, sup: `sup@${SUB}.test`, mgr: `mgr@${SUB}.test`, promo: `promo@${SUB}.test`, promo2: `promo2@${SUB}.test`, hr2: `hr2@${SUB}.test` };
+const emailOf = { guard: `guard0@${SUB}.test`, hr: `hr@${SUB}.test`, sup: `sup@${SUB}.test`, mgr: `mgr@${SUB}.test`, promo: `promo@${SUB}.test`, promo2: `promo2@${SUB}.test`, hr2: `hr2@${SUB}.test`, hr3: `hr3@${SUB}.test` };
 type Who = keyof typeof people;
 const anon = (p: string, cookie = '') => request(server).get(p).set('x-tenant-subdomain', SUB).set('Cookie', cookie);
 const as = (token: string) => ({
@@ -263,13 +263,14 @@ describe('the rule follows the person’s powers on every request', () => {
   });
 
   it('a sign-in in the 30 seconds after an HR admin is reactivated fails closed', async () => {
-    await owner.user.update({ where: { id: people.hr2 }, data: { status: 'INACTIVE' } });
-    const old = await signAccessToken({ sub: people.hr2, tid: t.tenant.id, roles: ['HR_ADMIN'], aat: now() });
+    // A new HR admin, so nothing earlier has cached whether they're active.
+    people.hr3 = (await owner.user.create({ data: { tenantId: t.tenant.id, roles: ['HR_ADMIN'], employmentStatus: 'FULL_TIME', firstName: 'Hil', lastName: 'Three', email: `hr3@${SUB}.test`, status: 'INACTIVE' } })).id;
+    const old = await signAccessToken({ sub: people.hr3, tid: t.tenant.id, roles: ['HR_ADMIN'], aat: now() });
     expect((await as(old).get('/api/me')).status).toBe(401); // the "no longer active" answer is now cached
-    await owner.user.update({ where: { id: people.hr2 }, data: { status: 'ACTIVE' } });
-    const s = await signIn('hr2', { amr: ['pwd', 'mfa'] });
+    await owner.user.update({ where: { id: people.hr3 }, data: { status: 'ACTIVE' } });
+    const s = await signIn('hr3', { amr: ['pwd', 'mfa'] });
     expect(s.claims.mfa).toBe(false);
-    const row = await owner.auditLog.findFirstOrThrow({ where: { tenantId: t.tenant.id, action: 'auth.sso', actorId: people.hr2 }, orderBy: { at: 'desc' } });
+    const row = await owner.auditLog.findFirstOrThrow({ where: { tenantId: t.tenant.id, action: 'auth.sso', actorId: people.hr3 }, orderBy: { at: 'desc' } });
     expect(row.after).toMatchObject({ mfa: false });
   });
 });
