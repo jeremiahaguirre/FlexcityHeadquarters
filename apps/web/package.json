@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@simplewebauthn/browser": "14.0.0",
-    "i18next": "27.0.1",
+    "i18next": "27.2.5",
     "lucide-react": "1.70.0",
     "next": "15.5.29",
     "react": "19.3.1",
