@@ -19,6 +19,14 @@ const SAMPLE_TENANT: PublicTenant = {
 };
 export const DEMO_TENANT: PublicTenant = DEMO ? SAMPLE_TENANT : { id: '', name: '', logoUrl: null, themeColors: {}, defaultLocale: 'en-CA' };
 
+/**
+ * An organization's name in the language on screen: the demo's sample city has a French name too.
+ * In a live build this folds to the name as it is, with no sample data.
+ */
+export const localizedOrgName: (name: string, locale: string) => string = DEMO
+  ? (name, locale) => (name === SAMPLE_TENANT.name && locale.toLowerCase().startsWith('fr') ? 'Ville de Lakeview (démo)' : name)
+  : (name) => name;
+
 export const DEMO_PASSWORD = DEMO ? 'flexcity-dev' : '';
 const ACCOUNTS = ['guard@demo.flexcity', 'supervisor@demo.flexcity', 'hr@demo.flexcity', 'frontdesk@demo.flexcity', 'steward@demo.flexcity', 'waterworks@demo.flexcity'] as const;
 export type DemoAccount = (typeof ACCOUNTS)[number];
