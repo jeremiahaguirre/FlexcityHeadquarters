@@ -348,3 +348,43 @@ describe('review round 1', () => {
     expect((await call(tok.hr).get(`/api/users/${ids.librarian}/custom-fields`)).body.fields.find((x: Field) => x.key === 'police_check_ref').value).toBe('PC-SECRET');
   });
 });
+
+describe('review round 2: per-permission whole-organization checks', () => {
+  // A city without departments: scope can be null while a permission comes only from a limited role.
+  const roleMix = async (name: string, wide: string[], narrow: string[]) => {
+    const u = await owner.user.create({ data: { tenantId: a.tenant.id, roles: ['EMPLOYEE'], employmentStatus: 'FULL_TIME', firstName: name, lastName: 'X', email: `${name}@${A}.test` } });
+    const r1 = await owner.customRole.create({ data: { tenantId: a.tenant.id, name: `${name} wide`, permissions: wide } });
+    const r2 = await owner.customRole.create({ data: { tenantId: a.tenant.id, name: `${name} narrow`, permissions: narrow, scopePositionIds: [a.position.id] } });
+    await owner.userCustomRole.createMany({ data: [r1, r2].map((r) => ({ tenantId: a.tenant.id, userId: u.id, customRoleId: r.id })) });
+    forgetCustomPermissions(a.tenant.id);
+    return { id: u.id, wideRole: r1.id, narrowRole: r2.id, token: await signAccessToken({ sub: u.id, tid: a.tenant.id, roles: ['EMPLOYEE'], aat: now(), mfa: true }) };
+  };
+
+  it('settings for one position only can’t define, change or list the organization’s fields, even beside an unlimited role', async () => {
+    const m = await roleMix('mixfields', ['users.read', 'users.scheduling'], ['tenant.configure']);
+    const f = await owner.customFieldDefinition.findFirstOrThrow({ where: { tenantId: a.tenant.id, key: 'police_check_ref' } });
+    expect((await call(m.token).get('/api/settings/custom-fields')).status).toBe(403);
+    expect((await call(m.token).post('/api/settings/custom-fields', { key: 'mix_only', label: 'Mix only', labelFr: 'Mixte seulement', type: 'TEXT' })).status).toBe(403);
+    expect((await call(m.token).patch(`/api/settings/custom-fields/${f.id}`, { label: 'Police check reference', labelFr: 'Référence de vérification policière', viewAccess: 'MANAGER', editAccess: 'HR' })).status).toBe(403);
+    expect(await owner.customFieldDefinition.findUniqueOrThrow({ where: { id: f.id } })).toMatchObject({ viewAccess: 'HR' });
+  });
+
+  it('a key stops reading custom fields once its maker holds HR for one position only, even beside an unlimited settings role', async () => {
+    const u = await owner.user.create({ data: { tenantId: a.tenant.id, roles: ['EMPLOYEE'], employmentStatus: 'FULL_TIME', firstName: 'movedhr', lastName: 'X', email: `movedhr@${A}.test` } });
+    const wide = await owner.customRole.create({ data: { tenantId: a.tenant.id, name: 'Moved HR', permissions: ['users.read', 'users.write', 'tenant.configure'] } });
+    await owner.userCustomRole.create({ data: { tenantId: a.tenant.id, userId: u.id, customRoleId: wide.id } });
+    forgetCustomPermissions(a.tenant.id);
+    const token = await signAccessToken({ sub: u.id, tid: a.tenant.id, roles: ['EMPLOYEE'], aat: now(), mfa: true });
+    const k = await call(token).post('/api/integrations/api-keys', { name: 'HRIS moved', scopes: ['customfields:read'] });
+    expect(k.status).toBe(201);
+    expect((await v1(k.body.key).get(`/people/${ids.librarian}/custom-fields`)).status).toBe(200);
+    // Now: settings for the whole organization, HR for the lifeguard position only.
+    await owner.customRole.update({ where: { id: wide.id }, data: { permissions: ['tenant.configure'] } });
+    const narrow = await owner.customRole.create({ data: { tenantId: a.tenant.id, name: 'Moved HR narrow', permissions: ['users.read', 'users.write'], scopePositionIds: [a.position.id] } });
+    await owner.userCustomRole.create({ data: { tenantId: a.tenant.id, userId: u.id, customRoleId: narrow.id } });
+    forgetCustomPermissions(a.tenant.id);
+    const r = await v1(k.body.key).get(`/people/${ids.librarian}/custom-fields`);
+    expect([r.status, r.body.code]).toEqual([403, 'KEY_OWNER_LACKS_PERMISSION']);
+    expect(JSON.stringify(r.body)).not.toContain('PC-SECRET');
+  });
+});

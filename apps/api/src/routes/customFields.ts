@@ -5,7 +5,7 @@
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import { authOf, requirePermission } from '../auth/middleware.js';
+import { type AuthContext, authOf, holdsForWholeOrganization, requirePermission } from '../auth/middleware.js';
 import { audit, withTenant } from '../lib/db.js';
 import { HttpError, forbidden, notFound } from '../lib/errors.js';
 import { MAX_FIELDS, fieldDef, fieldDefs, fieldsFor, restoreFieldValues, saveFieldValues } from '../services/people/customFields.js';
@@ -32,8 +32,9 @@ const createBody = editable.extend({
 });
 
 /** Fields are on every person in the organization: defined by its own administrators, never by a role limited to departments. */
-function orgWide(a: { scope: unknown }) {
-  if (a.scope) throw forbidden('Staff fields are set for the whole organization, by its administrators.');
+function orgWide(a: AuthContext) {
+  // Per capability: settings held for the whole organization, not through a role limited to departments.
+  if (!holdsForWholeOrganization(a, 'tenant.configure')) throw forbidden('Staff fields are set for the whole organization, by its administrators.');
 }
 
 function checkDefinition(b: { type?: string; choices: Array<{ value: string }>; viewAccess: string; editAccess: string }) {
