@@ -366,7 +366,7 @@ ES256 token-signing keys don't exist at FH.
 | Asset | Purpose | Algorithm and size | Where it is kept | Rotation in force |
 | :--- | :--- | :--- | :--- | :--- |
 | City KEK | Wraps that city's data keys | KMS `SYMMETRIC_DEFAULT` (AES-256-GCM in KMS); FH can't choose AES-KW/KWP | KMS, multi-region copy in `ca-west-1` | KMS yearly rotation, enabled at creation (`apps/api/src/services/crypto/envelope.ts:175`); stored data keys aren't re-wrapped |
-| FH's KMS keys | Platform key, also used for FH's own sealed data (`alias/flexcity-trust`, `ops/terraform/kms.tf:9-45`); database, backups and secrets key (`ops/terraform/kms.tf:53`); logs key (`ops/terraform/kms.tf:115`) | KMS `SYMMETRIC_DEFAULT` | KMS; only the platform key is multi-region with a replica in the recovery region (`ops/terraform/kms.tf:12,22`); the recovery region has its own separate data key (`ops/terraform/kms.tf:64`), and the logs key has none | Yearly (`ops/terraform/kms.tf:13,55,68,117`) |
+| FH's KMS keys | Platform key, also used for FH's own sealed data (`alias/flexcity-trust`, `ops/terraform/kms.tf:9-45`); database, backups and secrets key (`ops/terraform/kms.tf:97`); logs key (`ops/terraform/kms.tf:160`) | KMS `SYMMETRIC_DEFAULT` | KMS; only the platform key is multi-region with a replica in the recovery region (`ops/terraform/kms.tf:12,22`); the recovery region has its own separate data key (`ops/terraform/kms.tf:109`), and the logs key has none | Yearly (`ops/terraform/kms.tf:13,99,113,162`) |
 | Union local KEK | Wraps that local's data keys (union messages, `apps/api/src/services/union/unionHub.ts:121`) | KMS `SYMMETRIC_DEFAULT` | KMS, one per local, created by operations (`apps/api/db/union_hub.sql:24`); not in Terraform | Not set in code or Terraform (gap) |
 | Record data keys | Seal SINs, bank accounts, documents, narratives, résumés, Trust evidence | AES-256-GCM, 96-bit random IV, AAD (`apps/api/src/services/crypto/envelope.ts:29-52`) | Wrapped beside the record | A new key for every seal |
 | Conversation data keys | Seal messages and files | AES-256-GCM, a fresh IV per part (`apps/api/src/services/messaging/crypto.ts:38-51`) | Wrapped on the conversation | One per conversation, never rotated (gap) |
@@ -442,11 +442,11 @@ application circuit breaker (gap; WP-48).
 
 **Secrets.** The app secret in Secrets Manager holds `JWT_SECRET`, `APP_DATABASE_URL`,
 `LISTEN_DATABASE_URL` and `METRICS_TOKEN` by default, `FLEXCITY_APP_PASSWORD` (read by the roles
-task, `ops/terraform/README.md:66`, `ops/terraform/compute.tf:150`) and, when set,
+task, `ops/terraform/README.md:81`, `ops/terraform/compute.tf:150`) and, when set,
 `FLEXCITY_UNION_PASSWORD`, plus optional provider keys
 (`ops/terraform/variables.tf:132-141`) and the optional `INTERNAL_API_TOKEN`, the only key the web
 tasks also receive (`ops/terraform/compute.tf:36`). The database owner password is not in it: RDS manages and
-rotates it (`ops/terraform/README.md:74`). Only that password and the KMS keys rotate on a
+rotates it (`ops/terraform/README.md:89`). Only that password and the KMS keys rotate on a
 schedule. `JWT_SECRET`, `METRICS_TOKEN`, `INTERNAL_API_TOKEN`, the app and union role passwords, VAPID, Stripe, Twilio
 and Sentry have no rotation schedule (gap; D-31 and WP-53).
 
@@ -519,7 +519,8 @@ API container is the boundary (target 15.2.5: gap).
 
 | Layer | What is recorded (verified) | Where and how long | Gaps |
 | :--- | :--- | :--- | :--- |
-| Load balancer | Access logs: addresses, paths, status (no bodies) (`ops/terraform/edge.tf:10`) | S3 bucket, 90 days (`ops/terraform/storage.tf:170-200`) | WAF requests aren't logged (no WAF logging configuration in Terraform) |
+| Load balancer | Access logs: addresses, paths, status (no bodies) (`ops/terraform/edge.tf:10`) | S3 bucket, 90 days (`ops/terraform/storage.tf:171-201`) | Allowed requests reach only these logs, not the firewall's (next row) |
+| App firewall (WAF) | Requests the app firewall blocked or counted, never allowed ones (`logging_filter`, `ops/terraform/edge.tf:509-525`): the rule that matched, its labels, host, method, address and country. The Authorization, Cookie, X-Kiosk-Token and Referer headers (the Referer carries the previous page's URL), every query string and every path are redacted (`ops/terraform/edge.tf:481-508`), so sign-in codes, unsubscribe tokens and calendar-feed secrets never reach it (`ops/terraform/edge.tf:464-471`) | `aws_cloudwatch_log_group.waf` (`aws-waf-logs-fh-<env>`, `ops/terraform/edge.tf:472-476`), `waf_log_retention_days` (default 90, `ops/terraform/variables.tf:173-177`); CloudWatch Logs' default encryption, no KMS key of FH's own (no `kms_key_id`) | Not encrypted under FH's KMS key, unlike `aws_cloudwatch_log_group.svc`; the paths being redacted, a blocked request's URL can't be read back |
 | Application output | Errors cut to their code and first line, no request data (`apps/api/src/lib/log.ts:9-22`) | CloudWatch log groups `aws_cloudwatch_log_group.svc` for api, worker, web and migrate, 90 days, KMS-encrypted (`ops/terraform/compute.tf:9-14`) | No line per denied request (gap, WP-10b) |
 | Database | Slow statements and errors (`ops/terraform/database.tf:25`) | `aws_cloudwatch_log_group.postgresql`, `db_log_retention_days` (default 30, `ops/terraform/variables.tf:121-124`) | - |
 | City audit log | `AuditLog` rows (`apps/api/prisma/schema.prisma:1520`): bank sends resolved by hand and results that arrive after one (`payroll.bank.resolved`, `payroll.bank.late_result`, `apps/api/src/routes/payroll.ts:291,234`), sign-in locks and address blocks (`apps/api/src/routes/auth.ts:142,150,180`), single sign-on and refusals (`apps/api/src/services/auth/sso.ts:333,337`), codes (`apps/api/src/routes/mfaCodes.ts:121,131`), passkeys added and removed, with how many other sessions ended (`apps/api/src/routes/passkeys.ts:182,212`), password changes with the same count (`apps/api/src/routes/staff.ts:147`), each support-visit page (`apps/api/src/auth/middleware.ts:126`), and business changes | Postgres, under RLS, for the life of the account | Successful sign-ins, session start and end, refresh-token reuse and denied requests aren't recorded (WP-10); no request id or address column |
