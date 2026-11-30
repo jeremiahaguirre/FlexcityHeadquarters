@@ -547,5 +547,5 @@ describe('Union Hub sign-in check (separate mode)', () => {
       if (saved === undefined) delete process.env.UNION_HUB_MODE;
       else process.env.UNION_HUB_MODE = saved;
     }
-  });
+  }, 30_000); // loads the whole app (routes/union.ts, app.ts) on first import
 });
