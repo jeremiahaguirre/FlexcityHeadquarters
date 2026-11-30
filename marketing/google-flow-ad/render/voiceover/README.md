@@ -7,7 +7,8 @@ The finished audio for the 20-second "hook" ad, one mix per language. All of it 
 | `vo-en.mp3` | English voice take: library voice "Noah - Confident Canadian Narrator", model `eleven_v4` |
 | `vo-fr.mp3` | French voice take: library voice "Mathieu – Warm French Canadian Narrator", model `eleven_v4` |
 | `music.mp3` | Upbeat instrumental bed, model `eleven_music_v2_5` (speech to text found no vocals in it) |
-| `mix-en.wav`, `mix-fr.wav` | The final mixes, exactly 20.000 s, 48 kHz stereo, -15 LUFS integrated: voice starting at +0.10 s over the music bed, ducked under the voice; the music decays naturally after about 17 s |
+| `mix-en.wav`, `mix-fr.wav` | The final mixes, exactly 20.000 s, 48 kHz stereo, -15 LUFS integrated, true peak -1.5 dBTP, built by `mix.py` (voice at +0.10 s, English de-essed, the bed ducked by phrase and carried through the call to action to a final hit on the end card) |
+| `mix.py` | Rebuilds both mixes from the stems: `python3 mix.py` (numpy and ffmpeg) |
 | `TIMINGS.md` | Every word's start time on the final 20.0 s timeline, for EN and FR |
 
 Both voice takes were transcribed with ElevenLabs speech to text and match the script word for word:

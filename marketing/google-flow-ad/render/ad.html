@@ -45,7 +45,7 @@
   /* ---------- 1. hook: a desk ---------- */
   .hook { background: radial-gradient(ellipse 80% 70% at 38% 30%, #E7E8E4 0%, #D8DAD5 55%, #C4C7C2 100%); }
   .scene { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-  .props { position: absolute; inset: 0; filter: saturate(0.62); }
+  .props { position: absolute; inset: 0; filter: saturate(0.9); }
   /* light comes from the top left: every prop casts the same soft shadow down and to the right */
   .prop { position: absolute; left: 0; top: 0; filter: drop-shadow(5px 9px 9px rgba(40,44,40,0.22)) drop-shadow(1px 2px 1.5px rgba(40,44,40,0.18)); }
   .inner { position: relative; transform-origin: 50% 50%; }
@@ -80,12 +80,12 @@
     box-shadow: 0 2px 0 rgba(255,255,255,0.06) inset, 14px 26px 50px rgba(20,24,22,0.38), 3px 6px 10px rgba(20,24,22,0.25);
     font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; }
   .qcard .ln { white-space: nowrap; }
-  .qcard .w { color: rgba(255,255,255,0.34); }
+  .qcard .w { color: #7A8287; }
 
   /* ---------- 2. reveal ---------- */
   .reveal { background: radial-gradient(ellipse 70% 70% at 50% 42%, #F6FBFA 0%, #E6F3F0 55%, #D3E9E4 100%); }
   .wm { position: absolute; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; }
-  .line { overflow: hidden; padding-bottom: 0.1em; margin-bottom: -0.1em; }
+  .line { overflow: hidden; padding-bottom: 0.22em; margin-bottom: -0.22em; }
   .line > span { display: inline-block; }
   .wm1 { font-weight: 800; color: var(--ink); letter-spacing: -0.03em; line-height: 1.02; }
   .wm2 { font-weight: 600; color: var(--teal); text-transform: uppercase; line-height: 1; white-space: nowrap; letter-spacing: 0.34em; padding-left: 0.34em; }
@@ -97,7 +97,7 @@
   .montage { background: radial-gradient(ellipse 90% 80% at 20% 10%, #FFFFFF 0%, #F4F8F7 50%, #E9F1EF 100%); }
   .beat { position: absolute; inset: 0; display: none; }
   .sup { position: absolute; font-weight: 800; color: var(--ink); letter-spacing: -0.02em; line-height: 1.04; white-space: nowrap; }
-  .note { position: absolute; font-weight: 600; color: #4A5E60; display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+  .note { position: absolute; font-weight: 600; color: #3F5254; display: flex; align-items: center; gap: 12px; white-space: nowrap; }
   .note i { display: inline-block; border-radius: 50%; background: var(--teal); }
   .panel { position: absolute; overflow: hidden; border-radius: 30px;
     box-shadow: 0 0 0 1px rgba(11,31,34,0.07), 10px 24px 54px -18px rgba(11,31,34,0.30), 3px 8px 16px -6px rgba(11,31,34,0.14); }
@@ -105,8 +105,6 @@
   .panel img.feather { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 10px, #000 calc(100% - 10px), transparent 100%),
       linear-gradient(180deg, transparent 0, #000 10px, #000 calc(100% - 10px), transparent 100%);
     -webkit-mask-composite: source-in; mask-composite: intersect; }
-  .built { background: radial-gradient(ellipse 90% 90% at 15% 20%, #0F4A4A 0%, #0B3536 45%, #0A2224 100%); }
-  .built .sup { color: #fff; }
   .phone { position: absolute; background: #0F1314; box-shadow: inset 0 0 0 2px #2C3436, inset 0 0 0 5px #0F1314,
     14px 30px 60px -16px rgba(11,31,34,0.42), 4px 10px 20px -6px rgba(11,31,34,0.22); }
   .phone .scr { position: absolute; overflow: hidden; background: #fff; }
@@ -117,6 +115,8 @@
   .motto { position: absolute; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; }
   .motto .ph { font-weight: 800; color: #fff; letter-spacing: -0.02em; line-height: 1.06; white-space: nowrap; }
   .motto .ph.accent span { color: var(--lime); }
+  /* the full stop sits closer at display size, like normal letter spacing after t, e, Q and G */
+  .motto .stop { margin-left: -0.075em; }
   .tile { background: #fff; display: grid; place-items: center; box-shadow: 8px 18px 40px -10px rgba(0,0,0,0.35); }
 
   /* ---------- 5. end card ---------- */
@@ -146,13 +146,15 @@ const A = 'assets/';
 const MARK = '../../../brand/fh-mark.svg';
 
 // ---- Type scale (px). One scale per aspect ratio; display sizes take -0.02em tracking. ----
-const TYPE = V ? { display: 116, head: 104, question: 88, cta: 58, body: 44, caption: 30, wm1: 150, wm2: 46, wmEnd1: 118, wmEnd2: 38 }
-               : { display: 156, head: 112, question: 100, cta: 58, body: 46, caption: 28, wm1: 150, wm2: 46, wmEnd1: 112, wmEnd2: 36 };
+const TYPE = V ? { display: 116, head: 104, question: 88, cta: 58, body: 44, caption: 40, wm1: 150, wm2: 46, wmEnd1: 118, wmEnd2: 38 }
+               : { display: 156, head: 112, question: 100, cta: 58, body: 46, caption: 36, wm1: 150, wm2: 46, wmEnd1: 112, wmEnd2: 36 };
 const SAFE = V ? { top: 269, bottom: 1536, left: 90, right: 990 } : { top: 96, bottom: 984, left: 140, right: 1780 };
 
 // ---- Music grid: 120 bpm, first beat at 0.4747 s on the mix timeline (onset analysis of voiceover/music.mp3,
-// which starts at 0.000 s in the mix). Cuts sit on eighth notes: g(k) = 0.4747 + k * 0.24985 s. ----
-const g = k => 0.4747 + k * 0.24985;
+// which starts at 0.000 s in the mix). Cuts sit on eighth notes, g(k) = 0.4747 + k * 0.24985 s, rounded to the
+// nearest whole 30 fps frame so a hard cut is a hard cut (no frame ever straddles two scenes). ----
+const FPS = 30;
+const g = k => Math.round((0.4747 + k * 0.24985) * FPS) / FPS;
 
 // ---- Word start times (s) on the final 20.0 s timeline, from voiceover/TIMINGS.md; cuts as grid indices. ----
 const TM = {
@@ -160,16 +162,17 @@ const TM = {
     hook: [['Still', 0.26], ['juggling', 0.58], ['shifts', 1.06], ['by', 1.46], ['text,', 1.70, 1], ['paper', 2.34, 1], ['and', 2.74], ['spreadsheet?', 2.90, 1]],
     lines: { h: [3, 3, 2], v: [2, 3, 2, 1] },
     flexcity: 4.50, hq: 5.06, sched: 6.38, clock: 7.18, pay: 8.02, built: 9.22, lang1: 10.82, lang2: 11.54, phone: 12.10,
-    motto: [13.46, 14.54, 15.54],
-    cut: { meet: g(14), sched: g(23), clock: g(26), pay: g(30), built: g(34), lang: g(41), phone: g(46), brand: g(51), end: g(64) },
+    motto: [13.46, 14.54, 15.54], try: 16.78,
+    // features get 1.25 s each so every push settles and holds before the cut; "Built for" gets 1.25 s
+    cut: { meet: g(14), sched: g(21), clock: g(26), pay: g(31), built: g(36), lang: g(41), phone: g(46), brand: g(51), end: g(64) },
   },
   fr: {
-    hook: [['Encore', 0.36], ['des', 0.58], ['quarts', 0.70], ['gérés', 0.98], ['par', 1.30], ['texto,', 1.46, 1], ['papier', 2.10, 1], ['et', 2.46], ['chiffrier?', 2.58, 1]],
+    hook: [['Encore', 0.21], ['des', 0.58], ['quarts', 0.70], ['gérés', 0.98], ['par', 1.30], ['texto,', 1.46, 1], ['papier', 2.10, 1], ['et', 2.46], ['chiffrier?', 2.58, 1]],
     lines: { h: [4, 3, 2], v: [2, 2, 2, 2, 1] },
     flexcity: 4.42, hq: 5.06, sched: 6.42, clock: 7.14, pay: 7.90, built: 9.10, lang1: 10.62, lang2: 11.34, phone: 12.22,
-    motto: [13.74, 14.78, 15.74],
+    motto: [13.67, 14.69, 15.71], try: 17.11,
     // the end card comes in on the beat while "QG" finishes, so it can hold still for 2.5 s
-    cut: { meet: g(13), sched: g(23), clock: g(26), pay: g(29), built: g(34), lang: g(40), phone: g(46), brand: g(52), end: g(65) },
+    cut: { meet: g(13), sched: g(21), clock: g(26), pay: g(31), built: g(36), lang: g(40), phone: g(46), brand: g(52), end: g(65) },
   },
 }[LANG];
 const C = TM.cut;
@@ -178,7 +181,7 @@ const C = TM.cut;
 const COPY = {
   en: {
     sched: [['Scheduling'], ['Scheduling']], clock: [['Time clocks'], ['Time clocks']], pay: [['Payroll export'], ['Payroll export']],
-    built: [['Built for', 'Canadian cities'], ['Built for', 'Canadian cities']],
+    built: [['Built for Canadian cities'], ['Built for', 'Canadian cities']],
     lang: [['English · Français'], ['English', 'Français']], phone: [['On any phone'], ['On any phone']],
     motto: ['Every shift.', 'Every site.', 'One HQ.'], cta: 'Try the live demo', note: 'Demo screens, sample data',
     notifs: [['Sam', 'Can anyone cover Saturday?'], ['Priya', 'Who’s on at 6 a.m.?'], ['Marc', 'Can I swap my Tuesday?'], ['Jess', 'Who can take my shift?'],
@@ -190,12 +193,12 @@ const COPY = {
   },
   fr: {
     sched: [['Horaires'], ['Horaires']], clock: [['Pointage'], ['Pointage']], pay: [['Exportation de la paie'], ['Exportation', 'de la paie']],
-    built: [['Conçu pour', 'les villes canadiennes'], ['Conçu pour', 'les villes', 'canadiennes']],
+    built: [['Conçus pour', 'les villes canadiennes'], ['Conçus pour', 'les villes', 'canadiennes']],
     lang: [['Français · English'], ['Français', 'English']], phone: [['Sur tout téléphone'], ['Sur tout', 'téléphone']],
     motto: ['Chaque quart.', 'Chaque site.', 'Un seul QG.'], cta: 'Essayer la démo', note: 'Écrans de démo, données fictives',
     notifs: [['Sam', 'Quelqu’un peut me remplacer samedi?'], ['Priya', 'Qui travaille à 6 h?'], ['Marc', 'Je peux échanger mon mardi?'], ['Julie', 'Qui peut prendre mon quart?'],
              ['Dev', 'En retard, désolé!'], ['Noor', 'Le nouvel horaire est sorti?'], ['Alex', 'Il manque deux personnes vendredi!'], ['Ben', 'L’horaire a changé?']],
-    now: 'maintenant', stickies: ['Samedi\n7 h–15 h ???', 'Qui\nferme?', 'Échanger\nmar./jeu.?'],
+    now: 'maintenant', stickies: ['Samedi\n7 h–15 h\n???', 'Qui\nferme?', 'Échanger\nmar./jeu.?'],
     paper: 'Horaire', paperSub: 'Semaine du 9 nov. — v3 FINAL (2)',
     sheet: [['', 'A', 'B', 'C', 'D'], ['1', '7 h–15 h', '??', '15 h–23 h', '#REF!'], ['2', '??', '7 h–15 h', '#REF!', 'À voir'], ['3', '15 h–23 h', 'À voir', '??', '7 h–15 h']],
     chips: ['#REF!', '??', 'À voir'],
@@ -223,7 +226,8 @@ const U = [], FITS = [];
 const layer = (cls, a, b) => { const L = el('div', 'layer ' + cls); L.win = [a, b]; stage.appendChild(L); return L; };
 // Motion-blur windows: render.cjs takes 4 sub-frames over a 180-degree shutter inside these.
 const BLUR = [];
-const blur = (a, d) => BLUR.push([a, a + d]);
+// [from, to, sub-frames]: 16 for camera and object moves, 32 for the reveal, 12 for small type entrances.
+const blur = (a, d, n = 16) => BLUR.push([a, a + d, n]);
 
 const NOISE = 'url("data:image/svg+xml;utf8,' + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='256' height='256'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' seed='11' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.25 0 0 0 0 0.25 0 0 0 0 0.22 0 0 0 1.2 -0.1'/></filter><rect width='256' height='256' filter='url(%23n)'/></svg>").replace(/%2523/g, '%23') + '")';
 const grain = (parent, op) => { const gr = el('div', 'grain'); gr.style.backgroundImage = NOISE; gr.style.opacity = op; parent.appendChild(gr); return gr; };
@@ -235,12 +239,14 @@ function lines(texts, cls, size) {
   box.spans = spans;
   return box;
 }
-const rise = (s, t, t0, d = DUR.text) => { const k = EO(P(t, t0, d)); s.style.transform = k >= 1 ? 'none' : `translateY(${((1 - k) * 105).toFixed(2)}%)`; };
+// 135%: clears the line's own descender padding (0.22em), so nothing peeks out before the rise
+const rise = (s, t, t0, d = DUR.text) => { const k = EO(P(t, t0, d)); s.style.transform = k >= 1 ? 'none' : `translateY(${((1 - k) * 135).toFixed(2)}%)`; };
 
 // ======================================================================
 // 1. HOOK (0 -> cut.meet)
 // ======================================================================
-const hook = layer('hook', 0, C.meet + 0.95);
+const hook = layer('hook', 0, C.meet + 0.6);
+const tint = el('div', 'abs'); css(tint, { width: W, height: H, background: '#0F766E' }); tint.style.opacity = 0;
 const scene = el('div', 'scene'); css(scene, { width: W, height: H }); hook.appendChild(scene);
 grain(scene, 0.12);
 const props = el('div', 'props'); scene.appendChild(props);
@@ -289,23 +295,26 @@ function makeProp(kind, i) {
   }
   return inner;
 }
-// [kind, index, group (-1 = there from the first frame, 0 text / 1 paper / 2 spreadsheet), slot, x, y (centre), rotation]
+// [kind, index, when, x, y (centre), rotation]. `when` is seconds (an eighth-note grid time; 0 = falling in on
+// frame 0) or [group, slot]: group 0 / 1 / 2 lands on "text" / "paper" / "spreadsheet", slot eighths later.
 const LAYOUT = V ? [
-  ['notif', 0, -1, 0, 470, 120, -2], ['notif', 1, -1, 0, 640, 290, 2], ['notif', 2, -1, 0, 430, 1290, -1.5], ['notif', 3, -1, 0, 620, 1460, 1.5],
-  ['notif', 4, 0, 0, 560, 470, 2.5], ['notif', 5, 0, 1, 470, 1640, -2], ['notif', 6, 0, 2, 600, 1810, 1.5], ['notif', 7, 0, 2, 520, 600, -2],
-  ['paper', 0, 1, 0, 870, 1480, 8], ['sticky', 0, 1, 1, 900, 170, 7], ['sticky', 1, 1, 2, 170, 1530, -8], ['sticky', 2, 1, 2, 160, 430, -6],
-  ['sheet', 0, 2, 0, 420, 1760, -3], ['chip', 0, 2, 1, 880, 590, 6], ['chip', 1, 2, 2, 170, 240, -7], ['chip', 2, 2, 2, 930, 1320, 5],
+  ['notif', 1, -1, 640, 290, 2], ['notif', 3, -1, 620, 1460, 1.5], ['notif', 0, 0, 470, 120, -2],
+  ['chip', 0, g(-1), 880, 590, 6], ['paper', 0, g(0), 870, 1480, 8], ['notif', 2, g(1), 430, 1290, -1.5], ['sticky', 0, g(2), 900, 170, 7], ['notif', 5, g(3), 470, 1640, -2],
+  ['notif', 4, [0, 0], 560, 470, 2.5], ['notif', 6, [0, 0], 600, 1810, 1.5], ['notif', 7, [0, 1], 520, 600, -2],
+  ['sticky', 2, [1, 0], 160, 430, -6], ['sticky', 1, [1, 1], 170, 1530, -8],
+  ['sheet', 0, [2, 0], 420, 1760, -3], ['chip', 1, [2, 1], 170, 240, -7], ['chip', 2, [2, 2], 930, 1320, 5],
 ] : [
-  ['notif', 0, -1, 0, 430, 110, -2], ['notif', 1, -1, 0, 1500, 120, 2.5], ['notif', 2, -1, 0, 1450, 965, -2], ['notif', 3, -1, 0, 480, 975, 1.5],
-  ['notif', 4, 0, 0, 1610, 300, 3], ['notif', 5, 0, 1, 330, 300, -3], ['notif', 6, 0, 2, 980, 225, -1.5], ['notif', 7, 0, 2, 980, 865, 1.5],
-  ['paper', 0, 1, 0, 185, 560, -7], ['sticky', 0, 1, 1, 1765, 560, 6], ['sticky', 1, 1, 2, 1270, 830, -4], ['sticky', 2, 1, 2, 700, 190, 5],
-  ['sheet', 0, 2, 0, 1480, 790, 3], ['chip', 0, 2, 1, 150, 170, -7], ['chip', 1, 2, 2, 1250, 1020, 5], ['chip', 2, 2, 2, 110, 905, 6],
+  ['notif', 1, -1, 1500, 120, 2.5], ['notif', 3, -1, 480, 975, 1.5], ['notif', 0, 0, 430, 110, -2],
+  ['chip', 0, g(-1), 150, 170, -7], ['paper', 0, g(0), 185, 560, -7], ['notif', 2, g(1), 1450, 965, -2], ['sticky', 0, g(2), 1765, 560, 6], ['notif', 5, g(3), 330, 300, -3],
+  ['notif', 4, [0, 0], 1610, 300, 3], ['notif', 6, [0, 0], 980, 225, -1.5], ['notif', 7, [0, 1], 980, 865, 1.5],
+  ['sticky', 2, [1, 0], 700, 190, 5], ['sticky', 1, [1, 1], 1270, 830, -4],
+  ['sheet', 0, [2, 0], 1480, 790, 3], ['chip', 1, [2, 1], 1250, 1020, 5], ['chip', 2, [2, 2], 110, 905, 6],
 ];
-const propEls = LAYOUT.map(([kind, i, gi, slot, x, y, rot]) => {
+const propEls = LAYOUT.map(([kind, i, when, x, y, rot]) => {
   const o = el('div', 'prop'), inner = makeProp(kind, i);
   o.appendChild(inner); props.appendChild(o);
-  const t0 = at(gi, slot);
-  if (t0 >= 0) blur(t0, 0.3);
+  const t0 = Array.isArray(when) ? at(when[0], when[1]) : when;
+  if (t0 >= 0) blur(t0, 0.2, 12);
   return { o, inner, kind, t0, x, y, rot };
 });
 FITS.push(() => propEls.forEach(p => { p.w = p.inner.offsetWidth; p.h = p.inner.offsetHeight; }));
@@ -315,38 +324,43 @@ const qcard = el('div', 'qcard'); css(qcard, { fontSize: TYPE.question, padding:
 const qwords = TM.hook.map(([w, t, k]) => { const s = el('span', 'w', esc(w)); s.t = t; s.k = !!k; return s; });
 { let wi = 0; for (const n of TM.lines[AR]) { const ln = el('div', 'ln'); for (let j = 0; j < n; j++) { if (j) ln.appendChild(document.createTextNode(' ')); ln.appendChild(qwords[wi++]); } qcard.appendChild(ln); } }
 scene.appendChild(qcard);
+hook.appendChild(tint);
 FITS.push(() => { qcard.w = qcard.offsetWidth; qcard.h = qcard.offsetHeight; qcard.x = (W - qcard.w) / 2; qcard.y = (H - qcard.h) / 2 + (V ? -40 : 0); });
 
+const deskScale = t => 1 + 0.08 * EO(P(t, 0, 2)) + 0.015 * clamp((t - 2) / 2);
 U.push(t => {
   for (const p of propEls) {
     const { o, inner, kind, t0, x, y, rot } = p;
-    let s = 1, op = 1, lift = 0;
+    let s = 1, lift = 0, fall = 0;
     if (t0 >= 0) {
       if (t < t0) { o.style.opacity = 0; continue; }
-      const k = EO(P(t, t0, kind === 'notif' ? 0.45 : 0.5));
-      // dropped onto the desk: lands from a little above (bigger, softer shadow) and settles
-      s = 1 + 0.10 * (1 - k); lift = 1 - k; op = clamp((t - t0) / 0.06);
+      // dropped onto the desk: fully there on its first frame, falling the last 32 px and settling
+      // (bigger, with a softer, longer shadow while it is still above the desk)
+      const k = EO(P(t, t0, 0.32));
+      s = 1 + 0.06 * (1 - k); lift = 1 - k; fall = -32 * (1 - k);
     }
-    o.style.opacity = op;
-    o.style.transform = `translate(${(x - p.w / 2).toFixed(1)}px, ${(y - p.h / 2).toFixed(1)}px)`;
+    o.style.opacity = 1;
+    o.style.transform = `translate(${(x - p.w / 2).toFixed(1)}px, ${(y - p.h / 2 + fall).toFixed(1)}px)`;
     o.style.filter = lift > 0.01 ? `drop-shadow(${(5 + 14 * lift).toFixed(1)}px ${(9 + 22 * lift).toFixed(1)}px ${(9 + 16 * lift).toFixed(1)}px rgba(40,44,40,${(0.22 - 0.06 * lift).toFixed(3)})) drop-shadow(1px 2px 1.5px rgba(40,44,40,0.18))` : '';
     inner.style.transform = `rotate(${rot}deg) scale(${s.toFixed(4)})`;
-    if (inner.strokes) inner.strokes.forEach((sp, j) => sp.setAttribute('stroke-dashoffset', (1 - EO(P(t, t0 + 0.25 * (j + 1) - 0.1, 0.3))).toFixed(4)));
+    if (inner.strokes) inner.strokes.forEach((sp, j) => sp.setAttribute('stroke-dashoffset', (1 - EO(P(t, t0 + 0.12 + 0.25 * j, 0.3))).toFixed(4)));
   }
   qcard.style.transform = `translate(${qcard.x.toFixed(1)}px, ${qcard.y.toFixed(1)}px)`;
-  for (const w of qwords) {
-    const k = EO(P(t, w.t - 0.06, 0.25));
-    const [r1, g1, b1] = w.k ? [255, 138, 122] : [255, 255, 255];
-    w.style.color = `rgba(${r1},${g1},${b1},${(0.34 + 0.66 * k).toFixed(3)})`;
-  }
-  // a slow push-in on the whole desk while it piles up
-  if (t < C.meet) scene.style.transform = `scale(${(1 + 0.035 * E.io(P(t, 0, C.meet))).toFixed(5)})`, scene.style.transformOrigin = '50% 50%';
+  // the first two words are lit from frame 0 (the thumbnail reads); the rest light up on the voice from
+  // #7A8287, which is 4:1 on the card
+  qwords.forEach((w, i) => {
+    const k = i < 2 ? 1 : EO(P(t, w.t - 0.06, 0.25));
+    const on = w.k ? [255, 138, 122] : [255, 255, 255], off = [122, 130, 135];
+    w.style.color = `rgb(${on.map((c, j) => Math.round(lerp(off[j], c, k))).join(',')})`;
+  });
+  // the desk pushes in visibly from frame 0 (8% over 2 s, expo out), then keeps creeping
+  if (t < C.meet) scene.style.transform = `scale(${deskScale(t).toFixed(5)})`, scene.style.transformOrigin = '50% 50%';
 });
 
 // ======================================================================
 // 2. REVEAL: the desk is masked down into the FH mark; the mark resolves on a mist field
 // ======================================================================
-const reveal = layer('reveal', C.meet, C.sched + 0.05);
+const reveal = layer('reveal', C.meet, C.sched);
 grain(reveal, 0.035);
 const MS = V ? 400 : 300;                                  // final mark size
 const MX = (W - MS) / 2, MY = V ? 560 : 170;
@@ -365,11 +379,11 @@ css(wm2, { marginTop: V ? 22 : 16 }); wm.append(wm1, wm2);
 
 // the collapse: a point inside the F's main ribbon starts at the frame centre, filling it, and is carried
 // to its place in the final mark while the mask scales down exponentially (constant apparent speed)
-const ANCHOR = [31, 62], S1 = MS / 120, S0 = V ? 75 : 115, COL = 0.8;
+const ANCHOR = [31, 62], S1 = MS / 120, S0 = V ? 75 : 115, COL = 0.5;
 const AF = [MX + ANCHOR[0] * S1, MY + ANCHOR[1] * S1];
-blur(C.meet, COL + 0.05);
+blur(C.meet, COL, 32);
 const tWm1 = Math.max(TM.flexcity - 0.08, C.meet + COL - 0.1), tWm2 = TM.hq - 0.08, tSweep = C.meet + COL + 0.3;
-blur(tWm1, 0.25); blur(tWm2, 0.25);
+blur(tWm1, 0.3, 12); blur(tWm2, 0.3, 12);
 U.push(t => {
   const p = P(t, C.meet, COL), e = EO(p);
   if (t >= C.meet) {
@@ -379,13 +393,15 @@ U.push(t => {
     hook.style.clipPath = 'url(#markClip)';
     hook.style.zIndex = 2;
     // the desk itself shrinks toward the anchor too, so the pieces visibly collapse into the mark
-    const k = lerp(1.035, 0.22, e);
+    const k = lerp(deskScale(C.meet), 0.22, e);
     scene.style.transformOrigin = '0 0';
     scene.style.transform = `translate(${(ax - k * W / 2).toFixed(2)}px, ${(ay - k * H / 2).toFixed(2)}px) scale(${k.toFixed(5)})`;
-    // inside the mark, the desk dissolves into the mark's own colours
-    hook.style.opacity = (1 - EO(P(t, C.meet + 0.3, 0.3))).toFixed(3);
-  } else { hook.style.clipPath = 'none'; hook.style.zIndex = ''; hook.style.opacity = 1; }
-  mark.style.opacity = EO(P(t, C.meet + 0.3, 0.3)).toFixed(3);
+    // inside the mark the desk tints to brand teal as it shrinks, then a 3-frame dissolve hands over to the
+    // mark itself, colour to colour
+    tint.style.opacity = (0.85 * E.io(P(t, C.meet + 0.08, 0.24))).toFixed(3);
+    hook.style.opacity = (1 - P(t, C.meet + 0.34, 0.1)).toFixed(3);
+  } else { hook.style.clipPath = 'none'; hook.style.zIndex = ''; hook.style.opacity = 1; tint.style.opacity = 0; }
+  mark.style.opacity = P(t, C.meet + 0.34, 0.1).toFixed(3);
   rise(wm1.spans[0], t, tWm1); rise(wm2.spans[0], t, tWm2);
   const sp = E.io(P(t, tSweep, 0.75));
   sweepBar.style.left = lerp(-50, 105, sp).toFixed(2) + '%';
@@ -395,44 +411,44 @@ U.push(t => {
 // ======================================================================
 // 3. WHAT IT IS: left-aligned super, demo note, one panel per beat with a push-in on the named control
 // ======================================================================
-const montage = layer('montage', C.sched, C.built);
+const montage = layer('montage', C.sched, C.lang);
 grain(montage, 0.03);
 const montage2 = layer('montage', C.lang, C.brand);
 grain(montage2, 0.03);
 
 const PANEL = V ? { x: 90, y: 620, w: 900, h: 880 } : { x: 140, y: 318, w: 1640, h: 660 };
 const SUPY = V ? 300 : 112;
+// Camera pushes: cubic in-out over 0.8 s from the cut, so every beat settles and then holds still for at least
+// 0.4 s before the next cut. (Expo is kept for small type entrances only.)
+const CAM = 0.8;
+const io3 = x => { x = clamp(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
 function beat(L, a, b) { const B = el('div', 'beat'); L.appendChild(B); U.push(t => { B.style.display = t >= a && t < b ? 'block' : 'none'; }); return B; }
 function superAt(B, texts, tWord, cut, color) {
   const s = lines(texts, 'sup', TYPE.head); css(s, { left: SAFE.left, top: SUPY }); if (color) s.style.color = color;
   B.appendChild(s);
   const t0 = Math.max(cut, tWord - 0.12);
-  blur(t0, 0.3);
+  blur(t0, 0.3, 12);
   U.push(t => s.spans.forEach((sp, i) => rise(sp, t, t0 + i * 0.06)));
   FITS.push(() => { if (s.offsetWidth > SAFE.right - SAFE.left) console.log('super too wide', texts.join(' / '), s.offsetWidth); s.h = s.offsetHeight; });
   return s;
 }
 function noteAt(B, sup, cut) {
   const n = el('div', 'note', '<i></i>' + esc(COPY.note));
-  css(n, { fontSize: TYPE.caption }); css(n.firstChild, { width: TYPE.caption * 0.42, height: TYPE.caption * 0.42 });
+  css(n, { fontSize: TYPE.caption }); css(n.firstChild, { width: TYPE.caption * 0.36, height: TYPE.caption * 0.36 });
   B.appendChild(n);
-  FITS.push(() => {
-    css(n, { left: SAFE.left + 4, top: SUPY + sup.h + (V ? 22 : 14) });
-  });
+  FITS.push(() => { css(n, { left: SAFE.left + 4, top: SUPY + sup.h + (V ? 18 : 10) }); n.bottom = SUPY + sup.h + (V ? 18 : 10) + n.offsetHeight; });
   U.push(t => { const k = EO(P(t, cut + 0.12, DUR.text)); n.style.opacity = k; n.style.transform = `translateY(${((1 - k) * 12).toFixed(2)}px)`; });
   return n;
 }
-// A panel shows a hi-res capture (css size cw x ch, pixel density dpr) framed by a rectangle in the capture's
-// css px: [cx, cy, width]. The camera pushes from one framing to the next (expo in-out; width in log space).
+// A panel shows a hi-res capture (css size cw x ch) framed by a rectangle in the capture's css px: [cx, cy, width].
+// The camera moves from one framing to the next with io3 (width in log space, so the zoom speed is even).
 function panel(B, src, cw, ch, bg, feather, box = PANEL) {
   const pn = el('div', 'panel'); css(pn, { left: box.x, top: box.y, width: box.w, height: box.h, background: bg });
   const im = el('img', feather ? 'feather' : ''); im.src = src; css(im, { width: cw, height: ch });
   pn.appendChild(im); B.appendChild(pn);
   pn.im = im; pn.box = box;
-  pn.frame = (f) => {
-    const s = box.w / f[2];
-    im.style.transform = `translate(${(box.w / 2 - f[0] * s).toFixed(2)}px, ${(box.h / 2 - f[1] * s).toFixed(2)}px) scale(${s.toFixed(5)})`;
-  };
+  pn.tf = (f) => { const s = box.w / f[2]; return `translate(${(box.w / 2 - f[0] * s).toFixed(2)}px, ${(box.h / 2 - f[1] * s).toFixed(2)}px) scale(${s.toFixed(5)})`; };
+  pn.frame = (f) => { im.style.transform = pn.tf(f); };
   return pn;
 }
 const between = (f0, f1, e) => [lerp(f0[0], f1[0], e), lerp(f0[1], f1[1], e), f0[2] * Math.pow(f1[2] / f0[2], e)];
@@ -440,6 +456,7 @@ function enter(pn, t, cut) {   // the panel settles in on the cut: a short rise 
   const k = EO(P(t, cut, DUR.move));
   pn.style.transform = k >= 1 ? 'none' : `translateY(${((1 - k) * 40).toFixed(2)}px) scale(${(1 + 0.025 * (1 - k)).toFixed(5)})`;
 }
+const push = (t, cut) => io3(P(t, cut + 0.05, CAM));
 
 // -- Scheduling: from the whole week to a tight look at the first days' shifts
 {
@@ -447,10 +464,11 @@ function enter(pn, t, cut) {   // the panel settles in on the cut: a short rise 
   const s = superAt(B, pick(COPY.sched), TM.sched, C.sched); noteAt(B, s, C.sched);
   const pn = panel(B, A + `schedule-grid${sfx}.png`, 1280, 800, '#F5F8F7');
   const F = V ? [[640, 560, 520], [520, 445, 250]] : [[775, 470, 960], [640, 415, 480]];
-  blur(C.sched, 0.35);
-  U.push(t => { if (t < C.sched || t >= C.clock) return; enter(pn, t, C.sched); pn.frame(between(F[0], F[1], E.io(P(t, C.sched + 0.05, DUR.cam)))); });
+  blur(C.sched, CAM + 0.1);
+  U.push(t => { if (t < C.sched || t >= C.clock) return; enter(pn, t, C.sched); pn.frame(between(F[0], F[1], push(t, C.sched))); });
 }
-// -- Time clocks: the real slide-to-clock-in control, dragged across (frames captured mid-drag), then its tick
+// -- Time clocks: the real slide-to-clock-in control, dragged across (frames captured mid-drag) in 0.82 s,
+// then its tick, held for at least 0.25 s before the cut
 {
   const B = beat(montage, C.clock, C.pay);
   const s = superAt(B, pick(COPY.clock), TM.clock, C.clock); noteAt(B, s, C.clock);
@@ -460,66 +478,59 @@ function enter(pn, t, cut) {   // the panel settles in on the cut: a short rise 
   for (let i = 0; i <= 24; i++) frames.push(A + `slide${sfx}-${String(i).padStart(2, '0')}.png`);
   frames.push(A + `slide${sfx}-done.png`);
   const imgs = frames.map((f, i) => { if (i === 0) return pn.im; const im = pn.im.cloneNode(); im.src = f; im.style.visibility = 'hidden'; pn.appendChild(im); return im; });
-  const F = V ? [[175.5, 84, 470], [175.5, 84, 351]] : [[175.5, 84, 470], [175.5, 84, 351]];
-  const d0 = TM.clock + 0.06, dd = 0.5;
-  blur(C.clock, 0.35); blur(d0, dd + 0.05);
+  const F = [[175.5, 84, 470], [175.5, 84, 351]];
+  const dd = 0.82, d0 = C.pay - 0.3 - dd;              // the tick shows from C.pay - 0.27 s
+  blur(C.clock, CAM + 0.1); blur(d0, dd + 0.05);
   U.push(t => {
     if (t < C.clock || t >= C.pay) return;
     enter(pn, t, C.clock);
-    const f = between(F[0], F[1], E.io(P(t, C.clock + 0.05, DUR.cam)));
-    const dp = E.io(P(t, d0, dd));
-    const idx = t >= d0 + dd + 0.05 ? 25 : Math.round(dp * 24);
-    imgs.forEach((im, i) => { im.style.visibility = i === idx ? 'visible' : 'hidden'; if (i === idx) { const s2 = pn.box.w / f[2]; im.style.transform = `translate(${(pn.box.w / 2 - f[0] * s2).toFixed(2)}px, ${(pn.box.h / 2 - f[1] * s2).toFixed(2)}px) scale(${s2.toFixed(5)})`; } });
+    const tf = pn.tf(between(F[0], F[1], push(t, C.clock)));
+    const dp = io3(P(t, d0, dd));
+    const idx = t >= d0 + dd + 0.03 ? 25 : Math.round(dp * 24);
+    imgs.forEach((im, i) => { im.style.visibility = i === idx ? 'visible' : 'hidden'; if (i === idx) im.style.transform = tf; });
   });
 }
-// -- Payroll export: the approved pay run, gross and net
+// -- Payroll export: the provider export itself, ADP picked, down to "Build and download"
 {
   const B = beat(montage, C.pay, C.built);
   const s = superAt(B, pick(COPY.pay), TM.pay, C.pay); noteAt(B, s, C.pay);
-  const box = V ? { x: 90, y: 860, w: 900, h: 300 } : { x: 140, y: 400, w: 1640, h: 380 };
-  const pn = panel(B, A + `payroll${sfx}.png`, 1280, 800, '#E2E9E7', false, box);
-  const F = V ? [[775, 420, 980], [1088, 432, 310]] : [[777, 420, 1000], [967, 438, 575]];
-  blur(C.pay, 0.35);
-  U.push(t => { if (t < C.pay || t >= C.built) return; enter(pn, t, C.pay); pn.frame(between(F[0], F[1], E.io(P(t, C.pay + 0.05, DUR.cam)))); });
+  const pn = panel(B, A + `export${sfx}.png`, 800, 770, '#F5F8F7');
+  // 16:9 ends wholly inside the captured card (its edges stay outside the panel); 9:16 fills the tall panel
+  const F = V ? [[400, 470, 800], [270, 465, 500]] : [[400, 450, 790], [400, 570, 700]];
+  blur(C.pay, CAM + 0.1);
+  U.push(t => { if (t < C.pay || t >= C.built) return; enter(pn, t, C.pay); pn.frame(between(F[0], F[1], push(t, C.pay))); });
 }
 
-// -- Built for Canadian cities: a typographic beat on its own dark field
+// -- Built for Canadian cities: the city's own crest and name beside FH in the app's header, with a slow drift
 {
-  const L = layer('built', C.built, C.lang);
-  grain(L, 0.06);
-  const s = lines(pick(COPY.built), 'sup', TYPE.display);
-  s.style.color = '#fff';
-  L.appendChild(s);
-  FITS.push(() => { css(s, { left: SAFE.left, top: (V ? (SAFE.top + SAFE.bottom) / 2 - 40 : H / 2) - s.offsetHeight / 2 }); if (s.offsetWidth > SAFE.right - SAFE.left) console.log('built too wide', s.offsetWidth); });
-  const t0 = Math.max(C.built + 0.04, TM.built - 0.14);
-  blur(t0, 0.45);
-  U.push(t => s.spans.forEach((sp, i) => rise(sp, t, t0 + i * 0.07)));
+  const B = beat(montage, C.built, C.lang);
+  const s = superAt(B, pick(COPY.built), TM.built, C.built); const n = noteAt(B, s, C.built);
+  const box = V ? { x: 90, y: 0, w: 900, h: 463 } : { x: 140, y: 330, w: 980, h: 504 };
+  const pn = panel(B, A + `cobrand${sfx}.png`, 272, 140, '#F5F8F7', true, box);
+  FITS.push(() => { if (V) { box.y = Math.max(640, n.bottom + 60); pn.style.top = box.y + 'px'; } });
+  const F = [[136, 70, 280], [128, 72, 272]];
+  blur(C.built, 0.5);
+  U.push(t => { if (t < C.built || t >= C.lang) return; enter(pn, t, C.built); pn.frame(between(F[0], F[1], io3(P(t, C.built, C.lang - C.built)))); });
 }
 
-// -- English · Français: the sign-in header; the other language wipes across on its word
+// -- English · Français: the logo and the language switch only (no motto, no city line); the switch changes
+// language with a 5-frame dissolve on its word
 {
   const B = beat(montage2, C.lang, C.phone);
   const s = superAt(B, pick(COPY.lang), TM.lang1, C.lang); noteAt(B, s, C.lang);
-  const box = V ? { x: 90, y: 640, w: 900, h: 860 } : PANEL;
+  const box = V ? { x: 90, y: 660, w: 900, h: 440 } : PANEL;
   const first = fr ? '-fr' : '', second = fr ? '' : '-fr';
   const pn = panel(B, A + `signin${first}.png`, 405, fr ? 430 : 406, '#E2E9E7', true, box);
   const im2 = pn.im.cloneNode(); im2.src = A + `signin${second}.png`; im2.style.height = (fr ? 406 : 430) + 'px'; pn.appendChild(im2);
-  const F = V ? [[202, 200, 470], [202, 140, 400]] : [[202, 140, 700], [202, 118, 500]];
-  const tw = TM.lang2 - 0.16;
-  blur(C.lang, 0.35); blur(tw, 0.5);
+  const F = V ? [[202, 120, 470], [222, 92, 375]] : [[202, 120, 700], [202, 92, 455]];
+  const tw = TM.lang2 - 0.08;
+  blur(C.lang, CAM + 0.1);
   U.push(t => {
     if (t < C.lang || t >= C.phone) return;
     enter(pn, t, C.lang);
-    const f = between(F[0], F[1], E.io(P(t, C.lang + 0.05, DUR.cam)));
-    pn.frame(f);
-    const s2 = pn.box.w / f[2];
+    pn.frame(between(F[0], F[1], push(t, C.lang)));
     im2.style.transform = pn.im.style.transform;
-    const wp = E.io(P(t, tw, 0.5));
-    // a soft-edged wipe, left to right, across the whole panel
-    const edge = lerp(-60, pn.box.w + 60, wp) / s2 - (pn.box.w / 2 - f[0] * s2) / s2;
-    const soft = 50 / s2;
-    im2.style.webkitMaskImage = `linear-gradient(90deg, #000 ${(edge - soft).toFixed(2)}px, transparent ${(edge + soft).toFixed(2)}px)`;
-    im2.style.visibility = wp > 0 ? 'visible' : 'hidden';
+    im2.style.opacity = P(t, tw, 5 / FPS).toFixed(3);
   });
 }
 
@@ -529,7 +540,8 @@ function enter(pn, t, cut) {   // the panel settles in on the cut: a short rise 
   const s = superAt(B, pick(COPY.phone), TM.phone, C.phone); noteAt(B, s, C.phone);
   const imgs = [`phone-schedule${sfx}.png`, `phone-today${sfx}.png`, `phone-pay${sfx}.png`];
   const ph = V ? 900 : 700, pw = ph * 9 / 16, bez = Math.round(ph * 0.022);
-  const cx = W / 2, top = V ? 610 : 300, off = V ? 300 : 450;
+  // 9:16: a tighter spread and smaller side phones, so all three settle inside the frame
+  const cx = W / 2, top = V ? 610 : 300, off = V ? 230 : 450, side0 = V ? 0.76 : 0.86, side1 = V ? 0.8 : 0.9;
   const phones = [0, 2, 1].map(i => {
     const d = el('div', 'phone'); const side = i - 1;
     css(d, { left: cx - pw / 2 - bez, top, width: pw + 2 * bez, height: ph + 2 * bez, borderRadius: (pw + 2 * bez) * 0.16 });
@@ -538,13 +550,13 @@ function enter(pn, t, cut) {   // the panel settles in on the cut: a short rise 
     d.side = side; return d;
   });
   const tf = Math.max(C.phone + 0.08, TM.phone + 0.1);
-  blur(C.phone, 0.35); blur(tf, 0.5);
+  blur(C.phone, 0.5); blur(tf, 0.6);
   U.push(t => {
     if (t < C.phone || t >= C.brand) return;
-    const k0 = EO(P(t, C.phone, DUR.move)), k = EO(P(t, tf, DUR.move));
+    const k0 = EO(P(t, C.phone, DUR.move)), k = io3(P(t, tf, CAM));
     phones.forEach(d => {
       if (!d.side) { d.style.transform = `translateY(${((1 - k0) * 50).toFixed(2)}px)`; return; }
-      const sc = lerp(0.86, 0.9, k);
+      const sc = lerp(side0, side1, k);
       d.style.transform = `translate(${(d.side * off * k).toFixed(2)}px, ${(30 + (1 - k0) * 50).toFixed(2)}px) rotate(${(d.side * 5 * k).toFixed(3)}deg) scale(${sc.toFixed(4)})`;
       d.style.opacity = k0;
     });
@@ -561,13 +573,17 @@ const TS = V ? 200 : 150;
 const tile = el('div', 'tile'); css(tile, { width: TS, height: TS, borderRadius: TS * 0.24, marginBottom: V ? 64 : 44 });
 const tMark = el('img'); tMark.src = MARK; css(tMark, { width: TS * 0.82, height: TS * 0.82 }); tile.appendChild(tMark);
 motto.appendChild(tile);
-const phs = COPY.motto.map((txt, i) => { const p = lines([txt], 'ph' + (i === 2 ? ' accent' : ''), TYPE.display); motto.appendChild(p); return p; });
+const phs = COPY.motto.map((txt, i) => {
+  const p = lines([txt], 'ph' + (i === 2 ? ' accent' : ''), TYPE.display);
+  p.spans[0].innerHTML = esc(txt.slice(0, -1)) + '<span class="stop">.</span>';
+  motto.appendChild(p); return p;
+});
 FITS.push(() => {
   motto.style.top = ((V ? (SAFE.top + SAFE.bottom) / 2 : H / 2) - motto.offsetHeight / 2) + 'px';
   phs.forEach(p => { if (p.offsetWidth > SAFE.right - SAFE.left) console.log('motto too wide', p.offsetWidth); });
 });
-blur(C.brand, 0.35);
-TM.motto.forEach(w => blur(w - 0.12, 0.3));
+blur(C.brand, 0.5);
+TM.motto.forEach(w => blur(w - 0.12, 0.3, 12));
 U.push(t => {
   const k = EO(P(t, C.brand, DUR.move));
   tile.style.opacity = k; tile.style.transform = k >= 1 ? 'none' : `translateY(${((1 - k) * 30).toFixed(2)}px) scale(${(0.94 + 0.06 * k).toFixed(4)})`;
@@ -575,8 +591,8 @@ U.push(t => {
 });
 
 // ======================================================================
-// 5. END CARD: lockup, the site's own button label, the address. In by cut + 0.6 s, one arrow nudge,
-// then perfectly still (EN from 17.22 s, FR from 17.47 s).
+// 5. END CARD: lockup, the site's own button label, the address. The button lands on "Try" / "Essayez" with
+// one arrow nudge; then the card is perfectly still (EN from about 17.13 s, FR from about 17.46 s).
 // ======================================================================
 const end = layer('end', C.end, 99);
 grain(end, 0.03);
@@ -596,19 +612,20 @@ FITS.push(() => {
   stack.style.top = ((V ? (SAFE.top + SAFE.bottom) / 2 : H / 2) - stack.offsetHeight / 2) + 'px';
   if (url.offsetWidth > SAFE.right - SAFE.left) console.log('url too wide', url.offsetWidth);
 });
-const ENTER = [eMark, e1, e2, cta, url];
-blur(C.end, 0.6);
-const tNudge = C.end + 0.45;
-blur(tNudge, 0.32);
+// Lockup in a 130 ms stagger from the cut; the button (scaling up a little, its arrow nudging once as it
+// lands) and the address come in on "Try" / "Essayez". Everything is exactly still 0.35 s later.
+const T_CTA = Math.max(C.end + 0.39, TM.try);
+const ENTER = [[eMark, C.end], [e1, C.end + 0.13], [e2, C.end + 0.26], [cta, T_CTA], [url, T_CTA + 0.04]];
+blur(C.end, 0.7, 12); blur(T_CTA, 0.4);
 U.push(t => {
-  ENTER.forEach((n, i) => {
-    const k = EO(P(t, C.end + i * 0.04, 0.45));
+  ENTER.forEach(([n, t0], i) => {
+    const k = EO(P(t, t0, 0.35));
     n.style.opacity = clamp(k * 1.6);
-    n.style.transform = k >= 1 ? 'none' : `translateY(${((1 - k) * (i ? 26 : 34)).toFixed(2)}px)`;
+    const sc = n === cta ? 0.94 + 0.06 * k : 1;
+    n.style.transform = k >= 1 ? 'none' : `translateY(${((1 - k) * (i ? 24 : 32)).toFixed(2)}px)` + (sc !== 1 ? ` scale(${sc.toFixed(4)})` : '');
   });
-  // one nudge of the arrow toward the address: out (expo out), back (expo in-out), then still
-  const out = EO(P(t, tNudge, 0.12)), back = E.io(P(t, tNudge + 0.12, 0.18));
-  const dx = 12 * out * (1 - back);
+  const a1 = EO(P(t, T_CTA + 0.12, 0.1)), a2 = io3(P(t, T_CTA + 0.22, 0.13));
+  const dx = 10 * a1 * (1 - a2);
   arrow.style.transform = dx === 0 ? 'none' : `translateX(${dx.toFixed(2)}px)`;
 });
 
@@ -620,6 +637,8 @@ window.setTime = function (t) {
 };
 window.BLUR = BLUR;
 window.CUTS = C;
+// scene boundaries: a motion-blur sub-frame never reaches across one
+window.SEGMENTS = [0, ...Object.values(C), 99].sort((x, y) => x - y);
 window.ready = Promise.all([
   document.fonts.load('800 80px PJS'), document.fonts.load('700 40px PJS'), document.fonts.load('600 30px PJS'), document.fonts.load('500 30px PJS'),
   document.fonts.load('700 30px Carlito'),
