@@ -517,7 +517,8 @@ api.get(
       // (uploaded) or put back. Department files and the plain export never carry claims.
       const mode = settings.payrollProvider?.mode ?? 'in_app';
       const periodEnd = addDays(q.periodStart, q.weeks * 7 - 1);
-      const withClaims = q.claims === '1' && mode !== 'in_app' && !a.scope;
+      // Only someone who holds payroll.export for the whole organization (not from a department-limited role).
+      const withClaims = q.claims === '1' && mode !== 'in_app' && holdsForWholeOrganization(a, 'payroll.export');
       const downloadId = randomUUID();
       if (withClaims) await advisoryLock(tx, `payroll-provider:${a.tenantId}`);
       const claims = withClaims ? await holdClaimsForProvider(tx, { syncId: downloadId, periodEnd, download: true }) : [];

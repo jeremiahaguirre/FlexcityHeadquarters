@@ -282,7 +282,7 @@ those the file names in `requirePermission(...)` or checks inline.
 | `apps/api/src/routes/payees.ts` | org | payroll.export | |
 | `apps/api/src/routes/payroll.ts` | org | pay.self, payroll.approve, payroll.export | SIN, pay profile and bank routes (`apps/api/src/routes/payroll.ts:424-488`) rely on the central person guard only |
 | `apps/api/src/routes/payrollFull.ts` | org | payroll.approve, payroll.export | |
-| `apps/api/src/routes/payrollProvider.ts` | org | payroll.approve, payroll.export | Whole organization only. Expense claims in a downloaded provider file are held, then marked reimbursed or put back (`apps/api/src/routes/payrollProvider.ts:250`), with a recent sign-in, under the organization's provider lock (`apps/api/src/routes/payrollProvider.ts:189,260`) so two sends never pay a claim twice |
+| `apps/api/src/routes/payrollProvider.ts` | org | payroll.approve, payroll.export | Whole organization only (`holdsForWholeOrganization`, also for the claims download, `apps/api/src/routes/features.ts:521`). Expense claims in a downloaded provider file are held, then marked reimbursed or put back (`apps/api/src/routes/payrollProvider.ts:250`), with a recent sign-in, under the organization's provider lock (`apps/api/src/routes/payrollProvider.ts:189,260`) so two sends never pay a claim twice |
 | `apps/api/src/routes/people.ts` | org | reliability.read, reliability.write | |
 | `apps/api/src/routes/planner.ts` | org | schedule.write | |
 | `apps/api/src/routes/platform/auth.ts` | anon (console sign-in) | none | 2.4 |

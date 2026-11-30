@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { signAccessToken } from '../../src/auth/tokens.js';
 import { type HttpRequest, setTransport } from '../../src/services/payroll/providers.js';
+import { forgetCustomPermissions } from '../../src/services/people/customRoles.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
 process.env.LOCAL_KEK_BASE64 ||= randomBytes(32).toString('base64');
@@ -231,6 +232,20 @@ describe('expense claims when payroll runs through a provider', () => {
     expect((await call(tok.hr).post(`/api/payroll/provider/downloads/${secondId}/reimbursed`)).body.marked).toBe(1);
     expect(await owner.expenseClaim.findUniqueOrThrow({ where: { id: c.id } })).toMatchObject({ status: 'PAID', payrollSyncId: secondId });
     expect(await owner.auditLog.count({ where: { action: 'expenses.marked_reimbursed', entityId: secondId } })).toBe(1);
+  });
+
+  it('someone whose payroll.export comes only from a department-limited role can’t build the claims file or hold claims', async () => {
+    const c = await claim(t.users[1]!.id, 41.75);
+    const role = await owner.customRole.create({ data: { tenantId: t.tenant.id, name: 'Aquatics payroll clerk', permissions: ['payroll.export'], scopePositionIds: [t.position.id] } });
+    const u = await owner.user.create({ data: { tenantId: t.tenant.id, roles: ['AQUATIC_SUPERVISOR'], employmentStatus: 'FULL_TIME', firstName: 'Mixed', lastName: 'Roles', email: 'mixed@provider.test' } });
+    await owner.userCustomRole.create({ data: { tenantId: t.tenant.id, userId: u.id, customRoleId: role.id } });
+    forgetCustomPermissions(t.tenant.id);
+    const mixed = await signAccessToken({ sub: u.id, tid: t.tenant.id, roles: ['AQUATIC_SUPERVISOR'], aat: Math.floor(Date.now() / 1000), mfa: true });
+    const file = await call(mixed).get('/api/payroll/export?periodStart=2026-04-06&weeks=1&format=wagepoint&claims=1');
+    expect(file.text).not.toContain('41.75');
+    expect(file.headers['x-flexcity-download']).toBeUndefined();
+    expect((await owner.expenseClaim.findUniqueOrThrow({ where: { id: c.id } })).payrollSyncId).toBeNull();
+    await owner.expenseClaim.update({ where: { id: c.id }, data: { status: 'PAID' } });
   });
 
   it('a claim approved late on the period’s last day (local time) goes in that period', async () => {
