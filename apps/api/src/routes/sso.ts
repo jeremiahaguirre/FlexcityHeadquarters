@@ -7,7 +7,7 @@ import { addressKey } from '../lib/address.js';
 import express, { Router } from 'express';
 import { z } from 'zod';
 import { appUrl, consumeAuthToken } from '../auth/authTokens.js';
-import { authOf, RECENT_AUTH_MS, requirePermission, requireRecentAuth, requireModule } from '../auth/middleware.js';
+import { authOf, RECENT_AUTH_MS, requirePermission, requireRecentAuth, requireModule, requireWholeOrganization } from '../auth/middleware.js';
 import { allow } from '../auth/rateLimit.js';
 import { epochSeconds, issueRefreshToken, liveSession, signAccessToken } from '../auth/tokens.js';
 import { audit, withTenant } from '../lib/db.js';
@@ -27,7 +27,8 @@ async function linkingUser(req: express.Request): Promise<string | undefined> {
   const raw = req.cookies?.[COOKIE] as string | undefined;
   if (!raw) return undefined;
   const s = await withTenant(req.tenantId!, (tx) => liveSession(tx, raw));
-  if (!s || s.tenantId !== req.tenantId || !s.mfaAt || Date.now() - s.authenticatedAt.getTime() > RECENT_AUTH_MS) return undefined;
+  // The second factor itself must be recent, not only the sign-in (a password step-up doesn't renew it).
+  if (!s || s.tenantId !== req.tenantId || !s.mfaAt || Date.now() - s.mfaAt.getTime() > RECENT_AUTH_MS) return undefined;
   return s.userId;
 }
 
@@ -128,6 +129,7 @@ function view(c: Awaited<ReturnType<typeof connectionFor>>, sub: string) {
 ssoRouter.get(
   '/sso',
   requirePermission('tenant.configure'),
+  requireWholeOrganization('tenant.configure'),
   h(async (req, res) => {
     const a = authOf(req);
     res.json(view(await withTenant(a.tenantId, connectionFor), subdomainOf(req)!));
@@ -150,6 +152,7 @@ function assertStrongAdmin(a: ReturnType<typeof authOf>) {
 ssoRouter.put(
   '/sso',
   requirePermission('tenant.configure'),
+  requireWholeOrganization('tenant.configure'),
   requireModule('sso'),
   requireRecentAuth,
   h(async (req, res) => {
@@ -203,6 +206,7 @@ ssoRouter.put(
 ssoRouter.delete(
   '/sso',
   requirePermission('tenant.configure'),
+  requireWholeOrganization('tenant.configure'),
   requireRecentAuth,
   h(async (req, res) => {
     const a = authOf(req);
