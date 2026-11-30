@@ -201,7 +201,7 @@ describe('the ledger checks catch drift (abuse cases, on changed copies of the l
   it('a Terraform log group left out of 2.11 fails, and so does a new one', () => {
     const fake = LEDGER.replace('`aws_cloudwatch_log_group.postgresql`', 'the database log group');
     expect(logGroupsMissing(fake, TERRAFORM)).toEqual(['postgresql']);
-    const extra = 'resource "aws_cloudwatch_log_group" "union" {\n  name = "/fh/union"\n}\n';
-    expect(logGroupsMissing(LEDGER, [...TERRAFORM, extra])).toEqual(['union']);
+    const extra = 'resource "aws_cloudwatch_log_group" "made_up" {\n  name = "/fh/made_up"\n}\n';
+    expect(logGroupsMissing(LEDGER, [...TERRAFORM, extra])).toEqual(['made_up']);
   });
 });
