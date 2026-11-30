@@ -482,6 +482,8 @@
     "ACCOUNT_PROTECTED": "Seul un administrateur RH pour toute l’organisation peut modifier le courriel de connexion ou le statut de cette personne.",
     "ALREADY_SET_UP": "Cette personne a déjà configuré sa connexion. Elle peut utiliser « Mot de passe oublié » sur la page de connexion.",
     "KEY_CANNOT_CHANGE_EMAIL": "Une clé d’API ne peut pas modifier le courriel de connexion d’une personne ayant un accès de supervision ou d’administration.",
+    "MFA_CODE_FIRST": "Confirmez d’abord avec un code de connexion, puis ajoutez une clé d’accès.",
+    "SESSION_ENDED": "Cette session a été déconnectée parce que le mot de passe a changé ou qu’une clé d’accès a été retirée. Reconnectez-vous.",
     "WHOLE_ORGANIZATION_ONLY": "Ce réglage vaut pour toute l’organisation et revient à une personne dont l’accès n’est pas limité à un service.",
     "HR_ONLY": "Seul un administrateur RH peut faire ceci.",
     "SUPPORT_NOT_RECORDS": "Les dossiers individuels ne font pas partie de l’accès du soutien FH.",
@@ -800,7 +802,8 @@
     "TOO_MANY_HOLIDAYS": "Une organisation peut garder jusqu’à 100 jours fériés et jours de fermeture.",
     "UNTIL_BEFORE_START": "La dernière année est avant la première date.",
     "NTH_WEEKDAY_FIFTH": "Un cinquième jour de semaine du mois n’existe pas chaque année. Choisissez plutôt « dernier jour de semaine du mois ».",
-    "NOT_LAST_WEEKDAY": "Pour « dernier jour de semaine du mois », choisissez une date qui est le dernier de ces jours de semaine de son mois."
+    "NOT_LAST_WEEKDAY": "Pour « dernier jour de semaine du mois », choisissez une date qui est le dernier de ces jours de semaine de son mois.",
+    "BOOKING_OVER": "Cette réservation a déjà eu lieu."
   },
   "timeclock": {
     "title": "Horodateur",
@@ -3650,6 +3653,7 @@
     "title": "Confirmez avec votre clé d’accès",
     "help": "Votre organisation exige une clé d’accès pour votre compte, en plus de votre mot de passe. C’est le verrouillage que vous utilisez déjà sur cet appareil : Face ID, empreinte digitale, Windows Hello ou NIP.",
     "setUpHelp": "Vous n’avez pas encore de clé d’accès. Configurez-en une sur cet appareil maintenant; vous l’utiliserez ensuite à chaque connexion.",
+    "codeThenPasskey": "Confirmez avec un code qui vous est envoyé. Une fois connecté, vous pourrez ajouter une clé d’accès dans votre profil et l’utiliser la prochaine fois.",
     "use": "Utiliser ma clé d’accès",
     "setUp": "Configurer une clé d’accès sur cet appareil",
     "signOut": "Se déconnecter",
@@ -4327,7 +4331,34 @@
     "capacity": "En même temps",
     "capacityHint": "p. ex. 2 salles de fête",
     "party": "Nombre maximal de personnes",
-    "serviceAdded": "Espace réservable ajouté"
+    "serviceAdded": "Espace réservable ajouté",
+    "serviceSaved": "Service enregistré",
+    "editService": "Modifier le service",
+    "editServiceOne": "Modifier {{name}}",
+    "editServiceHelp": "Les nouveaux prix et horaires s’appliquent aux réservations faites à partir de maintenant.",
+    "descriptionFr": "Description en français",
+    "bookable": "Réservable en ligne",
+    "bookableHelp": "Décochez pour le retirer de la page publique, par exemple pendant des rénovations. Les réservations déjà faites restent.",
+    "offline": "Non réservable",
+    "cancelBooking": "Annuler la réservation",
+    "note": "Note à la personne",
+    "noteHint": "Envoyée avec le courriel : pourquoi, et ce qu’elle peut faire à la place.",
+    "noteHintConfirm": "Facultatif. Envoyée avec la confirmation, p. ex. arriver 10 minutes à l’avance.",
+    "decideTitle": {
+      "CONFIRMED": "Confirmer {{service}}",
+      "DECLINED": "Refuser {{service}}",
+      "CANCELLED": "Annuler {{service}}"
+    },
+    "decideAction": {
+      "CONFIRMED": "Confirmer et envoyer le courriel",
+      "DECLINED": "Refuser et envoyer le courriel",
+      "CANCELLED": "Annuler et envoyer le courriel"
+    },
+    "done": {
+      "CONFIRMED": "Réservation confirmée",
+      "DECLINED": "Réservation refusée",
+      "CANCELLED": "Réservation annulée; la plage est de nouveau libre"
+    }
   },
   "signup": {
     "title": "Inscriptions : {{org}}",
@@ -6158,7 +6189,9 @@
     "untilHint": "Laissez vide pour l’afficher jusqu’à ce que vous la terminiez.",
     "pin": "L’épingler en haut",
     "post": "Publier",
-    "posted": "Annonce publiée; le personnel a été avisé"
+    "posted": "Annonce publiée; le personnel a été avisé",
+    "nothingYet": "Aucune annonce pour le moment.",
+    "pageHelp": "Les avis de votre organisation, du plus récent au plus ancien. Ceux que vous avez lus restent ici pour les relire."
   },
   "t4a": {
     "title": "Feuillets T4A de {{year}}",
