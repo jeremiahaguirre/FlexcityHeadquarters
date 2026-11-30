@@ -98,13 +98,6 @@ export async function rotateRefreshToken(
   return { userId: current.userId, tenantId: current.tenantId, token, authenticatedAt: current.authenticatedAt, mfa: !!current.mfaAt };
 }
 
-/** The browser's current session (not rotated, nothing changed), or null when it has ended. */
-export async function liveSession(tx: Tx, raw: string): Promise<{ userId: string; tenantId: string; authenticatedAt: Date; mfaAt: Date | null } | null> {
-  const s = await tx.refreshToken.findUnique({ where: { tokenHash: sha256(raw) }, select: { userId: true, tenantId: true, authenticatedAt: true, mfaAt: true, revokedAt: true, expiresAt: true } });
-  if (!s || s.revokedAt || s.expiresAt < new Date()) return null;
-  return { userId: s.userId, tenantId: s.tenantId, authenticatedAt: s.authenticatedAt, mfaAt: s.mfaAt };
-}
-
 /**
  * Ends every other session of the person (SEC-31): after a password change or a passkey removal,
  * a session someone else holds stops working. The session making the change stays signed in: the
@@ -169,4 +162,11 @@ export async function markReauthenticated(tx: Tx, raw: string, at: Date = new Da
     await tx.$queryRaw`SELECT id FROM "RefreshToken" WHERE "familyId" = ${existing.familyId}::uuid AND "revokedAt" IS NULL FOR UPDATE`;
     await tx.refreshToken.updateMany({ where: { familyId: existing.familyId, revokedAt: null }, data: { authenticatedAt: at, ...(mfa ? { mfaAt: at } : {}) } });
   }
+}
+
+/** The browser's current session (not rotated, nothing changed), or null when it has ended. */
+export async function liveSession(tx: Tx, raw: string): Promise<{ userId: string; tenantId: string; authenticatedAt: Date; mfaAt: Date | null } | null> {
+  const s = await tx.refreshToken.findUnique({ where: { tokenHash: sha256(raw) }, select: { userId: true, tenantId: true, authenticatedAt: true, mfaAt: true, revokedAt: true, expiresAt: true } });
+  if (!s || s.revokedAt || s.expiresAt < new Date()) return null;
+  return { userId: s.userId, tenantId: s.tenantId, authenticatedAt: s.authenticatedAt, mfaAt: s.mfaAt };
 }
