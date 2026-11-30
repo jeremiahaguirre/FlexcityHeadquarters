@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { resetLimits } from '../../src/auth/rateLimit.js';
 import { signAccessToken } from '../../src/auth/tokens.js';
+import { reverseOvertime } from '../../src/services/scheduling/overtime.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
 const server = createApp();
@@ -129,6 +130,23 @@ describe('correcting the overtime ledger', () => {
     expect((x.status === 409 ? x : y).body.code).toBe('OVERTIME_VOIDED');
     expect((await standingOf(C)).chargedHours).toBe(before.chargedHours - 3);
     expect(await owner.overtimeEntry.count({ where: { reversesId: made.body.id } })).toBe(1);
+  });
+
+  it('a void at the same moment as the shift being unassigned takes the hours off once', async () => {
+    const shift2 = await owner.shift.create({ data: { tenantId: t.tenant.id, facilityId: t.facility.id, positionId: t.position.id, startsAt: new Date(Date.now() + 9 * 86_400_000), endsAt: new Date(Date.now() + 9 * 86_400_000 + 4 * 3_600_000), status: 'PUBLISHED' } });
+    const charge = await owner.overtimeEntry.create({ data: { tenantId: t.tenant.id, userId: id(C), positionId: pos(), shiftId: shift2.id, kind: 'ACCEPTED', hours: '3', occurredAt: new Date(), recordedById: id(A) } });
+    let voiding!: Promise<request.Response>;
+    // The shift is being unassigned (reverseOvertime, as shifts.ts does) while the void arrives.
+    await owner.$transaction(async (tx) => {
+      await reverseOvertime(tx as never, t.tenant.id, id(A), id(C), shift2.id, 'Unassigned');
+      voiding = call(sup).post(`/api/overtime/entries/${charge.id}/void`, { reason: 'Wrong person' }).then((x) => x);
+      await new Promise((r) => setTimeout(r, 600));
+    }, { timeout: 20_000 });
+    const v = await voiding;
+    expect(v.status).toBe(409);
+    expect(v.body.code).toBe('OVERTIME_TAKEN_BACK');
+    const rows = await owner.overtimeEntry.findMany({ where: { userId: id(C), shiftId: shift2.id, kind: 'ACCEPTED' } });
+    expect(rows.reduce((s, r) => s + Number(r.hours), 0)).toBe(0);
   });
 
   it('a shift charge already taken back (the shift was unassigned) can’t be voided again', async () => {

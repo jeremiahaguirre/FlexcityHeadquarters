@@ -5,7 +5,7 @@
  * ledger and warns before a supervisor skips someone who is next in line.
  */
 import { resolveFeatures } from '../platform/features.js';
-import type { Tx } from '../../lib/db.js';
+import { type Tx, advisoryLock } from '../../lib/db.js';
 import { dec } from '../../lib/money.js';
 import { evaluateCandidate } from './eligibility.js';
 import { evalOpts, loadCandidate, loadShiftBundle } from './eligibilityLoader.js';
@@ -126,6 +126,9 @@ export async function fairnessCheck(tx: Tx, shiftId: string, userId: string) {
   return { overtime: true as const, overtimeHours: e.overtimeHours.toFixed(2), skipped, clause: policy.clause };
 }
 
+/** Serialises changes to one person's charge for one shift (taking it back, voiding it), so they net once. */
+export const lockShiftCharge = (tx: Tx, userId: string, shiftId: string) => advisoryLock(tx, `overtime:${userId}:${shiftId}`);
+
 /** What's still charged to someone for a shift: its accepted charges net of every reversal. */
 export async function shiftCharge(tx: Tx, userId: string, shiftId: string) {
   const rows = await tx.overtimeEntry.findMany({ where: { userId, shiftId, kind: 'ACCEPTED' }, select: { hours: true } });
@@ -138,6 +141,7 @@ export async function shiftCharge(tx: Tx, userId: string, shiftId: string) {
  * history stays. Refusals and no-answers stay as the agreement counts them.
  */
 export async function reverseOvertime(tx: Tx, tenantId: string, actorId: string, userId: string, shiftId: string, note: string) {
+  await lockShiftCharge(tx, userId, shiftId);
   const rows = await tx.overtimeEntry.findMany({ where: { userId, shiftId, kind: 'ACCEPTED' }, select: { hours: true, positionId: true } });
   const net = rows.reduce((s, r) => s.plus(dec(r.hours)), dec(0));
   if (!net.gt(0)) return;
