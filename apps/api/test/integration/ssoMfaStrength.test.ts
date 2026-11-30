@@ -9,6 +9,7 @@
  * The WebAuthn checks themselves are covered elsewhere; here they're stubbed.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import request from 'supertest';
@@ -28,7 +29,7 @@ vi.mock('../../src/services/auth/passkeys.js', async (importOriginal) => {
 
 const { createApp } = await import('../../src/app.js');
 const { resetLimits } = await import('../../src/auth/rateLimit.js');
-const { hashPassword, signAccessToken, verifyAccessToken } = await import('../../src/auth/tokens.js');
+const { hashPassword, issueRefreshToken, signAccessToken, verifyAccessToken } = await import('../../src/auth/tokens.js');
 const { forgetCustomPermissions } = await import('../../src/services/people/customRoles.js');
 const { app: appDb, owner, seedTenant } = await import('./fixtures.js');
 
@@ -202,10 +203,16 @@ describe('passkey-mandatory roles need phishing-resistant proof', () => {
     expect(refreshed.sso).toBe('weak');
     expect(refreshed.mfa).toBe(false);
     expect(await blocked(r.body.accessToken)).toBe(true);
-    const up = await as(r.body.accessToken).post('/api/auth/step-up', { password: 'a long password 12' }).set('Cookie', s.refresh);
+    const current = String(([] as string[]).concat(r.headers['set-cookie'] ?? []).find((c) => c.startsWith('fc_refresh='))).split(';')[0]!;
+    const up = await as(r.body.accessToken).post('/api/auth/step-up', { password: 'a long password 12' }).set('Cookie', current);
     expect(up.status).toBe(200);
     expect((await verifyAccessToken(up.body.accessToken)).sso).toBe('weak');
     expect(await blocked(up.body.accessToken)).toBe(true);
+    // The session itself still owes it: the next reload, from the current cookie, is still blocked.
+    const after = await request(server).post('/api/auth/refresh').set('x-tenant-subdomain', SUB).set('Cookie', current);
+    expect(after.status).toBe(200);
+    expect((await verifyAccessToken(after.body.accessToken)).sso).toBe('weak');
+    expect(await blocked(after.body.accessToken)).toBe(true);
   });
 
   it('the audit log records whether the provider’s proof was accepted', async () => {
@@ -264,5 +271,26 @@ describe('the rule follows the person’s powers on every request', () => {
     expect(s.claims.mfa).toBe(false);
     const row = await owner.auditLog.findFirstOrThrow({ where: { tenantId: t.tenant.id, action: 'auth.sso', actorId: people.hr2 }, orderBy: { at: 'desc' } });
     expect(row.after).toMatchObject({ mfa: false });
+  });
+});
+
+describe('sessions that exist when this ships', () => {
+  it('an HR admin’s SSO session from before the release owes a passkey after the release’s backfill', async () => {
+    // What the code before this change wrote for an SSO sign-in with a plain mfa amr: a second
+    // factor and no recorded proof (hr is linked to the provider by the earlier sign-ins).
+    expect((await owner.user.findUniqueOrThrow({ where: { id: people.hr } })).ssoSubject).toBeTruthy();
+    await owner.passkey.deleteMany({ where: { userId: people.hr } });
+    const now = new Date();
+    const raw = await issueRefreshToken(owner as unknown as Parameters<typeof issueRefreshToken>[0], t.tenant.id, people.hr, undefined, now, now, null);
+    // The release's data step, exactly as the migration runs it.
+    const sql = readFileSync(new URL('../../prisma/migrations/20261124170000_sso_strength/migration.sql', import.meta.url), 'utf8');
+    const backfill = sql.split(';').map((x) => x.replace(/--[^\n]*\n/g, '').trim()).find((x) => x.startsWith('UPDATE "RefreshToken"'));
+    expect(backfill, 'the migration backfills existing sessions').toBeTruthy();
+    await owner.$executeRawUnsafe(backfill!);
+    const r = await request(server).post('/api/auth/refresh').set('x-tenant-subdomain', SUB).set('Cookie', `fc_refresh=${raw}`);
+    expect(r.status).toBe(200);
+    const claims = await verifyAccessToken(r.body.accessToken);
+    expect(claims.sso).toBe('weak');
+    expect(await blocked(r.body.accessToken)).toBe(true);
   });
 });
