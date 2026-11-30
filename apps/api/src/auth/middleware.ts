@@ -7,7 +7,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { HttpError, forbidden } from '../lib/errors.js';
 import type { Permission } from './permissions.js';
 import { verifyAccessToken } from './tokens.js';
-import { type Scope, customAccess, scopeOf, stillActive } from '../services/people/customRoles.js';
+import { type Scope, customAccess, scopeOf, sessionState, stillActive, wholeOrganizationPermissions } from '../services/people/customRoles.js';
 import { managedScope } from '../services/people/departments.js';
 import { type FeatureKey, tenantFeatures, tenantSettings, withoutDisabled } from '../services/platform/features.js';
 import { permissionsWithOverrides } from '../services/platform/roleOverrides.js';
@@ -27,8 +27,12 @@ export interface AuthContext {
   mfa: boolean;
   /** The city requires a second factor for one of this person's access levels, and this session hasn't given one. */
   mfaPending: boolean;
+  /** The sessions version the access token carries (User.sessionsVersion); a re-issued token keeps it. */
+  sessionsVersion?: number;
   /** Where supervisory capabilities reach: null = the whole organization, else a department. */
   scope: Scope;
+  /** The permissions held for the whole organization (empty when scope isn't null): requireWholeOrganization. */
+  wholeOrg: ReadonlySet<Permission>;
   /** An FH support visit (read-only, with the organization's consent). */
   support?: { sessionId: string; level: 'SETUP' | 'FULL'; endsAt: Date; adminId: string };
 }
@@ -88,9 +92,13 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       throw new HttpError(401, 'UNAUTHENTICATED', 'Invalid or expired access token');
     });
     if (req.tenantId && req.tenantId !== claims.tid) throw forbidden('Token does not belong to this organization');
-    const [{ features, overrides, mfaRoles, billing, disabledAt, exportUntil }, custom, ok, managed] = await Promise.all([tenantSettings(claims.tid), customAccess(claims.tid, claims.sub), stillActive(claims.tid, claims.sub), managedScope(claims.tid, claims.sub)]);
+    const [{ features, overrides, mfaRoles, billing, disabledAt, exportUntil }, custom, person, managed] = await Promise.all([tenantSettings(claims.tid), customAccess(claims.tid, claims.sub), sessionState(claims.tid, claims.sub), managedScope(claims.tid, claims.sub)]);
     // Terminated, deactivated or restricted people lose access at once, not when their token expires.
-    if (!ok) throw new HttpError(401, 'ACCOUNT_INACTIVE', 'This account is no longer active.');
+    if (!person.ok) throw new HttpError(401, 'ACCOUNT_INACTIVE', 'This account is no longer active.');
+    // So do sessions ended by a password change, a passkey removal or a reset (SEC-31): a token from
+    // before then carries an older version and stops working. The session that made the change
+    // refreshes for a new one (a refresh reads the version under the same lock as the change).
+    if ((claims.sv ?? 0) !== person.version) throw new HttpError(401, 'SESSION_ENDED', 'This session was signed out. Sign in again.');
     // Each role's permissions after the city's Dev console overrides, plus custom roles.
     const builtIn = permissionsWithOverrides(claims.roles, overrides);
     const granted = new Set([...builtIn, ...custom.perms]);
@@ -105,6 +113,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     // anyone holding HR-level powers through a custom role needs it too.
     const adminLike = mfaRoles.includes('HR_ADMIN') && [...granted].some((p) => ADMIN_LEVEL.has(p));
     const mfaPending = !mfa && (claims.roles.some((r) => mfaRoles.includes(r)) || adminLike);
+    const scope = scopeOf(builtIn, custom, { roles: claims.roles, managed });
     req.auth = {
       userId: claims.sub,
       tenantId: claims.tid,
@@ -113,7 +122,9 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       authenticatedAt: claims.aat ? new Date(claims.aat * 1000) : null,
       mfa,
       mfaPending,
-      scope: scopeOf(builtIn, custom, { roles: claims.roles, managed }),
+      sessionsVersion: claims.sv ?? 0,
+      scope,
+      wholeOrg: wholeOrganizationPermissions(builtIn, custom, scope, claims.roles),
     };
     // FH support, with the organization's consent: read-only, what the grant allows, every page logged.
     if (claims.sup) {
@@ -148,6 +159,30 @@ export function requirePermission(...perms: Permission[]) {
     if (!auth) return next(new HttpError(401, 'UNAUTHENTICATED', 'Not signed in'));
     if (!perms.every((p) => auth.permissions.has(p))) return next(forbidden());
     next();
+  };
+}
+
+/**
+ * Organization-wide settings and data (sign-in rules, pay codes, the data export, departments,
+ * benefits plans, policies…) are only for people whose access isn't limited to a department.
+ * A department-limited holder of the same permission gets 403 WHOLE_ORGANIZATION_ONLY.
+ */
+export const holdsForWholeOrganization = (a: AuthContext, perm: Permission) => !a.scope && a.permissions.has(perm) && a.wholeOrg.has(perm);
+
+/**
+ * Decided per capability: the person holds `perm` for the whole organization, from a built-in role
+ * or a custom role with no department limit (customRoles.ts wholeOrganizationPermissions).
+ */
+export function assertWholeOrganization(a: AuthContext, perm: Permission) {
+  if (!holdsForWholeOrganization(a, perm)) throw new HttpError(403, 'WHOLE_ORGANIZATION_ONLY', 'This is set for the whole organization, by someone whose access isn’t limited to a department.');
+}
+
+/** Route guard form of assertWholeOrganization, used after requirePermission(perm). */
+export function requireWholeOrganization(perm: Permission) {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const a = req.auth;
+    if (!a) return next(new HttpError(401, 'UNAUTHENTICATED', 'Not signed in'));
+    next(holdsForWholeOrganization(a, perm) ? undefined : new HttpError(403, 'WHOLE_ORGANIZATION_ONLY', 'This is set for the whole organization, by someone whose access isn’t limited to a department.'));
   };
 }
 
@@ -208,5 +243,6 @@ export async function accessOf(tenantId: string, userId: string, roles: AccessRo
   const [{ features, overrides }, custom, ok, managed] = await Promise.all([tenantSettings(tenantId), customAccess(tenantId, userId), stillActive(tenantId, userId), managedScope(tenantId, userId)]);
   if (!ok) return null;
   const builtIn = permissionsWithOverrides(roles, overrides);
-  return { userId, tenantId, roles, permissions: withoutDisabled(new Set([...builtIn, ...custom.perms]), features), authenticatedAt: null, mfa: false, mfaPending: false, scope: scopeOf(builtIn, custom, { roles, managed }) };
+  const scope = scopeOf(builtIn, custom, { roles, managed });
+  return { userId, tenantId, roles, permissions: withoutDisabled(new Set([...builtIn, ...custom.perms]), features), authenticatedAt: null, mfa: false, mfaPending: false, scope, wholeOrg: wholeOrganizationPermissions(builtIn, custom, scope, roles) };
 }

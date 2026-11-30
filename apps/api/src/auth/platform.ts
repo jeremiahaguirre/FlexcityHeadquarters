@@ -51,6 +51,28 @@ export const platformCookieOpts = () => ({
   maxAge: SESSION_MS,
 });
 
+/**
+ * Creates a Dev console account, or re-enables one and sets a new password (scripts/platform-admin.ts).
+ * Every session the account already had ends (SEC-34): a session taken before the account was
+ * disabled, or before the password was reset, must not come back to life with it.
+ */
+export async function setPlatformAdmin(prisma: Pick<ReturnType<typeof db>, '$transaction'>, a: { email: string; name: string; passwordHash: string }) {
+  return prisma.$transaction(async (tx) => {
+    const admin = await tx.platformAdmin.upsert({
+      where: { email: a.email.toLowerCase() },
+      update: { passwordHash: a.passwordHash, name: a.name, disabledAt: null, failedLogins: 0, lockedUntil: null },
+      create: { email: a.email.toLowerCase(), name: a.name, passwordHash: a.passwordHash },
+    });
+    const ended = await tx.platformSession.updateMany({ where: { adminId: admin.id, revokedAt: null }, data: { revokedAt: new Date() } });
+    return { admin, sessionsEnded: ended.count };
+  });
+}
+
+/** Ends every open session of a console account, e.g. when it's disabled. */
+export async function endPlatformSessionsOf(adminId: string): Promise<number> {
+  return (await db().platformSession.updateMany({ where: { adminId, revokedAt: null }, data: { revokedAt: new Date() } })).count;
+}
+
 /** `mfa`: the sign-in used a passkey, which is a second factor on its own. */
 export async function startPlatformSession(adminId: string, mfa = false): Promise<string> {
   const raw = randomBytes(32).toString('base64url');
@@ -64,6 +86,18 @@ export async function markPlatformMfa(sessionId: string): Promise<void> {
 
 export async function endPlatformSession(raw: string | undefined): Promise<void> {
   if (raw) await db().platformSession.updateMany({ where: { tokenHash: sha256(raw), revokedAt: null }, data: { revokedAt: new Date() } });
+}
+
+/**
+ * Whether a console cookie names a live session (not revoked or expired, its admin not disabled).
+ * The console reads bodies over 100 kB only then: the cookie's presence alone proves nothing, and
+ * an anonymous sender must not make the process parse megabytes first (SECURITY-AUDIT SEC-47).
+ * One indexed lookup, only for requests that carry the console header and a session cookie.
+ */
+export async function isLivePlatformSession(raw: string | undefined): Promise<boolean> {
+  if (!raw) return false;
+  const s = await db().platformSession.findUnique({ where: { tokenHash: sha256(raw) }, select: { revokedAt: true, expiresAt: true, admin: { select: { disabledAt: true } } } });
+  return !!s && !s.revokedAt && s.expiresAt >= new Date() && !s.admin.disabledAt;
 }
 
 /**
