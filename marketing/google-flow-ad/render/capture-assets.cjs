@@ -25,8 +25,8 @@ const want = (k) => !ONLY || ONLY.includes(k);
 mkdirSync(OUT, { recursive: true });
 
 const T = {
-  en: { slideIn: 'Slide to clock in', calendar: 'Add my shifts to my phone’s calendar', week: 'Week', hidePeople: 'Hide the people list', runs: 'Pay runs' },
-  fr: { slideIn: 'Glisser pour pointer', calendar: 'Ajouter mes quarts à l’agenda de mon téléphone', week: 'Semaine', hidePeople: 'Masquer la liste des personnes', runs: 'Paies' },
+  en: { slideIn: 'Slide to clock in', calendar: 'Add my shifts to my phone’s calendar', week: 'Week', hidePeople: 'Hide the people list', runs: 'Pay runs', provider: 'Payroll provider' },
+  fr: { slideIn: 'Glisser pour pointer', calendar: 'Ajouter mes quarts à l’agenda de mon téléphone', week: 'Semaine', hidePeople: 'Masquer la liste des personnes', runs: 'Paies', provider: 'Fournisseur de paie' },
 };
 
 async function open(b, { vp, scale, lang, role, path }) {
@@ -74,6 +74,22 @@ const pad = (r, n) => ({ x: Math.max(0, r.x - n), y: Math.max(0, r.y - n), width
     // Payroll, pay runs table.
     if (want('payroll')) { const { p, ctx } = await open(b, { ...DESK, role: 'HR_ADMIN', path: '/manage/payroll/' });
       await shot(p, `payroll${sfx}`);
+      await ctx.close(); }
+
+    // Payroll export: the Payroll provider tab, ADP picked, down to the "Build and download" button.
+    if (want('export')) { const { p, ctx } = await open(b, { ...DESK, vp: { width: 1280, height: 1100 }, role: 'HR_ADMIN', path: '/manage/payroll/' });
+      await p.getByText(t.provider, { exact: true }).first().click();
+      await p.waitForTimeout(1200);
+      const sel = p.locator('select').filter({ has: p.locator('option', { hasText: 'ADP' }) }).first();
+      const adp = await sel.locator('option', { hasText: 'ADP' }).first().getAttribute('value');
+      await sel.selectOption(adp);
+      await p.waitForTimeout(800);
+      await shot(p, `export${sfx}`, { x: 290, y: 320, width: 800, height: 770 });
+      await ctx.close(); }
+
+    // The city beside FH in the app's header (its crest and name), for "Built for Canadian cities".
+    if (want('cobrand')) { const { p, ctx } = await open(b, { ...DESK, role: 'HR_ADMIN', path: '/manage/payroll/' });
+      await shot(p, `cobrand${sfx}`, { x: 0, y: 0, width: 272, height: 140 });
       await ctx.close(); }
 
     // Slide to clock in: the Clock in card at 6x, the thumb dragged across with a real pointer.
