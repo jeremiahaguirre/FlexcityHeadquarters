@@ -38,7 +38,3 @@ export function frenchSample<T>(body: T): T {
   return body;
 }
 
-/** The sample city's name in the language on screen; any other organization's name as it is. */
-export function localizedOrgName(name: string, locale: string): string {
-  return name === SAMPLE_CITY && normalizeLocale(locale) === 'fr-CA' ? FR[SAMPLE_CITY]! : name;
-}

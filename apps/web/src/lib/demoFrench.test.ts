@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadFixtures } from './demoFixtures';
-import { demoLocale, frenchSample, localizedOrgName } from './demoFrench';
+import { demoLocale, frenchSample } from './demoFrench';
 
 describe('the demo in French', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -22,10 +22,22 @@ describe('the demo in French', () => {
     expect(frenchSample({ note: 'Lakeview Aquatic Centre lane 3', n: 4, ok: true, none: null })).toEqual({ note: 'Lakeview Aquatic Centre lane 3', n: 4, ok: true, none: null });
   });
 
-  it('names the sample city in the language on screen', () => {
+  it('names the sample city in the language on screen', async () => {
+    vi.stubEnv('NEXT_PUBLIC_DEMO', '1');
+    vi.resetModules();
+    const { localizedOrgName } = await import('./demo');
+    vi.unstubAllEnvs();
     expect(localizedOrgName('City of Lakeview (demo)', 'fr-CA')).toBe('Ville de Lakeview (démo)');
     expect(localizedOrgName('City of Lakeview (demo)', 'en-CA')).toBe('City of Lakeview (demo)');
     expect(localizedOrgName('Ville de Québec', 'fr-CA')).toBe('Ville de Québec');
+  });
+
+  it('keeps a real organization’s name, and no sample name, in a live build', async () => {
+    vi.stubEnv('NEXT_PUBLIC_DEMO', '');
+    vi.resetModules();
+    const { localizedOrgName } = await import('./demo');
+    vi.unstubAllEnvs();
+    expect(localizedOrgName('City of Lakeview (demo)', 'fr-CA')).toBe('City of Lakeview (demo)');
   });
 
   it('follows the saved language', () => {
