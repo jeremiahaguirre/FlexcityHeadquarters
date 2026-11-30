@@ -7,7 +7,7 @@
 import { addressKey } from '../lib/address.js';
 import { Router } from 'express';
 import { z } from 'zod';
-import { authOf, requirePermission } from '../auth/middleware.js';
+import { authOf, requirePermission, requireWholeOrganization } from '../auth/middleware.js';
 import { allow } from '../auth/rateLimit.js';
 import { signAccessToken, verifyAccessToken } from '../auth/tokens.js';
 import { config } from '../config.js';
@@ -28,10 +28,10 @@ supportAuthRouter.post(
     if (!(await allow(`support-code:${addressKey(req.ip)}`, 10, 15 * 60_000))) throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'Too many attempts. Wait a few minutes.');
     const { code } = z.object({ code: z.string().min(20).max(80) }).parse(req.body);
     const { session, grant, admin } = await redeemSupportCode(tenantId, code);
-    const granter = await withTenant(tenantId, (tx) => tx.user.findUnique({ where: { id: grant.grantedById }, select: { id: true, roles: true, status: true } }));
+    const granter = await withTenant(tenantId, (tx) => tx.user.findUnique({ where: { id: grant.grantedById }, select: { id: true, roles: true, status: true, sessionsVersion: true } }));
     if (!granter || granter.status !== 'ACTIVE') throw forbidden('The person who allowed support access is no longer active.');
     const ttl = Math.max(60, Math.floor((session.endsAt.getTime() - Date.now()) / 1000));
-    const accessToken = await signAccessToken({ sub: granter.id, tid: tenantId, roles: grant.level === 'FULL' ? granter.roles : ['HR_ADMIN'], mfa: true, sup: session.id }, ttl);
+    const accessToken = await signAccessToken({ sub: granter.id, tid: tenantId, roles: grant.level === 'FULL' ? granter.roles : ['HR_ADMIN'], mfa: true, sup: session.id, sv: granter.sessionsVersion }, ttl);
     await withTenant(tenantId, (tx) => audit(tx, { tenantId, actorId: null, action: 'support.session.start', entity: 'SupportSession', entityId: session.id, after: { admin: admin.name, level: grant.level, endsAt: session.endsAt } }));
     // The page keeps the token in memory only; a reload gets it back from this HttpOnly cookie
     // (POST /auth/support/resume), so it is never in the browser's storage where a script could read it.
@@ -75,6 +75,7 @@ const uuid = z.string().uuid();
 supportRouter.get(
   '/support-access',
   requirePermission('tenant.configure'),
+  requireWholeOrganization('tenant.configure'),
   h(async (req, res) => {
     const a = authOf(req);
     const grants = await withTenant(a.tenantId, (tx) => tx.supportGrant.findMany({ orderBy: { createdAt: 'desc' }, take: 20 }));
@@ -92,6 +93,7 @@ supportRouter.get(
 supportRouter.post(
   '/support-access',
   requirePermission('tenant.configure'),
+  requireWholeOrganization('tenant.configure'),
   h(async (req, res) => {
     const a = authOf(req);
     if (a.support) throw forbidden('Support can’t grant itself access.');
@@ -110,6 +112,7 @@ supportRouter.post(
 supportRouter.delete(
   '/support-access/:id',
   requirePermission('tenant.configure'),
+  requireWholeOrganization('tenant.configure'),
   h(async (req, res) => {
     const a = authOf(req);
     const id = uuid.parse(req.params.id);
