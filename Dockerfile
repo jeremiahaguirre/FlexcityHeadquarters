@@ -71,10 +71,11 @@ COPY apps/web/package.json apps/web/
 RUN npm ci --workspace apps/web --include-workspace-root
 COPY apps/web apps/web
 # Only for next build's type check of demoApi.ts (the demo's staff-import preview reuses the API's
-# parser, and the custom-field value types it reads). The live build replaces demoApi.ts with
-# src/lib/stubs/demoApi.ts, so none of this is bundled.
+# parser, the custom-field value types it reads and the import's role choices). The live build replaces
+# demoApi.ts with src/lib/stubs/demoApi.ts, so none of this is bundled.
 COPY apps/api/src/services/platform/staffImport.ts apps/api/src/services/platform/staffImport.ts
 COPY apps/api/src/services/people/customFieldValues.ts apps/api/src/services/people/customFieldValues.ts
+COPY apps/api/src/auth/importRoles.ts apps/api/src/auth/importRoles.ts
 RUN cd apps/web && npx next build
 
 FROM base AS web
