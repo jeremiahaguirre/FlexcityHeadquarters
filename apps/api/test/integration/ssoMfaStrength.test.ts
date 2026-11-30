@@ -275,22 +275,27 @@ describe('the rule follows the person’s powers on every request', () => {
 });
 
 describe('sessions that exist when this ships', () => {
-  it('an HR admin’s SSO session from before the release owes a passkey after the release’s backfill', async () => {
+  it('an HR admin’s sessions from before the release, with or without a second factor, owe a passkey after the release’s backfill', async () => {
     // What the code before this change wrote for an SSO sign-in with a plain mfa amr: a second
     // factor and no recorded proof (hr is linked to the provider by the earlier sign-ins).
     expect((await owner.user.findUniqueOrThrow({ where: { id: people.hr } })).ssoSubject).toBeTruthy();
     await owner.passkey.deleteMany({ where: { userId: people.hr } });
     const now = new Date();
-    const raw = await issueRefreshToken(owner as unknown as Parameters<typeof issueRefreshToken>[0], t.tenant.id, people.hr, undefined, now, now, null);
+    const mint = (mfaAt: Date | null) => issueRefreshToken(owner as unknown as Parameters<typeof issueRefreshToken>[0], t.tenant.id, people.hr, undefined, now, mfaAt, null);
+    // One with a second factor (a plain mfa amr), one without (no mfa amr, in a city with no mfaRoles).
+    const withFactor = await mint(now);
+    const withoutFactor = await mint(null);
     // The release's data step, exactly as the migration runs it.
     const sql = readFileSync(new URL('../../prisma/migrations/20261124170000_sso_strength/migration.sql', import.meta.url), 'utf8');
     const backfill = sql.split(';').map((x) => x.replace(/--[^\n]*\n/g, '').trim()).find((x) => x.startsWith('UPDATE "RefreshToken"'));
     expect(backfill, 'the migration backfills existing sessions').toBeTruthy();
     await owner.$executeRawUnsafe(backfill!);
-    const r = await request(server).post('/api/auth/refresh').set('x-tenant-subdomain', SUB).set('Cookie', `fc_refresh=${raw}`);
-    expect(r.status).toBe(200);
-    const claims = await verifyAccessToken(r.body.accessToken);
-    expect(claims.sso).toBe('weak');
-    expect(await blocked(r.body.accessToken)).toBe(true);
+    for (const raw of [withFactor, withoutFactor]) {
+      const r = await request(server).post('/api/auth/refresh').set('x-tenant-subdomain', SUB).set('Cookie', `fc_refresh=${raw}`);
+      expect(r.status).toBe(200);
+      const claims = await verifyAccessToken(r.body.accessToken);
+      expect(claims.sso).toBe('weak');
+      expect(await blocked(r.body.accessToken)).toBe(true);
+    }
   });
 });
