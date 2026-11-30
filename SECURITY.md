@@ -423,21 +423,21 @@ allows all outbound traffic; D-30).
 
 | Service | Authentication | Pool or concurrency | Timeouts and retries | When it fails |
 | :--- | :--- | :--- | :--- | :--- |
-| Postgres, app role | Password over TLS `verify-full` (`apps/api/src/config.ts:192-198`); least-privilege role checked at startup (`apps/api/src/lib/dbRole.ts`) | 25 per process by default (`apps/api/src/config.ts:21`) | Pool wait 20 s (`apps/api/src/config.ts:21`, `apps/api/src/lib/prismaClient.ts:54`); statements 120 s (`apps/api/db/rls.sql:172`); no retry | 503 `BUSY` with `Retry-After` |
+| Postgres, app role | Password over TLS `verify-full` (`apps/api/src/config.ts:192-198`); least-privilege role checked at startup (`apps/api/src/lib/dbRole.ts`) | 25 per process by default (`apps/api/src/config.ts:20`) | Pool wait 20 s (`apps/api/src/config.ts:21`, `apps/api/src/lib/prismaClient.ts:54`); statements 120 s (`apps/api/db/rls.sql:172`); no retry | 503 `BUSY` with `Retry-After` |
 | Postgres, Union Hub role | Same | 5 (`apps/api/src/services/union/unionHub.ts:22`), no connect or queue timeout (gap) | Statements 30 s (`apps/api/db/rls.sql:167`) | Waits with no deadline (gap) |
 | Main API, from the separate Union Hub | The caller's own access token and organization host, forwarded with `x-fh-union-check`, plus `INTERNAL_API_TOKEN` when set (`apps/api/src/lib/unionAccess.ts:57-71`) | One request per hub request | 5 s (`apps/api/src/lib/unionAccess.ts:71`), no retry | 503 `BUSY` with `Retry-After: 5` (`apps/api/src/lib/unionAccess.ts:97-99`); the API's own refusals are passed on unchanged |
 | Postgres, LISTEN and worker lock | Same | One connection each, no connect timeout (gap) | - | - |
 | AWS KMS | IAM task role | SDK defaults | SDK defaults | The request fails |
 | AWS Secrets Manager | IAM execution role | At task start only | - | The task doesn't start |
 | City identity provider (OIDC discovery, token, JWKS; SAML) | **city**; client secret sealed with the city's key, PKCE, issuer pinned (`apps/api/src/services/auth/sso.ts:153-216`) | No cap; a new connection per call | 8 s and 1 MB per call, no retry (`apps/api/src/services/auth/sso.ts:113`); JWKS cached 10 minutes | Sign-in refused with an SSO error code |
-| City webhooks | **city**; HMAC signature | Worker queue, one run per city per worker | 10 s per delivery by default (`apps/api/src/config.ts:41`), up to 8 tries with back-off, redirects not followed | Endpoint disabled after 20 failures in a row (`apps/api/src/config.ts:41`) |
+| City webhooks | **city**; HMAC signature | Worker queue, one run per city per worker | 10 s per delivery by default (`apps/api/src/config.ts:41`), up to 8 tries with back-off, redirects not followed | Endpoint disabled after 20 failures in a row (`apps/api/src/config.ts:40`) |
 | City bank (SFTP) | **city**; SSH key, pinned host key (`apps/api/src/services/payroll/bankLink.ts:81-88`) | One per send | 20 s handshake only; transfer has no deadline (gap) | - |
 | ADP, Dayforce, Wagepoint | **city** credentials (client secret, ADP client certificate, Wagepoint API key), sealed | One per send | 30 s of socket inactivity, no total deadline (`apps/api/src/services/payroll/providers.ts:79-84`) | - |
 | Amazon SES (email; only when `MAIL_PROVIDER=ses`, else the console mailer, `apps/api/src/config.ts:101-104`) | AWS SDK default credentials; no SES permission is granted in Terraform yet (gap) | One client per process | 3 s connect, 10 s per request, at most 2 attempts (`apps/api/src/services/notifications/sesMailer.ts:52-54`) | - |
 | Twilio | Account SID and auth token | - | 15 s (`apps/api/src/services/notifications/sms.ts:108`) | - |
 | Web Push services | VAPID | - | No timeout (gap) | - |
 | Stripe | Secret key | - | No timeout, redirects followed (`apps/api/src/services/billing/stripe.ts:58`) (gap) | - |
-| Environment and Climate Change Canada | None (open data, `apps/api/src/config.ts:48`) | Worker only | 10 s by default (`apps/api/src/config.ts:48`) | The forecast runs without weather |
+| Environment and Climate Change Canada | None (open data, `apps/api/src/config.ts:47`) | Worker only | 10 s by default (`apps/api/src/config.ts:48`) | The forecast runs without weather |
 | HIBP (off by default) | None | - | 2 s, fails open (`apps/api/src/auth/breachedPasswords.ts:1-17`) | Password accepted |
 | Error tracking (off unless `SENTRY_DSN`) | DSN; host checked as public, not pinned (`apps/api/src/lib/errorReporter.ts:182`) | - | 5 s (`apps/api/src/lib/errorReporter.ts:207`) | - |
 | Rate-limit store | Postgres `RateLimitHit` rows (`apps/api/src/auth/rateLimit.ts`); the per-address limiter is in memory (`apps/api/src/lib/ipRateLimit.ts`) | Shares the app pool | Same as the app role | 503; no Redis or Valkey (D-29) |
