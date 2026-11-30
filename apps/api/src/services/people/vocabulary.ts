@@ -14,10 +14,10 @@
  *
  * Only words change: what each role may do is untouched.
  */
-import type { AccessRole } from '../../generated/prisma/client.js';
+import { AccessRole } from '../../generated/prisma/client.js';
 import { type Tx, db } from '../../lib/db.js';
 
-export const ACCESS_ROLES: AccessRole[] = ['HR_ADMIN', 'AQUATIC_SUPERVISOR', 'HEAD_LIFEGUARD', 'STAFF', 'FRONT_DESK', 'UNION_STEWARD', 'EMPLOYEE'];
+export const ACCESS_ROLES: AccessRole[] = Object.values(AccessRole);
 export type Profile = 'AQUATIC' | 'MUNICIPAL' | 'PRIVATE';
 export type RoleLabels = Partial<Record<AccessRole, { en: string; fr: string }>>;
 

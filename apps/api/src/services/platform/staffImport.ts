@@ -9,6 +9,7 @@
  * time if these drift from prisma/schema.prisma.
  */
 import type { FieldAccess, FieldShape } from '../people/customFieldValues.js';
+import { GENERAL_ROLE, POOL_ROLES, defaultImportRole } from '../../auth/importRoles.js';
 
 export type AccessRole = 'HR_ADMIN' | 'AQUATIC_SUPERVISOR' | 'HEAD_LIFEGUARD' | 'STAFF' | 'FRONT_DESK' | 'UNION_STEWARD' | 'EMPLOYEE';
 export type EmploymentStatus = 'FULL_TIME' | 'PART_TIME' | 'CASUAL' | 'ON_CALL' | 'VOLUNTEER';
@@ -85,9 +86,6 @@ const ROLES: Record<string, AccessRole> = {
   union_steward: 'UNION_STEWARD', steward: 'UNION_STEWARD', 'union steward': 'UNION_STEWARD',
   employee: 'EMPLOYEE', general: 'EMPLOYEE', 'general employee': 'EMPLOYEE', employé: 'EMPLOYEE', employe: 'EMPLOYEE',
 };
-
-/** The built-in roles named for aquatics. */
-const POOL_ROLES: ReadonlySet<AccessRole> = new Set(['AQUATIC_SUPERVISOR', 'HEAD_LIFEGUARD', 'STAFF']);
 
 export interface ImportIssue { field: string; code: string; value?: string }
 export interface ImportRow {
@@ -218,14 +216,14 @@ export function previewImport(
       if (!aquatic && c) customRoleIds.add(c);
       else if (!aquatic && b && POOL_ROLES.has(b)) {
         // "staff" is everyone's word; "supervisor", "lifeguard"… are pool roles a library or a plant doesn't have.
-        if (norm(r) === 'staff') accessRoles.add('EMPLOYEE');
+        if (norm(r) === 'staff') accessRoles.add(GENERAL_ROLE);
         else errors.push({ field: 'roles', code: 'POOL_ROLE', value: r });
       } else if (b) accessRoles.add(b);
       else if (c) customRoleIds.add(c);
       else errors.push({ field: 'roles', code: 'UNKNOWN_ROLE', value: r });
     }
     // Nothing given → lifeguard/instructor in aquatics, a general employee elsewhere; only the city's own roles → general employee underneath.
-    if (!accessRoles.size) accessRoles.add(customRoleIds.size || !aquatic ? 'EMPLOYEE' : 'STAFF');
+    if (!accessRoles.size) accessRoles.add(defaultImportRole(aquatic, customRoleIds.size > 0));
     const roles = [...accessRoles];
 
     const positions = list(get('positions'));
