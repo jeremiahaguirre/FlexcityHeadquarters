@@ -56,7 +56,8 @@ describe('site content', () => {
 
 describe('prices', () => {
   it('match the app’s plan catalogue', async () => {
-    const path = '../../../api/src/services/billing/catalog.ts';
+    // Resolved against this file: Vitest 4 resolves a bare relative path in a variable from the project root.
+    const path = new URL('../../../api/src/services/billing/catalog.ts', import.meta.url).href;
     type Cat = { public: Record<string, { listCents: number; quoted: boolean; staffPerFacility: number | null; extraStaffCents: number; items: string[] }>; items: Record<string, { group: string; privateCents: number; publicCents: number }>; private: { coreCents: number; includedUsers: number; userCents: number }; sizePercent: Record<string, number> };
     const cat = ((await import(/* @vite-ignore */ path)) as { catalog: () => Cat }).catalog();
     for (const l of LEVELS) {
@@ -68,7 +69,7 @@ describe('prices', () => {
     expect(cat.private).toEqual({ coreCents: PRIVATE.core * 100, includedUsers: PRIVATE.includedUsers, userCents: PRIVATE.perUser * 100 });
     expect(cat.sizePercent).toEqual({ 1: SIZE.seasonal, 2: SIZE.standard, 3: SIZE.major });
     // Term discounts match the app's.
-    const termsPath = '../../../api/src/services/billing/terms.ts';
+    const termsPath = new URL('../../../api/src/services/billing/terms.ts', import.meta.url).href;
     const terms = (await import(/* @vite-ignore */ termsPath)) as { standardDiscount: (c: string, m: number | null) => number };
     for (const [months, pct] of Object.entries(TERM_DISCOUNTS)) {
       expect(terms.standardDiscount('MONTHLY', Number(months)), months).toBe(pct);
