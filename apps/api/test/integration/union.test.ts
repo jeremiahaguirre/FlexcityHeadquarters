@@ -107,6 +107,10 @@ describe('union hub', () => {
     // People already in the hub stay listed, so a steward still sees everyone with access.
     await owner.user.update({ where: { id: newcomer.id }, data: { unionMember: false } });
     expect(await listed()).toBe(true);
+    // …and a current member can still be made a steward: the flag rule is for adding people.
+    expect((await call(steward).post(`/api/union/locals/${localId}/members`, { userId: newcomer.id, isSteward: true })).status).toBe(204);
+    const dir = (await call(steward).get(`/api/union/locals/${localId}/directory`)).body as Array<{ id: string; isSteward: boolean }>;
+    expect(dir.find((p) => p.id === newcomer.id)?.isSteward).toBe(true);
   });
 
   it('shows the seniority roster to members', async () => {
