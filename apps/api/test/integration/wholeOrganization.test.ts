@@ -121,6 +121,8 @@ describe('a head lifeguard limited to Aquatics (SEC-29)', () => {
     refused(await call(tok.head).post('/api/campaigns', { name: 'Mine', kind: 'LESSONS', startsOn: '2026-09-01', endsOn: '2026-12-01' }), 'campaign create');
     refused(await call(tok.head).patch(`/api/campaigns/${c.body.id}`, { name: 'Renamed' }), 'campaign rename');
     refused(await call(tok.head).post(`/api/campaigns/${c.body.id}/close`), 'campaign close');
+    refused(await call(tok.head).delete(`/api/campaigns/${c.body.id}`), 'campaign delete');
+    refused(await call(tok.head).delete(`/api/campaigns/${c.body.id}/sets/${parksSet.body.id}`), 'other set delete');
     refused(await call(tok.head).patch(`/api/campaigns/${c.body.id}/sets/${parksSet.body.id}`, { priceCents: 0 }), 'other set price');
     expect((await call(tok.head).get(`/api/registrations?setId=${parksSet.body.id}`)).status).toBe(404);
     // Member services (the aquatic supervisor) set it up; their own position's set is fine for the head lifeguard.
