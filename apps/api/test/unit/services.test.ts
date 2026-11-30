@@ -522,3 +522,30 @@ describe('several roles at once', async () => {
     expect(scopeOf(new Set() as never, access, { roles: ['HR_ADMIN', 'STAFF'], managed: { hasDepartments: true, positionIds: [], aquatic: false } })).toBeNull();
   });
 });
+
+describe('Union Hub sign-in check (separate mode)', () => {
+  it('refuses an FH support visit itself, as unionRouter does in the embedded mode (SEC-24, review of #75)', async () => {
+    const express = (await import('express')).default;
+    const request = (await import('supertest')).default;
+    const { unionCheck } = await import('../../src/routes/union.js');
+    const { errorHandler } = await import('../../src/app.js');
+    const app = express();
+    // As if requireAuth had let a support visit through: the second layer must hold on its own.
+    app.use((req, _res, next) => {
+      (req as { auth?: unknown }).auth = { userId: 'u', tenantId: 't', support: { sessionId: 's', level: 'FULL', endsAt: new Date(), adminId: 'a' } };
+      next();
+    });
+    app.use('/api/union', unionCheck, (_req, res) => void res.json({ reached: true }));
+    app.use(errorHandler);
+    const saved = process.env.UNION_HUB_MODE;
+    process.env.UNION_HUB_MODE = 'separate';
+    try {
+      const r = await request(app).get('/api/union/locals').set('x-fh-union-check', '1');
+      expect(r.status).toBe(403);
+      expect(r.body.code).toBe('SUPPORT_NOT_RECORDS');
+    } finally {
+      if (saved === undefined) delete process.env.UNION_HUB_MODE;
+      else process.env.UNION_HUB_MODE = saved;
+    }
+  });
+});

@@ -1,8 +1,9 @@
-import { Router } from 'express';
+import { type RequestHandler, Router } from 'express';
 import { z } from 'zod';
 import { authOf, requireFeature } from '../auth/middleware.js';
 import { config } from '../config.js';
 import { HttpError } from '../lib/errors.js';
+import { UNION_CHECK_HEADER, unionAccessOf } from '../lib/unionAccess.js';
 import { UnionHub } from '../services/union/unionHub.js';
 import { h, keys } from './context.js';
 
@@ -21,6 +22,20 @@ unionRouter.use('/union', requireFeature('union'));
 // whatever the letter case, so this holds even if the path test there were bypassed.
 unionRouter.use('/union', (req, _res, next) => next(req.auth?.support ? new HttpError(403, 'SUPPORT_NOT_RECORDS', 'Individual records aren’t part of support access.') : undefined));
 unionRouter.use(unionHubRoutes);
+/**
+ * In separate mode (UNION_HUB_MODE=separate) the main API doesn't answer for the hub, but it is
+ * where the hub checks each request's sign-in (lib/unionAccess.ts): requireAuth and requireConsent
+ * have run, as for every API route, then the union feature; the answer is who and which
+ * organization, nothing more. Mounted on /union by routes/features.ts.
+ */
+export const unionCheck: RequestHandler = (req, res, next) => {
+  if (process.env.UNION_HUB_MODE !== 'separate') return next();
+  if (req.header(UNION_CHECK_HEADER) !== '1') return next(new HttpError(404, 'UNION_ELSEWHERE', 'The Union Hub is served by its own service.'));
+  // Never for an FH support visit, here as on unionRouter (SEC-24): requireAuth refuses it first,
+  // and the hub never learns of a visit (the AuthContext it rebuilds has no support field).
+  if (req.auth?.support) return next(new HttpError(403, 'SUPPORT_NOT_RECORDS', 'Individual records aren’t part of support access.'));
+  requireFeature('union')(req, res, (err?: unknown) => (err ? next(err) : void res.json(unionAccessOf(authOf(req)))));
+};
 const uuid = z.string().uuid();
 let hub: UnionHub | undefined;
 const getHub = () => {

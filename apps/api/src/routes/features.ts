@@ -9,7 +9,7 @@ import { offerCare } from '../services/people/care.js';
 import { tenantFeatures } from '../services/platform/features.js';
 import { Router } from 'express';
 import { z } from 'zod';
-import { authOf, holdsForWholeOrganization, requireAuth, requireFeature, requirePermission, requireRecentAuth } from '../auth/middleware.js';
+import { authOf, holdsForWholeOrganization, requireAuth, requirePermission, requireRecentAuth } from '../auth/middleware.js';
 import { audit, withTenant } from '../lib/db.js';
 import { canonicalPath } from '../lib/canonicalPath.js';
 import { HttpError, forbidden, invalid, notFound } from '../lib/errors.js';
@@ -77,8 +77,7 @@ import { accommodationRouter } from './accommodation.js';
 import { benchmarksRouter } from './benchmarks.js';
 import { settingsRouter } from './settings.js';
 import { lessonsRouter } from './lessons.js';
-import { unionRouter } from './union.js';
-import { UNION_CHECK_HEADER, unionAccessOf } from '../lib/unionAccess.js';
+import { unionCheck, unionRouter } from './union.js';
 import { jobsRouter } from './jobs.js';
 import { myPasskeysRouter } from './passkeys.js';
 import { rolesRouter } from './roles.js';
@@ -186,11 +185,7 @@ api.use(lessonsRouter);
 // doesn't answer for it and holds no union credentials, but it is where the hub checks each
 // request's sign-in (lib/unionAccess.ts): requireAuth and requireConsent above have run, as for
 // every route here, then the union feature; the answer is who and which organization, nothing more.
-api.use('/union', (req, res, next) => {
-  if (process.env.UNION_HUB_MODE !== 'separate') return next();
-  if (req.header(UNION_CHECK_HEADER) !== '1') return next(new HttpError(404, 'UNION_ELSEWHERE', 'The Union Hub is served by its own service.'));
-  requireFeature('union')(req, res, (err?: unknown) => (err ? next(err) : void res.json(unionAccessOf(authOf(req)))));
-});
+api.use('/union', unionCheck);
 api.use(unionRouter);
 api.use(jobsRouter);
 
