@@ -21,7 +21,7 @@ accountingRouter.get(
   requirePermission('accounting.manage'),
   h(async (req, res) => {
     const a = authOf(req);
-    if (a.scope) throw forbidden('Journal entries are for HR and finance.');
+    if (!holdsForWholeOrganization(a, 'accounting.manage')) throw forbidden('Journal entries are for HR and finance.');
     const runs = await withTenant(a.tenantId, (tx) => tx.payRun.findMany({ where: { status: { in: ['APPROVED', 'PAID'] } }, orderBy: [{ periodStart: 'desc' }, { createdAt: 'desc' }], take: 100 }));
     res.json(runs.map((r) => ({ id: r.id, status: r.status, periodStart: r.periodStart.toISOString().slice(0, 10), periodEnd: r.periodEnd.toISOString().slice(0, 10), payDate: r.payDate.toISOString().slice(0, 10), totals: r.totals })));
   }),

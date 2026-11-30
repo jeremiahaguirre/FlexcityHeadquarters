@@ -235,12 +235,12 @@ those the file names in `requirePermission(...)` or checks inline.
 | Route file | Reached through | Permissions checked | Notes |
 | :--- | :--- | :--- | :--- |
 | `apps/api/src/routes/accommodation.ts` | org | accommodation.manage | |
-| `apps/api/src/routes/accounting.ts` | org | accounting.manage | |
+| `apps/api/src/routes/accounting.ts` | org | accounting.manage | The pay runs finance posts (`/accounting/runs`, `apps/api/src/routes/accounting.ts:20-24`) need it for the whole organization, like the journal |
 | `apps/api/src/routes/applications.ts` | public, org | jobs.manage, users.write | Anonymous résumé upload |
 | `apps/api/src/routes/attendance.ts` | org | availability.self, schedule.write, timeclock.review, timeoff.approve, timeoff.self | |
 | `apps/api/src/routes/auth.ts` | public | none (sign-in); `tenant.configure` decides who may still sign in with a password to a closed or single-sign-on-only organization (`apps/api/src/routes/auth.ts:158`) | 2.4 |
 | `apps/api/src/routes/benchmarks.ts` | org | reliability.read, tenant.configure | |
-| `apps/api/src/routes/benefits.ts` | org | benefits.manage | |
+| `apps/api/src/routes/benefits.ts` | org | benefits.manage | For the whole organization on every route, including the people to enrol (`/benefits/people`, `apps/api/src/routes/benefits.ts:22-24`) |
 | `apps/api/src/routes/bidding.ts` | org | bidding.bid, bidding.manage, bidding.observe, tenant.configure | |
 | `apps/api/src/routes/billing.ts` | anon (Stripe webhook, signed), org | billing.manage | |
 | `apps/api/src/routes/calendar.ts` | org, anon (feed link) | shifts.self | 2.4 |
@@ -309,7 +309,7 @@ those the file names in `requirePermission(...)` or checks inline.
 | `apps/api/src/routes/reporting.ts` | org | users.read | Reporting lines |
 | `apps/api/src/routes/reports.ts` | org | per report, in `apps/api/src/services/reports/catalog.ts` | |
 | `apps/api/src/routes/roles.ts` | org | roles.manage, tenant.configure, users.read | |
-| `apps/api/src/routes/rotations.ts` | org | schedule.write, winter.callout | |
+| `apps/api/src/routes/rotations.ts` | org | schedule.write, winter.callout | The people to schedule (`/schedule/people`, `apps/api/src/routes/rotations.ts:22-28`) are only those in the caller's departments (`peopleWhere`) |
 | `apps/api/src/routes/scheduling.ts` | org | schedule.read, schedule.write, shiftboard.approve, shiftboard.assign_emergency, shiftboard.claim | |
 | `apps/api/src/routes/serializers.ts` | helper | none | Response shapes |
 | `apps/api/src/routes/settings.ts` | org | tenant.configure | |

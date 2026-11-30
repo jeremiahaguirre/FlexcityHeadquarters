@@ -13,10 +13,15 @@ import { h } from './context.js';
 export const benefitsRouter = Router();
 benefitsRouter.use(['/benefits', '/me/benefits'], requireFeature('payroll'));
 
-/** Who can be enrolled: active staff's names only, for a benefits administrator without the staff directory. */
+/**
+ * Who can be enrolled: active staff's names only, for a benefits administrator without the staff
+ * directory. Benefits are administered for the whole organization (like every route here), so a
+ * department-limited holder is refused rather than given everyone's names.
+ */
 benefitsRouter.get(
   '/benefits/people',
   requirePermission('benefits.manage'),
+  requireWholeOrganization('benefits.manage'),
   h(async (req, res) => {
     const a = authOf(req);
     const people = await withTenant(a.tenantId, (tx) => tx.user.findMany({ where: { status: 'ACTIVE', anonymizedAt: null }, select: { id: true, firstName: true, lastName: true }, orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }] }));
