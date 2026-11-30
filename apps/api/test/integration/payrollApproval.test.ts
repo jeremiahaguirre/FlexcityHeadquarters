@@ -120,6 +120,30 @@ describe('approval pays exactly what was prepared and reviewed (SEC-10)', () => 
 });
 
 describe('a pay run whose deposit file went out can’t be voided and paid again (SEC-19)', () => {
+  it('a deposit file made while a void is in flight isn’t made for the voided run (review of bc243e5)', async () => {
+    // Direct deposit set up, and verified accounts for both guards, so the run has deposits to file.
+    expect((await call(tok.approver).put('/api/payroll/settings', { businessNumber: '123456789RP0001', originatorId: 'PAYAPPR001', originatorShortName: 'Pay Approval', originatorLongName: 'City of Pay Approval Payroll', destinationDataCentre: '00310', returnsInstitution: '003', returnsTransit: '00010', returnsAccount: '7654321' })).status).toBe(200);
+    for (const [i, u] of t.users.entries()) {
+      const acct = await call(tok.prep).post(`/api/users/${u.id}/bank-accounts`, { holderName: `Guard ${i}`, institution: '004', transit: '12345', account: `98765432${i}0`, agree: true });
+      expect(acct.status).toBe(201);
+      expect((await call(tok.approver).post(`/api/bank-accounts/${acct.body.id}/verify`, { approve: true })).status).toBe(200);
+    }
+    const r = await call(tok.prep).post('/api/payroll/runs', { departmentId: null, periodStart: '2026-03-16', weeks: 2, payDate: '2026-04-03' });
+    expect(r.status).toBe(201);
+    expect((await call(tok.approver).post(`/api/payroll/runs/${r.body.id}/approve`)).status).toBe(200);
+    // A void commits while the deposit file is being made: the file must not be made for it.
+    let file: request.Response | undefined;
+    await owner.$transaction(async (x) => {
+      await x.$executeRaw`UPDATE "PayRun" SET status = 'VOID', "voidedAt" = now() WHERE id = ${r.body.id}::uuid`;
+      void call(tok.approver).get(`/api/payroll/runs/${r.body.id}/deposit-file`).then((res) => (file = res));
+      await new Promise((done) => setTimeout(done, 500));
+    });
+    while (!file) await new Promise((done) => setTimeout(done, 50));
+    expect([file.status, file.body.code]).toEqual([409, 'NOT_APPROVED']);
+    const after = await owner.payRun.findUniqueOrThrow({ where: { id: r.body.id } });
+    expect([after.status, after.depositFileSha256]).toEqual(['VOID', null]);
+  });
+
   it('refuses the void once the file exists, and gives expense claims back when a run is voided before', async () => {
     const run = await owner.payRun.findFirstOrThrow({ where: { tenantId: t.tenant.id, status: 'APPROVED' } });
     await owner.payRun.update({ where: { id: run.id }, data: { depositFileSha256: 'f'.repeat(64), fileCreationNumber: 1 } });
