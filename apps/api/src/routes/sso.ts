@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { appUrl, consumeAuthToken } from '../auth/authTokens.js';
 import { authOf, RECENT_AUTH_MS, requirePermission, requireRecentAuth, requireModule, requireWholeOrganization } from '../auth/middleware.js';
 import { allow } from '../auth/rateLimit.js';
+import { isWholeOrgHrAdmin } from '../auth/roles.js';
 import { epochSeconds, issueRefreshToken, liveSession, signAccessToken } from '../auth/tokens.js';
 import { audit, withTenant } from '../lib/db.js';
 import { HttpError } from '../lib/errors.js';
@@ -145,7 +146,7 @@ const PEM = /^(-----BEGIN CERTIFICATE-----)?[\sA-Za-z0-9+/=]+(-----END CERTIFICA
  */
 function assertStrongAdmin(a: ReturnType<typeof authOf>) {
   if (a.support) throw new HttpError(403, 'SUPPORT_READ_ONLY', 'FH support can look, not change anything.');
-  if (!a.roles.includes('HR_ADMIN') || a.scope) throw new HttpError(403, 'SSO_HR_ONLY', 'Only an HR administrator for the whole organization can change single sign-on.');
+  if (!isWholeOrgHrAdmin(a)) throw new HttpError(403, 'SSO_HR_ONLY', 'Only an HR administrator for the whole organization can change single sign-on.');
   if (!a.mfa) throw new HttpError(403, 'PASSKEY_REQUIRED', 'Sign in with your passkey to change single sign-on.');
 }
 
