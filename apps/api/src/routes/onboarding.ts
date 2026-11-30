@@ -1,12 +1,12 @@
 /** Onboarding: the catalogue, per-position requirements, people's checklists and the employee's own. */
 import { Router } from 'express';
 import { z } from 'zod';
-import { authOf, requireFeature, requirePermission } from '../auth/middleware.js';
+import { authOf, requireFeature, requirePermission, requireWholeOrganization } from '../auth/middleware.js';
 import { audit, withTenant } from '../lib/db.js';
 import { forbidden, notFound } from '../lib/errors.js';
 import { MINORS_SET, checklist, ensureDefaults, recordItem } from '../services/people/onboarding.js';
 import { h } from './context.js';
-import { peopleWhere } from '../services/people/scope.js';
+import { assertUserInScope, peopleWhere } from '../services/people/scope.js';
 import { allOf, departmentFilter, departmentQuery } from '../services/people/departmentAdmin.js';
 import { sha256 } from '../services/people/fingerprint.js';
 
@@ -52,6 +52,7 @@ const itemBody = z.object({
 onboardingRouter.post(
   '/onboarding/items',
   requirePermission('onboarding.configure'),
+  requireWholeOrganization('onboarding.configure'),
   h(async (req, res) => {
     const a = authOf(req);
     const body = itemBody.parse(req.body);
@@ -67,6 +68,7 @@ onboardingRouter.post(
 onboardingRouter.patch(
   '/onboarding/items/:id',
   requirePermission('onboarding.configure'),
+  requireWholeOrganization('onboarding.configure'),
   h(async (req, res) => {
     const a = authOf(req);
     const id = uuid.parse(req.params.id);
@@ -86,6 +88,7 @@ onboardingRouter.patch(
 onboardingRouter.put(
   '/onboarding/positions/:positionId',
   requirePermission('onboarding.configure'),
+  requireWholeOrganization('onboarding.configure'),
   h(async (req, res) => {
     const a = authOf(req);
     const positionId = uuid.parse(req.params.positionId);
@@ -153,6 +156,7 @@ onboardingRouter.get(
     if (!a.permissions.has('onboarding.hr') && !a.permissions.has('onboarding.lead')) throw forbidden();
     const userId = uuid.parse(req.params.userId);
     const out = await withTenant(a.tenantId, async (tx) => {
+      if (userId !== a.userId) await assertUserInScope(tx, a, userId);
       const u = await tx.user.findUnique({ where: { id: userId }, select: { id: true, firstName: true, lastName: true, anonymizedAt: true } });
       if (!u || u.anonymizedAt) throw notFound('Staff member');
       await ensureDefaults(tx, a.tenantId);
@@ -175,6 +179,7 @@ onboardingRouter.post(
     const itemId = uuid.parse(req.params.itemId);
     const body = recordBody.parse(req.body);
     await withTenant(a.tenantId, async (tx) => {
+      if (userId !== a.userId) await assertUserInScope(tx, a, userId);
       const r = await recordItem(tx, a.tenantId, a.userId, userId, itemId, body, { ...perms(a), self: userId === a.userId });
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: `onboarding.${body.action}`, entity: 'OnboardingRecord', entityId: r.id, after: { userId, itemId, completedOn: body.completedOn } });
     });
