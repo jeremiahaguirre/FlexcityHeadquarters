@@ -387,7 +387,9 @@
     "release_scheduled": "À venir le {{whenFr}} : {{titleFr}}. Voyez ce qui change pour votre organisation.",
     "maintenance_scheduled": "Maintenance prévue le {{whenFr}} : {{messageFr}}",
     "maintenance_soon": "Maintenance demain, le {{whenFr}} : {{messageFr}}",
-    "cert_rejected": "Votre certification {{nameFr}} n’a pas été acceptée : {{reason}}. Vérifiez-la et ajoutez-la de nouveau."
+    "cert_rejected": "Votre certification {{nameFr}} n’a pas été acceptée : {{reason}}. Vérifiez-la et ajoutez-la de nouveau.",
+    "punch_corrected": "Un superviseur a corrigé un de vos pointages : {{reason}}",
+    "punch_added": "Un superviseur a ajouté du temps pour vous : {{reason}}"
   },
   "today": {
     "morning": "Bonjour",
@@ -792,6 +794,17 @@
     "NTH_WEEKDAY_FIFTH": "Un cinquième jour de semaine du mois n’existe pas chaque année. Choisissez plutôt « dernier jour de semaine du mois ».",
     "NOT_LAST_WEEKDAY": "Pour « dernier jour de semaine du mois », choisissez une date qui est le dernier de ces jours de semaine de son mois.",
     "BOOKING_OVER": "Cette réservation a déjà eu lieu.",
+    "OWN_REQUEST": "Vous ne pouvez pas trancher votre propre demande. Un autre superviseur doit le faire.",
+    "PUNCH_TOO_LONG": "Un pointage ne peut pas dépasser 24 heures.",
+    "POSITION_NOT_HELD": "Cette personne n’occupe pas ce poste.",
+    "BAD_TIME_OFFSET": "Cette heure et ce décalage ne correspondent pas au fuseau horaire de l’installation.",
+    "TIME_NOT_EXIST": "Cette heure n’existe pas : on avançait l’heure à ce moment-là.",
+    "SHIFT_ELSEWHERE": "Ce quart est à une autre installation.",
+    "BAD_TIME": "Cette date et cette heure ne sont pas valides.",
+    "OWN_PUNCH": "Vous ne pouvez pas réviser ni modifier vos propres pointages. Un autre superviseur doit le faire.",
+    "SHIFT_NOT_THEIRS": "Ce quart n’est pas le sien.",
+    "POSITION_REQUIRED": "Choisissez le poste occupé.",
+    "AMBIGUOUS_TIME": "Cette heure a eu lieu deux fois (on reculait l’heure). Choisissez laquelle, puis enregistrez de nouveau.",
     "OWN_PAY_RATE": "Vous ne pouvez pas fixer ni modifier votre propre taux de rémunération. Un autre administrateur doit le faire.",
     "NOT_SENDING": "Cet envoi a déjà été réglé.",
     "BANK_SEND_UNCONFIRMED": "La banque a reçu le fichier, mais l’envoi n’a pas pu être inscrit. Il reste marqué « envoi en cours » : vérifiez auprès de la banque, puis inscrivez sa réponse.",
@@ -801,7 +814,8 @@
     "RATE_BELOW_MINIMUM": "Ce taux est inférieur à tout salaire minimum au Canada. Vérifiez le montant.",
     "RUN_CHANGED": "Cette paie a changé pendant que vous l’annuliez. Ouvrez-la de nouveau.",
     "RUN_SENT_TO_BANK": "Le fichier de dépôt de cette paie a été envoyé à la banque; elle ne peut donc pas être annulée. Corrigez-la à la prochaine paie.",
-    "PERIOD_PAID": "Ceci est dans une période de paie déjà approuvée ou payée. Corrigez-le avec un élément ponctuel sur la prochaine paie."
+    "PERIOD_PAID": "Ceci est dans une période de paie déjà approuvée ou payée. Corrigez-le avec un élément ponctuel sur la prochaine paie.",
+    "OWN_CORRECTION": "Vous avez ajouté ou modifié ce temps; un autre superviseur doit donc l’approuver."
   },
   "timeclock": {
     "title": "Horodateur",
@@ -1216,7 +1230,38 @@
     },
     "whose": "Demandes de qui",
     "myTeam": "Mon équipe",
-    "everyone": "Tous ceux que je peux approuver"
+    "everyone": "Tous ceux que je peux approuver",
+    "punchView": "Quels pointages",
+    "punchViews": {
+      "PENDING": "En attente de révision",
+      "APPROVED": "Approuvés",
+      "REJECTED": "Refusés"
+    },
+    "addPunch": "Ajouter un pointage",
+    "addPunchHelp": "Pour du temps travaillé qui n’a pas pu être pointé. Il attend ici sa révision comme tout pointage, et la personne en est informée.",
+    "noApprovedPunches": "Aucun pointage approuvé",
+    "noApprovedPunchesHelp": "Les pointages des deux dernières semaines s’affichent ici, pour que vous puissiez corriger une heure.",
+    "editTimes": "Modifier les heures",
+    "editTimesFor": "Modifier les heures de {{name}}",
+    "addClockOut": "Ajouter la sortie",
+    "stillOpen": "Toujours pointé",
+    "punchCorrected": "Enregistré. {{name}} a été informé du changement.",
+    "punchAdded": "Pointage ajouté. Il attend sa révision.",
+    "facilityTime": "Les heures sont dans le fuseau horaire de l’installation.",
+    "clockIn": "Entrée",
+    "clockOut": "Sortie",
+    "correctionHint": "La personne voit cette raison. Elle est conservée avec l’historique du pointage.",
+    "reapprovalNote": "Ce pointage était approuvé. Après un changement, il retourne en révision par quelqu’un d’autre.",
+    "person": "Personne",
+    "facility": "Installation",
+    "position": "Poste",
+    "noRejectedPunches": "Aucun pointage refusé",
+    "correctedByYou": "Vous avez modifié ce temps : quelqu’un d’autre l’approuve",
+    "whichClockIn": "Quelle heure d’entrée?",
+    "whichClockOut": "Quelle heure de sortie?",
+    "twiceHint": "On a reculé l’heure cette nuit-là, donc cette heure a eu lieu deux fois.",
+    "firstOccurrence": "La première ({{offset}}, avant le recul de l’heure)",
+    "secondOccurrence": "La deuxième ({{offset}}, après le recul de l’heure)"
   },
   "certs": {
     "title": "Certifications",
