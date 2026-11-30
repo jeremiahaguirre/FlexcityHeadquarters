@@ -135,9 +135,12 @@ async function enrolmentOnly(a: AuthContext, existing: number, tx?: Tx) {
   // Where the organization accepts emailed or texted codes, a password alone doesn't make a first
   // passkey (SEC-02): that would turn a stolen password into a full second-factor session, and a
   // backdoor that outlives a password reset. Confirm with a code first; then add a passkey.
-  // A session single sign-on didn't prove (WP-38) can't use a code at all, so it enrols its first
-  // passkey directly; that enrolment is audited and the person and the HR admins are told (addPasskey).
-  if (a.mfaPending && !a.passkeyRequired && existing === 0 && (await codesAllowed(a.tenantId, tx))) throw new HttpError(403, 'MFA_CODE_FIRST', 'Confirm with a sign-in code first, then add a passkey.');
+  // A session that really signed in through single sign-on and owes a passkey (WP-38) can't use a
+  // code at all, so it enrols its first passkey directly; that enrolment is audited and the person and
+  // the HR admins are told (addPasskey). A session only marked at the release ('legacy') may have been
+  // a password sign-in, so the code-first rule still applies to it; it signs in again to enrol.
+  const ssoOwesPasskey = a.passkeyRequired && a.ssoStrength !== undefined && a.ssoStrength !== 'legacy';
+  if (a.mfaPending && !ssoOwesPasskey && existing === 0 && (await codesAllowed(a.tenantId, tx))) throw new HttpError(403, 'MFA_CODE_FIRST', 'Confirm with a sign-in code first, then add a passkey.');
 }
 
 /** The person hears of every passkey added to or removed from their account. */

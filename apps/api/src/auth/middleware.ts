@@ -33,7 +33,7 @@ export interface AuthContext {
    * then owed whatever the city's settings, and only a passkey gives it.
    */
   passkeyRequired: boolean;
-  /** What single sign-on proved, if this is an SSO session no passkey has confirmed yet. */
+  /** What single sign-on proved, if this is an SSO session no passkey has confirmed yet ('legacy': open at the release). */
   ssoStrength?: SsoStrength;
   /** The sessions version the access token carries (User.sessionsVersion); a re-issued token keeps it. */
   sessionsVersion?: number;

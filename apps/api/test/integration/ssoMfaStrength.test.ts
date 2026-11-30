@@ -295,8 +295,26 @@ describe('sessions that exist when this ships', () => {
       const r = await request(server).post('/api/auth/refresh').set('x-tenant-subdomain', SUB).set('Cookie', `fc_refresh=${raw}`);
       expect(r.status).toBe(200);
       const claims = await verifyAccessToken(r.body.accessToken);
-      expect(claims.sso).toBe('weak');
+      expect(claims.sso).toBe('legacy');
       expect(await blocked(r.body.accessToken)).toBe(true);
     }
+  });
+
+  it('a pre-release password-only session still confirms a code before its first passkey', async () => {
+    // A password sign-in from before the release (no second factor), marked by the backfill: it is
+    // held to the passkey rule, but not given the code-free first enrolment of a real SSO sign-in.
+    await owner.passkey.deleteMany({ where: { userId: people.hr } });
+    const now = new Date();
+    const raw = await issueRefreshToken(owner as unknown as Parameters<typeof issueRefreshToken>[0], t.tenant.id, people.hr, undefined, now, null, null);
+    const sql = readFileSync(new URL('../../prisma/migrations/20261124170000_sso_strength/migration.sql', import.meta.url), 'utf8');
+    await owner.$executeRawUnsafe(sql.replace(/--[^\n]*\n/g, '').split(';').map((x) => x.trim()).find((x) => x.startsWith('UPDATE "RefreshToken"'))!);
+    const r = await request(server).post('/api/auth/refresh').set('x-tenant-subdomain', SUB).set('Cookie', `fc_refresh=${raw}`);
+    expect(r.status).toBe(200);
+    const cookie = String(([] as string[]).concat(r.headers['set-cookie'] ?? []).find((c) => c.startsWith('fc_refresh='))).split(';')[0]!;
+    const add = await request(server).post('/api/auth/passkeys').set('x-tenant-subdomain', SUB).set('Cookie', cookie).auth(r.body.accessToken, { type: 'bearer' })
+      .send({ challengeId: randomUUID(), response: { id: `cred-${randomBytes(4).toString('hex')}`, who: { userId: people.hr } } });
+    expect(add.status).toBe(403);
+    expect(add.body.code).toBe('MFA_CODE_FIRST');
+    expect(await owner.passkey.count({ where: { userId: people.hr } })).toBe(0);
   });
 });

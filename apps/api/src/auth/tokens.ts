@@ -27,9 +27,14 @@ export interface AccessClaims {
   sv?: number;
 }
 
-/** What an identity provider proved: no phishing-resistant method, one, or one within 15 minutes. */
-export type SsoStrength = 'weak' | 'phr' | 'phr_fresh';
-const SSO_STRENGTHS: readonly string[] = ['weak', 'phr', 'phr_fresh'];
+/**
+ * What an identity provider proved: no phishing-resistant method, one, or one within 15 minutes.
+ * 'legacy' marks a session that was already open at the release (its migration): it is held to the
+ * rule like 'weak', but it may not have come from single sign-on at all, so it gets none of the
+ * allowances made for a real SSO sign-in.
+ */
+export type SsoStrength = 'weak' | 'phr' | 'phr_fresh' | 'legacy';
+const SSO_STRENGTHS: readonly string[] = ['weak', 'phr', 'phr_fresh', 'legacy'];
 export const asSsoStrength = (v: unknown): SsoStrength | undefined => (typeof v === 'string' && SSO_STRENGTHS.includes(v) ? (v as SsoStrength) : undefined);
 
 const secret = () => new TextEncoder().encode(config().JWT_SECRET);
