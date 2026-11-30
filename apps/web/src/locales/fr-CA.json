@@ -471,7 +471,11 @@
     "NO_PASSKEY": "Aucune clé d’accès sur ce compte.",
     "TOO_MANY_PASSKEYS": "Retirez une clé d’accès avant d’en ajouter une autre.",
     "MFA_REQUIRED": "Votre organisation exige une clé d’accès pour ce compte.",
-    "SUPPORT_NOT_RECORDS": "Les dossiers individuels ne font pas partie de l’accès du soutien.",
+    "WHOLE_ORGANIZATION_ONLY": "Ce réglage vaut pour toute l’organisation et revient à une personne dont l’accès n’est pas limité à un service.",
+    "HR_ONLY": "Seul un administrateur RH peut faire ceci.",
+    "SUPPORT_NOT_RECORDS": "Les dossiers individuels ne font pas partie de l’accès du soutien FH.",
+    "SELF_BENEFITS": "Un autre administrateur RH vous inscrit aux avantages sociaux ou met fin à votre inscription.",
+    "KEY_OWNER_LIMITED": "La personne qui a créé cette clé n’a plus cet accès que pour un service; la clé ne peut donc plus faire de changements pour toute l’organisation.",
     "CSRF_REFUSED": "Cette requête ne vient pas de la console Dev. Rechargez la page et réessayez.",
     "ALREADY_ALONE": "Vous avez déjà une séance de travail seul. Terminez-la d’abord.",
     "ALREADY_ENDED": "Cette séance est déjà terminée.",
@@ -3390,7 +3394,11 @@
     "note": "Les avertissements apparaissent avant que des heures supplémentaires soient attribuées hors de l’ordre. Ils éclairent la décision; un superviseur décide, et chaque dérogation est consignée.",
     "skips_one": "Cela saute {{count}} personne devant dans l’ordre des heures supplémentaires",
     "skips_other": "Cela saute {{count}} personnes devant dans l’ordre des heures supplémentaires",
-    "skippedLine": "{{name}} : {{hours}} h imputées, ancienneté {{since}}"
+    "skippedLine": "{{name}} : {{hours}} h imputées, ancienneté {{since}}",
+    "readOnlyDescription": "Les heures supplémentaires offertes dans l’ordre prévu par votre convention collective : le moins d’heures imputées pendant la période d’abord, puis l’ancienneté. Lecture seule : les superviseurs consignent les appels et fixent la règle.",
+    "whatCounts": "Ce qui compte comme imputé",
+    "refusalsCount": "Offres acceptées, refusées et sans réponse",
+    "acceptedOnly": "Heures supplémentaires acceptées seulement"
   },
   "brand": {
     "category": "FlexcityHeadquarters · Gestion de la main-d’œuvre",
@@ -8816,46 +8824,46 @@
     "name": "Nom (anglais)",
     "addTitle": "Ajouter un jour férié ou de fermeture"
   },
-  "roleNames": {
-    "PRIVATE": {
-      "HEAD_LIFEGUARD": "Chef d’équipe",
-      "HR_ADMIN": "Administration RH",
-      "STAFF": "Membre de l’équipe",
-      "AQUATIC_SUPERVISOR": "Gestionnaire",
-      "EMPLOYEE": "Employé",
-      "FRONT_DESK": "Réception",
-      "UNION_STEWARD": "Délégué syndical"
-    },
-    "MUNICIPAL": {
-      "HR_ADMIN": "Administration RH",
-      "AQUATIC_SUPERVISOR": "Superviseur",
-      "FRONT_DESK": "Accueil",
-      "UNION_STEWARD": "Délégué syndical",
-      "STAFF": "Personnel de première ligne",
-      "HEAD_LIFEGUARD": "Chef d’équipe",
-      "EMPLOYEE": "Employé (général)"
-    }
-  },
   "roleLabels": {
-    "profiles": {
-      "MUNICIPAL": "municipaux",
-      "PRIVATE": "de milieu de travail",
-      "AQUATIC": "aquatiques"
-    },
-    "title": "Noms des rôles intégrés",
-    "help": "Votre organisation utilise les termes {{profile}} par défaut. Donnez à un rôle votre propre nom en anglais et en français; laissez les deux vides pour garder celui par défaut.",
-    "both": "Donnez le nom dans les deux langues, ou laissez les deux vides.",
-    "fr": "Français",
-    "wordsOnly": "Seuls les noms changent; ce que chaque rôle peut faire reste le même.",
-    "saved": "Noms des rôles enregistrés.",
-    "profile": "Termes par défaut",
+    "profileAuto": "Automatique",
     "profileNames": {
       "PRIVATE": "Milieu de travail (Membre de l’équipe, Gestionnaire)",
       "MUNICIPAL": "Municipal (Personnel de première ligne, Sur place)",
       "AQUATIC": "Aquatique (Sauveteur / moniteur, Bord du bassin)"
     },
-    "profileAuto": "Automatique",
+    "profiles": {
+      "PRIVATE": "de milieu de travail",
+      "MUNICIPAL": "municipaux",
+      "AQUATIC": "aquatiques"
+    },
+    "both": "Donnez le nom dans les deux langues, ou laissez les deux vides.",
+    "profile": "Termes par défaut",
+    "title": "Noms des rôles intégrés",
+    "saved": "Noms des rôles enregistrés.",
+    "wordsOnly": "Seuls les noms changent; ce que chaque rôle peut faire reste le même.",
+    "fr": "Français",
+    "help": "Votre organisation utilise les termes {{profile}} par défaut. Donnez à un rôle votre propre nom en anglais et en français; laissez les deux vides pour garder celui par défaut.",
     "en": "Anglais",
     "profileHint": "Automatique : termes de milieu de travail pour un employeur privé, termes aquatiques si vous avez des bassins ou un service aquatique, termes neutres dès que vous avez des services et qu’aucun n’est aquatique."
+  },
+  "roleNames": {
+    "PRIVATE": {
+      "STAFF": "Membre de l’équipe",
+      "UNION_STEWARD": "Délégué syndical",
+      "HEAD_LIFEGUARD": "Chef d’équipe",
+      "EMPLOYEE": "Employé",
+      "AQUATIC_SUPERVISOR": "Gestionnaire",
+      "HR_ADMIN": "Administration RH",
+      "FRONT_DESK": "Réception"
+    },
+    "MUNICIPAL": {
+      "HR_ADMIN": "Administration RH",
+      "FRONT_DESK": "Accueil",
+      "EMPLOYEE": "Employé (général)",
+      "AQUATIC_SUPERVISOR": "Superviseur",
+      "STAFF": "Personnel de première ligne",
+      "UNION_STEWARD": "Délégué syndical",
+      "HEAD_LIFEGUARD": "Chef d’équipe"
+    }
   }
 }
