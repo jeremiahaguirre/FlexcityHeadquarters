@@ -252,6 +252,7 @@ those the file names in `requirePermission(...)` or checks inline.
 | `apps/api/src/routes/consent.ts` | org | none (each person's own agreement) | |
 | `apps/api/src/routes/context.ts` | helper | none | Finds the organization from the address |
 | `apps/api/src/routes/coverage.ts` | org | coverage.manage, schedule.write | |
+| `apps/api/src/routes/customFields.ts` | org | tenant.configure, users.read | Definitions: tenant.configure, whole organization only (403 for a department-limited role). Values on the staff file: users.read to see, then each field by its access (HR-only fields need users.write and never reach FH support; manager-level fields users.read, users.scheduling to change), the person reached through department scope (`apps/api/src/services/people/customFields.ts` canView, canEdit); HR-only values are sealed with the organization key |
 | `apps/api/src/routes/dataExport.ts` | org | tenant.configure | Whole-organization export by one person (2.1, two-person approval planned) |
 | `apps/api/src/routes/deck.ts` | org | compliance.report, deck.rotate, ops.configure, schedule.write | The facility guard reads only the query and refuses a repeated `facilityId` (`apps/api/src/routes/deck.ts:17-28`); rotate, close and station creation check the body's facility (`apps/api/src/routes/deck.ts:55,106,124`), and PATCH checks the stored station's (`apps/api/src/routes/deck.ts:78-79`). Tested in `apps/api/test/integration/deckScope.test.ts` (WP-2). Gap: a facility limit on a custom role applies only when the role also holds a supervisory permission (`apps/api/src/services/people/customRoles.ts:107-112`), so a deck-only role limited to one pool reaches every pool (WP-3). |
 | `apps/api/src/routes/departments.ts` | org | tenant.configure, users.read | |
@@ -307,7 +308,7 @@ those the file names in `requirePermission(...)` or checks inline.
 | `apps/api/src/routes/preferences.ts` | org | preferences.self, schedule.write | |
 | `apps/api/src/routes/programs.ts` | org | lessons.plan, or members.manage where either may (`anyOf`) | |
 | `apps/api/src/routes/publicApi.ts` | key | key scopes | [docs/PUBLIC-API.md](docs/PUBLIC-API.md) |
-| `apps/api/src/routes/publicApiShared.ts` | helper | none | Shared by the key routes |
+| `apps/api/src/routes/publicApiShared.ts` | helper | users.write | Shared by the key routes. `assertKeyOwnerSeesEveryone`: a key reads or writes custom fields only while its maker is active and holds users.write for the whole organization (KEY_OWNER_INACTIVE, KEY_OWNER_LACKS_PERMISSION) |
 | `apps/api/src/routes/publicApiWrite.ts` | key | write scopes; timeoff.approve of the key's maker | |
 | `apps/api/src/routes/publicLogo.ts` | anon | none | |
 | `apps/api/src/routes/reporting.ts` | org | users.read | Reporting lines |
