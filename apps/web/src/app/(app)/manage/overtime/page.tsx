@@ -22,21 +22,24 @@ interface Standings { policy: { countRefusals: boolean; clause: string | null; p
 
 const localInput = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 
-/** Overtime in agreement order: fewest hours charged, then seniority. */
+/**
+ * Overtime in agreement order: fewest hours charged, then seniority. Union stewards (seniority.read)
+ * read the order and the rule, for grievances; recording call-outs and the rule are for supervisors.
+ */
 export default function OvertimePage() {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
+  const { can } = useSession();
+  const manage = can('overtime.manage');
   const positions = useQuery<Array<{ id: string; name: string; nameFr: string | null }>>('/api/positions');
   const [positionId, setPositionId] = useState('');
   useEffect(() => {
     if (!positionId && positions.data?.[0]) setPositionId(positions.data[0].id);
   }, [positions.data, positionId]);
   const data = useQuery<Standings>(positionId ? `/api/overtime/standings?positionId=${positionId}` : null);
-  const policy = useQuery<Standings['policy']>('/api/overtime/policy');
+  const policy = useQuery<Standings['policy']>(manage ? '/api/overtime/policy' : null);
   const { run, busy } = useAction();
   const [calling, setCalling] = useState<Row | null>(null);
-  const { can } = useSession();
-  const manage = can('overtime.manage');
   // One person's call-out history, where a wrong entry is voided (with a reason) rather than deleted.
   const [viewing, setViewing] = useState<Row | null>(null);
   const history = useQuery<{ periodFrom: string; entries: Entry[] }>(viewing && positionId ? `/api/overtime/entries?positionId=${positionId}&userId=${viewing.userId}` : null);
@@ -75,7 +78,7 @@ export default function OvertimePage() {
     <div className="grid gap-6">
       <PageHeader
         title={t('overtime.title')}
-        description={t('overtime.description')}
+        description={manage ? t('overtime.description') : t('overtime.readOnlyDescription')}
         actions={
           <Field label={t('overtime.position')}>
             {(p) => (
@@ -117,7 +120,15 @@ export default function OvertimePage() {
         <Card>
           <CardHeader title={t('overtime.policy')} description={t('overtime.policyHelp')} />
           <CardBody className="pt-2">
-            {policy.data ? (
+            {!manage ? (
+              data.data ? (
+                <dl className="grid gap-3 text-small">
+                  <div><dt className="text-caption text-muted">{t('overtime.clause')}</dt><dd className="font-semibold">{data.data.policy.clause ?? '—'}</dd></div>
+                  <div><dt className="text-caption text-muted">{t('overtime.periodStart')}</dt><dd className="font-semibold">{months[data.data.policy.periodStartMonth - 1]}</dd></div>
+                  <div><dt className="text-caption text-muted">{t('overtime.whatCounts')}</dt><dd className="font-semibold">{data.data.policy.countRefusals ? t('overtime.refusalsCount') : t('overtime.acceptedOnly')}</dd></div>
+                </dl>
+              ) : <Skeleton className="h-32" />
+            ) : policy.data ? (
               <form key={JSON.stringify(policy.data)} className="grid gap-4" onSubmit={(e) => void savePolicy(e)}>
                 <Field label={t('overtime.clause')} hint={t('overtime.clauseHint')}>{(p) => <Input {...p} name="clause" maxLength={200} defaultValue={policy.data!.clause ?? ''} placeholder="Article 12.3" />}</Field>
                 <Field label={t('overtime.periodStart')}>{(p) => <Select {...p} name="month" defaultValue={policy.data!.periodStartMonth}>{months.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</Select>}</Field>
