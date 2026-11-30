@@ -473,7 +473,11 @@
     "NO_PASSKEY": "Aucune clé d’accès sur ce compte.",
     "TOO_MANY_PASSKEYS": "Retirez une clé d’accès avant d’en ajouter une autre.",
     "MFA_REQUIRED": "Votre organisation exige une clé d’accès pour ce compte.",
+    "WHOLE_ORGANIZATION_ONLY": "Ce réglage vaut pour toute l’organisation et revient à une personne dont l’accès n’est pas limité à un service.",
+    "HR_ONLY": "Seul un administrateur RH peut faire ceci.",
     "SUPPORT_NOT_RECORDS": "Les dossiers individuels ne font pas partie de l’accès du soutien FH.",
+    "SELF_BENEFITS": "Un autre administrateur RH vous inscrit aux avantages sociaux ou met fin à votre inscription.",
+    "KEY_OWNER_LIMITED": "La personne qui a créé cette clé n’a plus cet accès que pour un service; la clé ne peut donc plus faire de changements pour toute l’organisation.",
     "CSRF_REFUSED": "Cette requête ne vient pas de la console Dev. Rechargez la page et réessayez.",
     "ALREADY_ALONE": "Vous avez déjà une séance de travail seul. Terminez-la d’abord.",
     "ALREADY_ENDED": "Cette séance est déjà terminée.",
@@ -762,7 +766,6 @@
     "SUBDOMAIN_TAKEN": "Une autre organisation utilise déjà cette adresse.",
     "SUPPORT_CODE_INVALID": "Ce lien de soutien est expiré ou a déjà été utilisé.",
     "SUPPORT_ENDED": "Cette visite de soutien est terminée.",
-    "SUPPORT_NOT_RECORDS": "Les dossiers individuels ne font pas partie de l’accès du soutien.",
     "SUPPORT_READ_ONLY": "Le soutien FH peut consulter, mais ne peut rien modifier.",
     "TEXT_ALERTS_OFF": "Votre organisation n’a pas activé les alertes par texto.",
     "TOO_LARGE": "Les fichiers peuvent faire au plus 10 Mo.",
@@ -3392,7 +3395,11 @@
     "note": "Les avertissements apparaissent avant que des heures supplémentaires soient attribuées hors de l’ordre. Ils éclairent la décision; un superviseur décide, et chaque dérogation est consignée.",
     "skips_one": "Cela saute {{count}} personne devant dans l’ordre des heures supplémentaires",
     "skips_other": "Cela saute {{count}} personnes devant dans l’ordre des heures supplémentaires",
-    "skippedLine": "{{name}} : {{hours}} h imputées, ancienneté {{since}}"
+    "skippedLine": "{{name}} : {{hours}} h imputées, ancienneté {{since}}",
+    "readOnlyDescription": "Les heures supplémentaires offertes dans l’ordre prévu par votre convention collective : le moins d’heures imputées pendant la période d’abord, puis l’ancienneté. Lecture seule : les superviseurs consignent les appels et fixent la règle.",
+    "whatCounts": "Ce qui compte comme imputé",
+    "refusalsCount": "Offres acceptées, refusées et sans réponse",
+    "acceptedOnly": "Heures supplémentaires acceptées seulement"
   },
   "brand": {
     "category": "FlexcityHeadquarters · Gestion de la main-d’œuvre",
