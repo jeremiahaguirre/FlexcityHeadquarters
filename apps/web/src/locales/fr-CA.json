@@ -797,6 +797,16 @@
     "NTH_WEEKDAY_FIFTH": "Un cinquième jour de semaine du mois n’existe pas chaque année. Choisissez plutôt « dernier jour de semaine du mois ».",
     "NOT_LAST_WEEKDAY": "Pour « dernier jour de semaine du mois », choisissez une date qui est le dernier de ces jours de semaine de son mois.",
     "BOOKING_OVER": "Cette réservation a déjà eu lieu.",
+    "LEAVE_TYPE_SYSTEM": "Un type de congé intégré garde ses noms et son fonctionnement : changez seulement son code de paie ou son ordre.",
+    "TOO_MANY_LEAVE_TYPES": "Une organisation peut ajouter jusqu’à 40 types de congé.",
+    "LEAVE_CHAIN_REPEATS": "Chaque approbateur figure une seule fois dans la chaîne.",
+    "CARRYOVER_OVER_LIMIT": "C’est plus de report que ce type de congé ne permet.",
+    "LEAVE_PAY_CODE_NOT_YOURS": "Seules les personnes qui fixent les codes de paie ou approuvent les paies peuvent changer un code de paie.",
+    "LEAVE_TYPE_UNKNOWN": "Ce type de congé n’est pas offert ici.",
+    "LEAVE_TYPE_NO_BALANCE": "Ce type de congé n’a pas de solde.",
+    "LEAVE_STEP_NOT_YOURS": "Cette demande attend l’approbation de quelqu’un d’autre.",
+    "LEAVE_TYPE_ARCHIVED": "Ce type de congé n’est plus offert.",
+    "LEAVE_TYPE_IN_USE": "Des gens ont déjà demandé ce type de congé; sa paie et sa protection ne peuvent donc plus changer. Archivez-le et ajoutez un nouveau type.",
     "NOT_UNION_MEMBER": "Les RH n’ont pas indiqué cette personne comme membre du syndicat dans son dossier. Demandez aux RH de le faire, puis ajoutez-la.",
     "AGE_RANGE": "L’âge maximum doit être supérieur à l’âge minimum.",
     "CAMPAIGN_NOT_DRAFT": "Seule une campagne en brouillon peut être supprimée. Fermez plutôt une campagne publiée.",
@@ -1251,6 +1261,7 @@
     "whose": "Demandes de qui",
     "myTeam": "Mon équipe",
     "everyone": "Tous ceux que je peux approuver",
+    "chainStep": "Étape {{step}} de {{of}} : {{who}}",
     "leaveView": "Quels congés",
     "leaveViews": {
       "PENDING": "En attente de décision",
@@ -1556,6 +1567,7 @@
       "REPORTING_PAY": "Paie minimale de rappel au travail",
       "SCHEDULE_CHANGE_PREMIUM": "Prime pour changement d’horaire tardif",
       "STANDBY_PAY": "Indemnité de disponibilité (garde)",
+      "LEAVE_PAY": "Congé payé (types de congé de votre organisation)",
       "REIMBURSEMENT": "Remboursement de dépenses (non imposable)"
     },
     "d": {
@@ -2051,6 +2063,7 @@
       "REPORTING_PAY": "Paie minimale de rappel au travail",
       "SCHEDULE_CHANGE_PREMIUM": "Prime pour changement d’horaire tardif",
       "STANDBY_PAY": "Indemnité de disponibilité (garde)",
+      "LEAVE_PAY": "Congé payé (types de congé de votre organisation)",
       "REIMBURSEMENT": "Remboursement de dépenses (non imposable)"
     },
     "calendar": "Calendrier scolaire",
@@ -5560,7 +5573,8 @@
     "LIEU_SHORT": "{{name}} prend ou se fait payer plus de temps accumulé qu’il n’en a ({{hours}} heures). Vérifiez ses congés compensatoires et ses paiements.",
     "LIEU_NO_RATE": "{{name}} a des congés compensatoires à payer mais aucun taux horaire. Ajoutez son taux de rémunération.",
     "LIEU_EXPIRED": "{{name}} a {{hours}} heures supplémentaires accumulées depuis plus de {{months}} mois. Planifiez-les en congé ou payez-les.",
-    "LIEU_OWED": "{{name}} quitte avec {{hours}} heures supplémentaires accumulées. Payez-les sur sa dernière paie."
+    "LIEU_OWED": "{{name}} quitte avec {{hours}} heures supplémentaires accumulées. Payez-les sur sa dernière paie.",
+    "LEAVE_NO_RATE": "{{name}} n’a pas de taux de salaire pour le {{date}}; son {{leaveFr}} de ce jour n’a donc pas été payé dans cette paie. Ajoutez un taux et relancez-la."
   },
   "documents": {
     "title": "Documents",
@@ -9049,5 +9063,45 @@
     "until": "jusqu’en {{year}}",
     "name": "Nom (anglais)",
     "addTitle": "Ajouter un jour férié ou de fermeture"
+  },
+  "leaveTypes": {
+    "chains": {
+      "managerHr": "Son gestionnaire, puis les RH",
+      "default": "Son gestionnaire (comme pour les autres congés)",
+      "hr": "Les RH"
+    },
+    "title": "Types de congé",
+    "builtInHelp": "Un type intégré garde ses noms et son fonctionnement. Vous pouvez changer son code de paie et son ordre.",
+    "payCode": "Code d’exportation de paie (facultatif)",
+    "paid": "Payé",
+    "yearlyHoursHint": "Le droit de chaque personne, sauf si les RH en fixent un autre.",
+    "paidLabel": "Payé : les heures approuvées sont payées dans les paies et l’exportation de paie",
+    "chainLabel": "Qui approuve",
+    "builtIn": "Intégré",
+    "payCodeHint": "Le code de gains de votre fournisseur de paie pour ces heures. Vide : le code Congé payé des codes de paie.",
+    "addTitle": "Ajouter un type de congé",
+    "help": "Ce que les gens peuvent demander. Les types intégrés fonctionnent comme toujours. Ajoutez les vôtres, comme le deuil, le congé syndical ou la fonction de juré, avec des noms en anglais et en français.",
+    "protected": "Ne peut être refusé sans motif",
+    "carryOverHint": "Laissez vide pour aucune limite.",
+    "saved": "Enregistré.",
+    "edit": "Modifier {{name}}",
+    "balanceLabel": "A un solde dans les soldes de congé",
+    "name": "Nom (anglais)",
+    "add": "Ajouter un type de congé",
+    "carryOver": "Heures reportées au maximum",
+    "yearly": "{{hours}} h par année",
+    "unpaid": "Non payé",
+    "payCodeShown": "code {{code}}",
+    "yearlyHours": "Heures par année",
+    "protectedLabel": "Protégé : un refus exige un motif écrit",
+    "steps": {
+      "MANAGER": "son gestionnaire",
+      "HR": "les RH"
+    },
+    "balance": "A un solde",
+    "nameFr": "Nom (français)",
+    "archived": "Archivé",
+    "archiveLabel": "Archivé : plus offert; les demandes passées le gardent",
+    "editTitle": "Modifier un type de congé"
   }
 }

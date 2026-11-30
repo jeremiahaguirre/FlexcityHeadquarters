@@ -240,7 +240,7 @@ those the file names in `requirePermission(...)` or checks inline.
 | `apps/api/src/routes/accommodation.ts` | org | accommodation.manage | |
 | `apps/api/src/routes/accounting.ts` | org | accounting.manage | The pay runs finance posts (`/accounting/runs`, `apps/api/src/routes/accounting.ts:20-24`) need it for the whole organization, like the journal |
 | `apps/api/src/routes/applications.ts` | public, org | jobs.manage, users.write | Anonymous résumé upload |
-| `apps/api/src/routes/attendance.ts` | org | availability.self, leave.manage, schedule.write, timeclock.review, timeoff.approve, timeoff.self | |
+| `apps/api/src/routes/attendance.ts` | org | availability.self, leave.manage, schedule.write, timeclock.review, timeoff.approve, timeoff.self | A request with an approval chain: the manager step needs timeoff.approve, the HR step leave.manage (`apps/api/src/services/people/timeOff.ts` decideTimeOff, LEAVE_STEP_NOT_YOURS) |
 | `apps/api/src/routes/auth.ts` | public | none (sign-in); `tenant.configure` decides who may still sign in with a password to a closed or single-sign-on-only organization (`apps/api/src/routes/auth.ts:158`) | 2.4 |
 | `apps/api/src/routes/benchmarks.ts` | org | reliability.read, tenant.configure | |
 | `apps/api/src/routes/benefits.ts` | org | benefits.manage | For the whole organization on every route, including the people to enrol (`/benefits/people`, `apps/api/src/routes/benefits.ts:22-24`) |
@@ -269,6 +269,7 @@ those the file names in `requirePermission(...)` or checks inline.
 | `apps/api/src/routes/integrations.ts` | org | tenant.configure | API keys and webhooks |
 | `apps/api/src/routes/jobs.ts` | public, org | jobs.manage | |
 | `apps/api/src/routes/kiosk.ts` | device, org | timeclock.punch, timeclock.review | 2.4, 2.5 |
+| `apps/api/src/routes/leaveTypes.ts` | org | leave.manage, payroll.approve, tenant.configure | Kinds of leave: whole organization only (a department-limited role gets 403); changing a pay code also needs tenant.configure or payroll.approve (LEAVE_PAY_CODE_NOT_YOURS) |
 | `apps/api/src/routes/lessons.ts` | org | schedule.write | |
 | `apps/api/src/routes/lieu.ts` | org | leave.manage, payroll.export | |
 | `apps/api/src/routes/loneWork.ts` | org | lonework.monitor, lonework.self | |

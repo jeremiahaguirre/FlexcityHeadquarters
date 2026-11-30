@@ -313,7 +313,6 @@ describe('punch corrections: payroll integrity', () => {
   });
 });
 
-
 describe('changing approved time off', () => {
   // In-app notices go through the event outbox (delivered after commit).
   const notices = async (type: string) => (await owner.eventOutbox.findMany({ where: { tenantId: t.tenant.id, type: 'notify' } })).flatMap((e) => (e.payload as { drafts: Array<{ userId: string; type: string; params: Record<string, unknown> }> }).drafts).filter((d) => d.type === type);

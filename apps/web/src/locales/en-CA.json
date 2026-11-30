@@ -797,6 +797,16 @@
     "NTH_WEEKDAY_FIFTH": "A fifth weekday of the month isn’t there every year. Use “last weekday of the month” instead.",
     "NOT_LAST_WEEKDAY": "For “last weekday of the month”, pick a date that is the last such weekday of its month.",
     "BOOKING_OVER": "This booking has already happened.",
+    "LEAVE_TYPE_SYSTEM": "A built-in kind of leave keeps its names and how it works: change its pay code or order only.",
+    "TOO_MANY_LEAVE_TYPES": "An organization can add up to 40 kinds of leave.",
+    "LEAVE_CHAIN_REPEATS": "Each approver appears once in the chain.",
+    "CARRYOVER_OVER_LIMIT": "That’s more carry-over than this kind of leave allows.",
+    "LEAVE_PAY_CODE_NOT_YOURS": "Only people who set pay codes or approve pay runs can change a pay code.",
+    "LEAVE_TYPE_UNKNOWN": "That kind of leave isn’t offered here.",
+    "LEAVE_TYPE_NO_BALANCE": "This kind of leave doesn’t keep a balance.",
+    "LEAVE_STEP_NOT_YOURS": "This request is waiting for someone else’s approval.",
+    "LEAVE_TYPE_ARCHIVED": "That kind of leave is no longer offered.",
+    "LEAVE_TYPE_IN_USE": "People have already asked for this kind of leave, so how it’s paid and protected can’t change. Archive it and add a new kind.",
     "NOT_UNION_MEMBER": "HR hasn’t marked this person as a union member on their staff record. Ask HR to set it, then add them.",
     "AGE_RANGE": "The oldest age must be above the youngest.",
     "CAMPAIGN_NOT_DRAFT": "Only a draft campaign can be deleted. Close a published one instead.",
@@ -1251,6 +1261,7 @@
     "whose": "Whose requests",
     "myTeam": "My team",
     "everyone": "Everyone I can approve",
+    "chainStep": "Step {{step}} of {{of}}: {{who}}",
     "leaveView": "Which time off",
     "leaveViews": {
       "PENDING": "Waiting for a decision",
@@ -1556,6 +1567,7 @@
       "REPORTING_PAY": "Minimum call-in pay",
       "SCHEDULE_CHANGE_PREMIUM": "Late schedule change premium",
       "STANDBY_PAY": "Standby (on-call) pay",
+      "LEAVE_PAY": "Paid leave (your organization’s leave types)",
       "REIMBURSEMENT": "Expense reimbursement (not taxed)"
     },
     "d": {
@@ -2051,6 +2063,7 @@
       "REPORTING_PAY": "Minimum call-in pay",
       "SCHEDULE_CHANGE_PREMIUM": "Late schedule change premium",
       "STANDBY_PAY": "Standby (on-call) pay",
+      "LEAVE_PAY": "Paid leave (your organization’s leave types)",
       "REIMBURSEMENT": "Expense reimbursement (not taxed)"
     },
     "calendar": "School calendar",
@@ -5560,7 +5573,8 @@
     "LIEU_SHORT": "{{name}} is taking or being paid more banked time than they have ({{hours}} hours). Check their time-in-lieu days off and payouts.",
     "LIEU_NO_RATE": "{{name}} has time in lieu to be paid but no hourly rate. Add their pay rate.",
     "LIEU_EXPIRED": "{{name}} has {{hours}} hours of banked overtime older than {{months}} months. Schedule it as time off or pay it out.",
-    "LIEU_OWED": "{{name}} is leaving with {{hours}} hours of banked overtime. Pay it out on their final pay."
+    "LIEU_OWED": "{{name}} is leaving with {{hours}} hours of banked overtime. Pay it out on their final pay.",
+    "LEAVE_NO_RATE": "{{name}} has no pay rate for {{date}}, so their {{leave}} that day wasn’t paid on this run. Add a rate and run it again."
   },
   "documents": {
     "title": "Documents",
@@ -9049,5 +9063,45 @@
     "until": "until {{year}}",
     "name": "Name (English)",
     "addTitle": "Add a holiday or closure day"
+  },
+  "leaveTypes": {
+    "chains": {
+      "managerHr": "Their manager, then HR",
+      "default": "Their manager (as for other time off)",
+      "hr": "HR"
+    },
+    "title": "Kinds of leave",
+    "builtInHelp": "A built-in kind keeps its names and how it works. You can change its pay code and order.",
+    "payCode": "Payroll export code (optional)",
+    "paid": "Paid",
+    "yearlyHoursHint": "Each person’s entitlement unless HR sets their own.",
+    "paidLabel": "Paid: approved hours are paid in pay runs and the payroll export",
+    "chainLabel": "Who approves",
+    "builtIn": "Built in",
+    "payCodeHint": "The earnings code your payroll provider uses for these hours. Empty: the Paid leave code in pay codes.",
+    "addTitle": "Add a kind of leave",
+    "help": "What people can ask for. The built-in kinds work as they always have. Add your own, such as bereavement, union leave or jury duty, with English and French names.",
+    "protected": "Can’t be refused without a reason",
+    "carryOverHint": "Leave empty for no limit.",
+    "saved": "Saved.",
+    "edit": "Change {{name}}",
+    "balanceLabel": "Keeps a balance in leave balances",
+    "name": "Name (English)",
+    "add": "Add a kind of leave",
+    "carryOver": "Most hours carried over",
+    "yearly": "{{hours}} h a year",
+    "unpaid": "Unpaid",
+    "payCodeShown": "code {{code}}",
+    "yearlyHours": "Hours a year",
+    "protectedLabel": "Protected: refusing needs a written reason",
+    "steps": {
+      "MANAGER": "their manager",
+      "HR": "HR"
+    },
+    "balance": "Keeps a balance",
+    "nameFr": "Name (French)",
+    "archived": "Archived",
+    "archiveLabel": "Archived: no longer offered; past requests keep it",
+    "editTitle": "Change a kind of leave"
   }
 }
