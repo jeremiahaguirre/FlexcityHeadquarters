@@ -79,7 +79,7 @@ passkeyAuthRouter.post(
     await slot();
     res.cookie(COOKIE, out.refresh, cookieOpts());
     res.json({
-      accessToken: await signAccessToken({ sub: out.user.id, tid: tenantId, roles: out.user.roles, aat: epochSeconds(), mfa: true }),
+      accessToken: await signAccessToken({ sub: out.user.id, tid: tenantId, roles: out.user.roles, aat: epochSeconds(), mfa: true, sv: out.user.sessionsVersion }),
       user: { id: out.user.id, firstName: out.user.firstName, lastName: out.user.lastName, roles: out.user.roles, locale: out.user.locale },
     });
   }),
@@ -117,7 +117,7 @@ passkeyAuthRouter.post(
     const usedPasskey = !('password' in body);
     const raw = req.cookies?.[COOKIE] as string | undefined;
     if (raw) await withTenant(a.tenantId, (tx) => markReauthenticated(tx, raw, new Date(), usedPasskey));
-    res.json({ accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: a.mfa || usedPasskey }) });
+    res.json({ accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: a.mfa || usedPasskey, sv: a.sessionsVersion }) });
   }),
 );
 
@@ -187,7 +187,7 @@ const addPasskey = h(async (req, res) => {
   if (a.mfaPending) {
     const raw = req.cookies?.[COOKIE] as string | undefined;
     if (raw) await withTenant(a.tenantId, (tx) => markReauthenticated(tx, raw, new Date(), true));
-    const accessToken = await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: true });
+    const accessToken = await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: true, sv: a.sessionsVersion });
     return void res.status(201).json({ id: p.id, name: p.name, accessToken });
   }
   res.status(201).json({ id: p.id, name: p.name });

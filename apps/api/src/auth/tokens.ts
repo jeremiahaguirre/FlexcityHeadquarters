@@ -21,14 +21,14 @@ export interface AccessClaims {
   mfa?: boolean;
   /** An FH support visit (SupportSession id): read-only, consent-based. */
   sup?: string;
-  /** When the token was issued (epoch seconds), set by verifyAccessToken. */
-  iat?: number;
+  /** The person's sessions version when it was issued (User.sessionsVersion); absent = 0. */
+  sv?: number;
 }
 
 const secret = () => new TextEncoder().encode(config().JWT_SECRET);
 
 export async function signAccessToken(claims: AccessClaims, ttlSeconds?: number): Promise<string> {
-  return new SignJWT({ tid: claims.tid, roles: claims.roles, ...(claims.aat ? { aat: claims.aat } : {}), ...(claims.mfa ? { mfa: true } : {}), ...(claims.sup ? { sup: claims.sup } : {}) })
+  return new SignJWT({ tid: claims.tid, roles: claims.roles, ...(claims.aat ? { aat: claims.aat } : {}), ...(claims.mfa ? { mfa: true } : {}), ...(claims.sup ? { sup: claims.sup } : {}), ...(claims.sv ? { sv: claims.sv } : {}) })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(claims.sub)
     .setIssuedAt()
@@ -41,7 +41,7 @@ export async function verifyAccessToken(token: string): Promise<AccessClaims> {
   if (typeof payload.sub !== 'string' || typeof payload.tid !== 'string' || !Array.isArray(payload.roles)) {
     throw new Error('Malformed token');
   }
-  return { sub: payload.sub, tid: payload.tid, roles: payload.roles as AccessRole[], aat: typeof payload.aat === 'number' ? payload.aat : undefined, mfa: payload.mfa === true, ...(typeof payload.sup === 'string' ? { sup: payload.sup } : {}), ...(typeof payload.iat === 'number' ? { iat: payload.iat } : {}) };
+  return { sub: payload.sub, tid: payload.tid, roles: payload.roles as AccessRole[], aat: typeof payload.aat === 'number' ? payload.aat : undefined, mfa: payload.mfa === true, ...(typeof payload.sup === 'string' ? { sup: payload.sup } : {}), ...(typeof payload.sv === 'number' ? { sv: payload.sv } : {}) };
 }
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -107,8 +107,8 @@ export async function rotateRefreshToken(
 export async function revokeOtherSessions(tx: Tx, userId: string, current: { raw?: string; authenticatedAt?: Date | null }): Promise<number> {
   // No rotation of this person's tokens runs meanwhile, so every family read here is every family there is.
   await lockSessions(tx, userId, 'end');
-  // Access tokens issued before now stop working too (auth/middleware.ts); this session gets a new one by refreshing.
-  await tx.user.update({ where: { id: userId }, data: { sessionsValidFrom: new Date() } });
+  // Access tokens from before stop working too (auth/middleware.ts); this session gets a new one by refreshing.
+  await tx.user.update({ where: { id: userId }, data: { sessionsVersion: { increment: 1 } } });
   const live = await tx.refreshToken.findMany({ where: { userId, revokedAt: null }, select: { id: true, familyId: true, tokenHash: true, authenticatedAt: true } });
   const byCookie = current.raw ? live.find((t) => t.tokenHash === sha256(current.raw!)) : undefined;
   const sec = (d: Date | null | undefined) => (d ? Math.floor(d.getTime() / 1000) : null);

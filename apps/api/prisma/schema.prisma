@@ -524,9 +524,9 @@ model RuleOverride {
 // ------------------------------------------------------------------
 
 model User {
-  /// Access tokens issued before this no longer work: the person's sessions were ended (a password
-  /// change, a passkey removal or a reset). Null = never.
-  sessionsValidFrom DateTime? @db.Timestamptz(3)
+  /// Goes up each time the person's sessions are ended (a password change, a passkey removal or a
+  /// reset). Access tokens carry it (`sv`); one with an older version no longer works.
+  sessionsVersion Int @default(0)
   id               String           @id @default(uuid()) @db.Uuid
   tenantId         String           @db.Uuid
   roles            AccessRole[]

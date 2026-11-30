@@ -240,19 +240,19 @@ export async function setUserCustomRoles(tx: Tx, tenantId: string, userId: strin
 }
 
 /**
- * Whether a person may still use the app (active, not restricted), and from when (epoch seconds)
- * their access tokens are valid: tokens issued before their sessions were last ended don't work.
+ * Whether a person may still use the app (active, not restricted), and their sessions version: an
+ * access token carrying an older one was issued before their sessions were last ended.
  * Cached 30 s; HR changes and ended sessions clear it.
  */
-type SessionState = { at: number; ok: boolean; from: number };
+type SessionState = { at: number; ok: boolean; version: number };
 const active = new Map<string, SessionState>();
 export async function sessionState(tenantId: string, userId: string): Promise<SessionState> {
   const hit = active.get(userId);
   if (hit && Date.now() - hit.at < 30_000) return hit;
   return activeFlight.run(userId, async () => {
     const gen = activeFlight.generation;
-    const u = await withTenant(tenantId, (tx) => tx.user.findUnique({ where: { id: userId }, select: { status: true, processingRestrictedAt: true, anonymizedAt: true, sessionsValidFrom: true } }));
-    const state = { at: Date.now(), ok: !!u && u.status === 'ACTIVE' && !u.processingRestrictedAt && !u.anonymizedAt, from: u?.sessionsValidFrom ? Math.floor(u.sessionsValidFrom.getTime() / 1000) : 0 };
+    const u = await withTenant(tenantId, (tx) => tx.user.findUnique({ where: { id: userId }, select: { status: true, processingRestrictedAt: true, anonymizedAt: true, sessionsVersion: true } }));
+    const state = { at: Date.now(), ok: !!u && u.status === 'ACTIVE' && !u.processingRestrictedAt && !u.anonymizedAt, version: u?.sessionsVersion ?? 0 };
     if (activeFlight.fresh(gen)) active.set(userId, state);
     return state;
   });

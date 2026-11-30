@@ -89,7 +89,7 @@ describe('a changed password or a removed passkey ends every other session (SEC-
     const at = new Date(Math.floor(Date.now() / 1000) * 1000);
     await owner.refreshToken.create({ data: { tenantId: t.tenant.id, userId: hrId, familyId: randomUUID(), tokenHash: `other-${randomUUID()}`, expiresAt: new Date(Date.now() + 86_400_000), authenticatedAt: new Date(at.getTime() - 7_200_000), mfaAt: at } });
     const pk = await owner.passkey.create({ data: { tenantId: t.tenant.id, userId: hrId, credentialId: `rogue-${randomBytes(4).toString('hex')}`, publicKey: Buffer.from('x'), name: 'Rogue key' } });
-    const token = await signAccessToken({ sub: hrId, tid: t.tenant.id, roles: ['HR_ADMIN'], aat: at.getTime() / 1000, mfa: true });
+    const token = await signAccessToken({ sub: hrId, tid: t.tenant.id, roles: ['HR_ADMIN'], aat: at.getTime() / 1000, mfa: true, sv: (await owner.user.findUniqueOrThrow({ where: { id: hrId } })).sessionsVersion });
     const before = await owner.refreshToken.count({ where: { userId: hrId, revokedAt: null, authenticatedAt: { lt: new Date(at.getTime() - 1000) } } });
     expect(before).toBeGreaterThan(0);
     expect((await as(token).delete(`/api/me/passkeys/${pk.id}`)).status).toBe(204);
@@ -117,51 +117,67 @@ describe('ending sessions can’t be outrun (review of 2b96c6c)', () => {
     guardId = (await owner.user.create({ data: { tenantId: t.tenant.id, roles: ['EMPLOYEE'], employmentStatus: 'FULL_TIME', firstName: 'Kai', lastName: 'Guard', email: GUARD, passwordHash: await hashPassword(PW[0]!) } })).id;
   });
 
-  it('a session refreshing in a loop while the password changes is still ended', async () => {
+  /** Refreshes `cookie` until told to stop or refused; keeps the last access token it got. */
+  const refreshLoop = (start: string) => {
+    const state = { cookie: start, token: '', stop: false };
+    const done = (async () => {
+      while (!state.stop) {
+        const r = await refresh(state.cookie);
+        if (r.status !== 200) break;
+        state.cookie = cookieOf(r);
+        state.token = r.body.accessToken as string;
+      }
+    })();
+    return { state, done };
+  };
+
+  it('sessions refreshing in loops while the password changes are still ended', async () => {
     let current = 0;
-    for (let round = 0; round < 3; round++) {
+    for (let round = 0; round < 8; round++) {
       resetLimits();
       const other = await login(PW[current]!);
       const mine = await login(PW[current]!);
-      let cookie = other.cookie;
-      let done = false;
-      const loop = (async () => {
-        while (!done) {
-          const r = await refresh(cookie);
-          if (r.status !== 200) break;
-          cookie = cookieOf(r);
-        }
-      })();
-      await new Promise((r) => setTimeout(r, 30));
+      // Several loops at once on the same session, as a script holding a stolen cookie would.
+      const loops = [refreshLoop(other.cookie), refreshLoop(other.cookie), refreshLoop(other.cookie)];
+      await new Promise((r) => setTimeout(r, 20));
       const changed = await as(mine.token, mine.cookie).post('/api/me/password', { currentPassword: PW[current]!, newPassword: PW[1 - current]! });
-      expect(changed.status).toBe(200);
+      expect(changed.status, `round ${round}: ${changed.body.code}`).toBe(200);
       current = 1 - current;
-      done = true;
-      await loop;
-      // Whatever token the loop ended on no longer refreshes, and the person has one live session: this one.
-      expect((await refresh(cookie)).status, `round ${round}`).toBe(401);
+      for (const l of loops) l.state.stop = true;
+      await Promise.all(loops.map((l) => l.done));
+      // Whatever the loops ended on no longer refreshes, and the person has one live session: this one.
+      for (const l of loops) expect((await refresh(l.state.cookie)).status, `round ${round}`).toBe(401);
       expect(new Set((await owner.refreshToken.findMany({ where: { userId: guardId, revokedAt: null } })).map((x) => x.familyId)).size, `round ${round}`).toBe(1);
       expect((await refresh(mine.cookie)).status).toBe(200);
     }
     pw = PW[current]!;
   });
 
-  it('an access token issued before the password change stops working at once, so it can’t add a passkey', async () => {
-    resetLimits();
-    const now = pw;
-    const other = await login(now);
-    // Tokens carry whole seconds: the change comes in a later second than the other session's token.
-    await new Promise((r) => setTimeout(r, 1100));
-    const mine = await login(now);
-    expect((await as(mine.token, mine.cookie).post('/api/me/password', { currentPassword: now, newPassword: now === PW[0] ? PW[1]! : PW[0]! })).status).toBe(200);
-    for (const r of [await as(other.token).get('/api/me'), await as(other.token).post('/api/me/passkeys/options'), await as(other.token).post('/api/me/passkeys', { challengeId: randomUUID(), response: { id: 'cred-after-change', who: { userId: guardId } } })]) {
-      expect([r.status, r.body.code]).toEqual([401, 'SESSION_ENDED']);
+  it('the last access token a refreshing session got stops working at once, so it can’t add a passkey', async () => {
+    let current = pw;
+    for (let round = 0; round < 6; round++) {
+      resetLimits();
+      const other = await login(current);
+      const mine = await login(current);
+      // No waiting: the loop's last token is from the same second as the change, or later.
+      const loop = refreshLoop(other.cookie);
+      await new Promise((r) => setTimeout(r, 20));
+      const next = current === PW[0] ? PW[1]! : PW[0]!;
+      expect((await as(mine.token, mine.cookie).post('/api/me/password', { currentPassword: current, newPassword: next })).status).toBe(200);
+      current = next;
+      loop.state.stop = true;
+      await loop.done;
+      const last = loop.state.token || other.token;
+      for (const r of [await as(last).get('/api/me'), await as(last).post('/api/me/passkeys/options'), await as(last).post('/api/me/passkeys', { challengeId: randomUUID(), response: { id: `cred-after-change-${round}`, who: { userId: guardId } } })]) {
+        expect([r.status, r.body.code], `round ${round}`).toEqual([401, 'SESSION_ENDED']);
+      }
+      expect(await owner.passkey.count({ where: { userId: guardId } })).toBe(0);
+      // The session that made the change carries on with a refreshed token.
+      const fresh = await refresh(mine.cookie);
+      expect(fresh.status).toBe(200);
+      expect((await as(fresh.body.accessToken).get('/api/me')).status).toBe(200);
     }
-    expect(await owner.passkey.count({ where: { userId: guardId } })).toBe(0);
-    // The session that made the change carries on with a refreshed token.
-    const fresh = await refresh(mine.cookie);
-    expect(fresh.status).toBe(200);
-    expect((await as(fresh.body.accessToken).get('/api/me')).status).toBe(200);
+    pw = current;
   });
 });
 

@@ -359,7 +359,7 @@ describe('access control basics', () => {
     expect(personal.body.code).toBe('PASSWORD_PERSONAL');
     expect((await reset('river-otter-paddle-42')).status).toBe(200);
     // A reset ends the person's sessions, access tokens included (SEC-31): sign in again.
-    tok.staff = await signAccessToken({ sub: t.users[0]!.id, tid: t.tenant.id, roles: ['STAFF'], aat: now() });
+    tok.staff = await signAccessToken({ sub: t.users[0]!.id, tid: t.tenant.id, roles: ['STAFF'], aat: now(), sv: (await owner.user.findUniqueOrThrow({ where: { id: t.users[0]!.id } })).sessionsVersion });
   });
 
   it('refuses common passwords', async () => {

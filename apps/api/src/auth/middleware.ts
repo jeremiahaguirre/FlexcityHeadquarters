@@ -27,6 +27,8 @@ export interface AuthContext {
   mfa: boolean;
   /** The city requires a second factor for one of this person's access levels, and this session hasn't given one. */
   mfaPending: boolean;
+  /** The sessions version the access token carries (User.sessionsVersion); a re-issued token keeps it. */
+  sessionsVersion?: number;
   /** Where supervisory capabilities reach: null = the whole organization, else a department. */
   scope: Scope;
   /** An FH support visit (read-only, with the organization's consent). */
@@ -91,9 +93,10 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     const [{ features, overrides, mfaRoles, billing, disabledAt, exportUntil }, custom, person, managed] = await Promise.all([tenantSettings(claims.tid), customAccess(claims.tid, claims.sub), sessionState(claims.tid, claims.sub), managedScope(claims.tid, claims.sub)]);
     // Terminated, deactivated or restricted people lose access at once, not when their token expires.
     if (!person.ok) throw new HttpError(401, 'ACCOUNT_INACTIVE', 'This account is no longer active.');
-    // So do sessions ended by a password change, a passkey removal or a reset (SEC-31): a token
-    // issued before then stops working. The session that made the change refreshes for a new one.
-    if (claims.iat !== undefined && claims.iat < person.from) throw new HttpError(401, 'SESSION_ENDED', 'This session was signed out. Sign in again.');
+    // So do sessions ended by a password change, a passkey removal or a reset (SEC-31): a token from
+    // before then carries an older version and stops working. The session that made the change
+    // refreshes for a new one (a refresh reads the version under the same lock as the change).
+    if ((claims.sv ?? 0) !== person.version) throw new HttpError(401, 'SESSION_ENDED', 'This session was signed out. Sign in again.');
     // Each role's permissions after the city's Dev console overrides, plus custom roles.
     const builtIn = permissionsWithOverrides(claims.roles, overrides);
     const granted = new Set([...builtIn, ...custom.perms]);
@@ -116,6 +119,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       authenticatedAt: claims.aat ? new Date(claims.aat * 1000) : null,
       mfa,
       mfaPending,
+      sessionsVersion: claims.sv ?? 0,
       scope: scopeOf(builtIn, custom, { roles: claims.roles, managed }),
     };
     // FH support, with the organization's consent: read-only, what the grant allows, every page logged.
