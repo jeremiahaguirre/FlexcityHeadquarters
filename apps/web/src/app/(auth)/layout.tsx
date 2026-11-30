@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { BrandCategory, BrandMotto } from '@/components/BrandMotto';
 import { CityBrand } from '@/components/CoBrand';
 import { AuthLogo } from '@/components/auth/AuthLogo';
+import { OrgName } from '@/components/auth/OrgName';
 import { AuthLanguageSwitch } from '@/components/shell/AuthLanguageSwitch';
 import { DEMO, DEMO_TENANT } from '@/lib/demo';
 import { currentTenant } from '@/lib/tenant';
@@ -29,7 +30,11 @@ export default async function AuthLayout({ children }: { children: ReactNode }) 
             {tenant ? (
               <div className="mt-4 flex w-full flex-col items-center gap-2 border-t border-line pt-3">
                 <CityBrand org={{ name: tenant.name, logoUrl: tenant.logoUrl }} size="lg" />
-                {tenant.logoUrl ? <p className="text-caption text-muted">{tenant.name}</p> : null}
+                {tenant.logoUrl ? (
+                  <p className="text-caption text-muted">
+                    <OrgName name={tenant.name} />
+                  </p>
+                ) : null}
               </div>
             ) : null}
           </div>
