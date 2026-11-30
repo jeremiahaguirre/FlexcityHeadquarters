@@ -470,6 +470,8 @@
     "NO_PASSKEY": "Aucune clé d’accès sur ce compte.",
     "TOO_MANY_PASSKEYS": "Retirez une clé d’accès avant d’en ajouter une autre.",
     "MFA_REQUIRED": "Votre organisation exige une clé d’accès pour ce compte.",
+    "MFA_CODE_FIRST": "Confirmez d’abord avec un code de connexion, puis ajoutez une clé d’accès.",
+    "SESSION_ENDED": "Cette session a été déconnectée parce que le mot de passe a changé ou qu’une clé d’accès a été retirée. Reconnectez-vous.",
     "WHOLE_ORGANIZATION_ONLY": "Ce réglage vaut pour toute l’organisation et revient à une personne dont l’accès n’est pas limité à un service.",
     "HR_ONLY": "Seul un administrateur RH peut faire ceci.",
     "SUPPORT_NOT_RECORDS": "Les dossiers individuels ne font pas partie de l’accès du soutien FH.",
@@ -789,16 +791,17 @@
     "UNTIL_BEFORE_START": "La dernière année est avant la première date.",
     "NTH_WEEKDAY_FIFTH": "Un cinquième jour de semaine du mois n’existe pas chaque année. Choisissez plutôt « dernier jour de semaine du mois ».",
     "NOT_LAST_WEEKDAY": "Pour « dernier jour de semaine du mois », choisissez une date qui est le dernier de ces jours de semaine de son mois.",
-    "LEAVE_CHAIN_REPEATS": "Chaque approbateur figure une seule fois dans la chaîne.",
-    "LEAVE_TYPE_UNKNOWN": "Ce type de congé n’est pas offert ici.",
-    "CARRYOVER_OVER_LIMIT": "C’est plus de report que ce type de congé ne permet.",
+    "BOOKING_OVER": "Cette réservation a déjà eu lieu.",
     "LEAVE_TYPE_SYSTEM": "Un type de congé intégré garde ses noms et son fonctionnement : changez seulement son code de paie ou son ordre.",
-    "LEAVE_TYPE_ARCHIVED": "Ce type de congé n’est plus offert.",
-    "LEAVE_STEP_NOT_YOURS": "Cette demande attend l’approbation de quelqu’un d’autre.",
-    "LEAVE_PAY_CODE_NOT_YOURS": "Seules les personnes qui fixent les codes de paie ou approuvent les paies peuvent changer un code de paie.",
     "TOO_MANY_LEAVE_TYPES": "Une organisation peut ajouter jusqu’à 40 types de congé.",
-    "LEAVE_TYPE_IN_USE": "Des gens ont déjà demandé ce type de congé; sa paie et sa protection ne peuvent donc plus changer. Archivez-le et ajoutez un nouveau type.",
-    "LEAVE_TYPE_NO_BALANCE": "Ce type de congé n’a pas de solde."
+    "LEAVE_CHAIN_REPEATS": "Chaque approbateur figure une seule fois dans la chaîne.",
+    "CARRYOVER_OVER_LIMIT": "C’est plus de report que ce type de congé ne permet.",
+    "LEAVE_PAY_CODE_NOT_YOURS": "Seules les personnes qui fixent les codes de paie ou approuvent les paies peuvent changer un code de paie.",
+    "LEAVE_TYPE_UNKNOWN": "Ce type de congé n’est pas offert ici.",
+    "LEAVE_TYPE_NO_BALANCE": "Ce type de congé n’a pas de solde.",
+    "LEAVE_STEP_NOT_YOURS": "Cette demande attend l’approbation de quelqu’un d’autre.",
+    "LEAVE_TYPE_ARCHIVED": "Ce type de congé n’est plus offert.",
+    "LEAVE_TYPE_IN_USE": "Des gens ont déjà demandé ce type de congé; sa paie et sa protection ne peuvent donc plus changer. Archivez-le et ajoutez un nouveau type."
   },
   "timeclock": {
     "title": "Horodateur",
@@ -3651,6 +3654,7 @@
     "title": "Confirmez avec votre clé d’accès",
     "help": "Votre organisation exige une clé d’accès pour votre compte, en plus de votre mot de passe. C’est le verrouillage que vous utilisez déjà sur cet appareil : Face ID, empreinte digitale, Windows Hello ou NIP.",
     "setUpHelp": "Vous n’avez pas encore de clé d’accès. Configurez-en une sur cet appareil maintenant; vous l’utiliserez ensuite à chaque connexion.",
+    "codeThenPasskey": "Confirmez avec un code qui vous est envoyé. Une fois connecté, vous pourrez ajouter une clé d’accès dans votre profil et l’utiliser la prochaine fois.",
     "use": "Utiliser ma clé d’accès",
     "setUp": "Configurer une clé d’accès sur cet appareil",
     "signOut": "Se déconnecter",
@@ -4328,7 +4332,34 @@
     "capacity": "En même temps",
     "capacityHint": "p. ex. 2 salles de fête",
     "party": "Nombre maximal de personnes",
-    "serviceAdded": "Espace réservable ajouté"
+    "serviceAdded": "Espace réservable ajouté",
+    "serviceSaved": "Service enregistré",
+    "editService": "Modifier le service",
+    "editServiceOne": "Modifier {{name}}",
+    "editServiceHelp": "Les nouveaux prix et horaires s’appliquent aux réservations faites à partir de maintenant.",
+    "descriptionFr": "Description en français",
+    "bookable": "Réservable en ligne",
+    "bookableHelp": "Décochez pour le retirer de la page publique, par exemple pendant des rénovations. Les réservations déjà faites restent.",
+    "offline": "Non réservable",
+    "cancelBooking": "Annuler la réservation",
+    "note": "Note à la personne",
+    "noteHint": "Envoyée avec le courriel : pourquoi, et ce qu’elle peut faire à la place.",
+    "noteHintConfirm": "Facultatif. Envoyée avec la confirmation, p. ex. arriver 10 minutes à l’avance.",
+    "decideTitle": {
+      "CONFIRMED": "Confirmer {{service}}",
+      "DECLINED": "Refuser {{service}}",
+      "CANCELLED": "Annuler {{service}}"
+    },
+    "decideAction": {
+      "CONFIRMED": "Confirmer et envoyer le courriel",
+      "DECLINED": "Refuser et envoyer le courriel",
+      "CANCELLED": "Annuler et envoyer le courriel"
+    },
+    "done": {
+      "CONFIRMED": "Réservation confirmée",
+      "DECLINED": "Réservation refusée",
+      "CANCELLED": "Réservation annulée; la plage est de nouveau libre"
+    }
   },
   "signup": {
     "title": "Inscriptions : {{org}}",
@@ -6160,7 +6191,9 @@
     "untilHint": "Laissez vide pour l’afficher jusqu’à ce que vous la terminiez.",
     "pin": "L’épingler en haut",
     "post": "Publier",
-    "posted": "Annonce publiée; le personnel a été avisé"
+    "posted": "Annonce publiée; le personnel a été avisé",
+    "nothingYet": "Aucune annonce pour le moment.",
+    "pageHelp": "Les avis de votre organisation, du plus récent au plus ancien. Ceux que vous avez lus restent ici pour les relire."
   },
   "t4a": {
     "title": "Feuillets T4A de {{year}}",
@@ -8837,43 +8870,43 @@
     "addTitle": "Ajouter un jour férié ou de fermeture"
   },
   "leaveTypes": {
-    "edit": "Modifier {{name}}",
-    "carryOverHint": "Laissez vide pour aucune limite.",
-    "protectedLabel": "Protégé : un refus exige un motif écrit",
-    "archived": "Archivé",
-    "balance": "A un solde",
-    "chainLabel": "Qui approuve",
-    "help": "Ce que les gens peuvent demander. Les types intégrés fonctionnent comme toujours. Ajoutez les vôtres, comme le deuil, le congé syndical ou la fonction de juré, avec des noms en anglais et en français.",
-    "addTitle": "Ajouter un type de congé",
+    "chains": {
+      "managerHr": "Son gestionnaire, puis les RH",
+      "default": "Son gestionnaire (comme pour les autres congés)",
+      "hr": "Les RH"
+    },
+    "title": "Types de congé",
+    "builtInHelp": "Un type intégré garde ses noms et son fonctionnement. Vous pouvez changer son code de paie et son ordre.",
+    "payCode": "Code d’exportation de paie (facultatif)",
+    "paid": "Payé",
     "yearlyHoursHint": "Le droit de chaque personne, sauf si les RH en fixent un autre.",
+    "paidLabel": "Payé : les heures approuvées sont payées dans les paies et l’exportation de paie",
+    "chainLabel": "Qui approuve",
+    "builtIn": "Intégré",
+    "payCodeHint": "Le code de gains de votre fournisseur de paie pour ces heures. Vide : le code Congé payé des codes de paie.",
+    "addTitle": "Ajouter un type de congé",
+    "help": "Ce que les gens peuvent demander. Les types intégrés fonctionnent comme toujours. Ajoutez les vôtres, comme le deuil, le congé syndical ou la fonction de juré, avec des noms en anglais et en français.",
+    "protected": "Ne peut être refusé sans motif",
+    "carryOverHint": "Laissez vide pour aucune limite.",
+    "saved": "Enregistré.",
+    "edit": "Modifier {{name}}",
+    "balanceLabel": "A un solde dans les soldes de congé",
+    "name": "Nom (anglais)",
+    "add": "Ajouter un type de congé",
+    "carryOver": "Heures reportées au maximum",
+    "yearly": "{{hours}} h par année",
+    "unpaid": "Non payé",
+    "payCodeShown": "code {{code}}",
+    "yearlyHours": "Heures par année",
+    "protectedLabel": "Protégé : un refus exige un motif écrit",
     "steps": {
       "MANAGER": "son gestionnaire",
       "HR": "les RH"
     },
-    "chains": {
-      "managerHr": "Son gestionnaire, puis les RH",
-      "hr": "Les RH",
-      "default": "Son gestionnaire (comme pour les autres congés)"
-    },
-    "balanceLabel": "A un solde dans les soldes de congé",
-    "payCode": "Code d’exportation de paie (facultatif)",
-    "title": "Types de congé",
-    "builtInHelp": "Un type intégré garde ses noms et son fonctionnement. Vous pouvez changer son code de paie et son ordre.",
-    "paidLabel": "Payé : les heures approuvées sont payées dans les paies et l’exportation de paie",
+    "balance": "A un solde",
     "nameFr": "Nom (français)",
-    "saved": "Enregistré.",
-    "editTitle": "Modifier un type de congé",
-    "yearlyHours": "Heures par année",
-    "protected": "Ne peut être refusé sans motif",
-    "paid": "Payé",
-    "add": "Ajouter un type de congé",
+    "archived": "Archivé",
     "archiveLabel": "Archivé : plus offert; les demandes passées le gardent",
-    "name": "Nom (anglais)",
-    "builtIn": "Intégré",
-    "yearly": "{{hours}} h par année",
-    "payCodeShown": "code {{code}}",
-    "unpaid": "Non payé",
-    "payCodeHint": "Le code de gains de votre fournisseur de paie pour ces heures. Vide : le code Congé payé des codes de paie.",
-    "carryOver": "Heures reportées au maximum"
+    "editTitle": "Modifier un type de congé"
   }
 }

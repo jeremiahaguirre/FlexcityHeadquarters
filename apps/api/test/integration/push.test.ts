@@ -99,8 +99,9 @@ describe('delivery', () => {
     });
     expect(await run()).toBe(2);
     const bodies = sent.calls.map((c) => c.payload);
-    expect(bodies[0]).toMatchObject({ title: 'Nouveau quart', link: '/schedule' });
-    expect(bodies[1]).toMatchObject({ title: 'FlexcityHeadquarters', body: 'Vous avez un nouveau message.' });
+    // Both rows share a creation time, so the send order isn't fixed: find each by its link.
+    expect(bodies.find((x) => x.link === '/schedule')).toMatchObject({ title: 'Nouveau quart', link: '/schedule' });
+    expect(bodies.find((x) => x.link === '/profile')).toMatchObject({ title: 'FlexcityHeadquarters', body: 'Vous avez un nouveau message.' });
     expect(JSON.stringify(bodies)).not.toContain('Late three times');
     expect(await run()).toBe(0);
   });
