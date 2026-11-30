@@ -470,6 +470,8 @@
     "NO_PASSKEY": "No passkey on this account.",
     "TOO_MANY_PASSKEYS": "Remove a passkey before adding another.",
     "MFA_REQUIRED": "Your organization requires a passkey for this account.",
+    "MFA_CODE_FIRST": "Confirm with a sign-in code first, then add a passkey.",
+    "SESSION_ENDED": "This session was signed out because the password changed or a passkey was removed. Sign in again.",
     "WHOLE_ORGANIZATION_ONLY": "This is set for the whole organization, by someone whose access isn’t limited to a department.",
     "HR_ONLY": "Only an HR administrator can do this.",
     "SUPPORT_NOT_RECORDS": "Individual records aren’t part of support access.",
@@ -789,14 +791,15 @@
     "UNTIL_BEFORE_START": "The last year is before the first date.",
     "NTH_WEEKDAY_FIFTH": "A fifth weekday of the month isn’t there every year. Use “last weekday of the month” instead.",
     "NOT_LAST_WEEKDAY": "For “last weekday of the month”, pick a date that is the last such weekday of its month.",
-    "CUSTOM_FIELD_ACCESS": "Managers can only change a field they can see.",
-    "TOO_MANY_FIELDS": "An organization can keep up to 50 staff fields.",
-    "CUSTOM_FIELD_READ_ONLY": "You can’t change this field.",
-    "CUSTOM_FIELD_INVALID": "That value doesn’t fit this field.",
+    "BOOKING_OVER": "This booking has already happened.",
+    "CUSTOM_FIELD_UNKNOWN": "There’s no such field.",
     "CUSTOM_FIELD_CHOICES": "A choice field needs at least two choices, each with its own value.",
     "CUSTOM_FIELD_KEY_TAKEN": "Another field already uses this key.",
-    "CUSTOM_FIELD_REQUIRED": "This field is required.",
-    "CUSTOM_FIELD_UNKNOWN": "There’s no such field."
+    "TOO_MANY_FIELDS": "An organization can keep up to 50 staff fields.",
+    "CUSTOM_FIELD_INVALID": "That value doesn’t fit this field.",
+    "CUSTOM_FIELD_READ_ONLY": "You can’t change this field.",
+    "CUSTOM_FIELD_ACCESS": "Managers can only change a field they can see.",
+    "CUSTOM_FIELD_REQUIRED": "This field is required."
   },
   "timeclock": {
     "title": "Timeclock",
@@ -3649,6 +3652,7 @@
     "title": "Confirm with your passkey",
     "help": "Your organization requires a passkey for your account, on top of your password. It’s the lock you already use on this device: Face ID, fingerprint, Windows Hello or a PIN.",
     "setUpHelp": "You don’t have a passkey yet. Set one up on this device now; from then on, you’ll use it each time you sign in.",
+    "codeThenPasskey": "Confirm with a code sent to you. Once you’re in, you can add a passkey in your profile and use it next time.",
     "use": "Use my passkey",
     "setUp": "Set up a passkey on this device",
     "signOut": "Sign out",
@@ -4326,7 +4330,34 @@
     "capacity": "At the same time",
     "capacityHint": "e.g. 2 party rooms",
     "party": "Most people",
-    "serviceAdded": "Bookable space added"
+    "serviceAdded": "Bookable space added",
+    "serviceSaved": "Service saved",
+    "editService": "Edit service",
+    "editServiceOne": "Edit {{name}}",
+    "editServiceHelp": "New prices and times apply to bookings made from now on.",
+    "descriptionFr": "Description in French",
+    "bookable": "Bookable online",
+    "bookableHelp": "Untick to take it off the public page, for example during renovations. Bookings already made stay.",
+    "offline": "Not bookable",
+    "cancelBooking": "Cancel booking",
+    "note": "Note to the person",
+    "noteHint": "Sent with the email: why, and what they can do instead.",
+    "noteHintConfirm": "Optional. Sent with the confirmation, e.g. arrive 10 minutes early.",
+    "decideTitle": {
+      "CONFIRMED": "Confirm {{service}}",
+      "DECLINED": "Decline {{service}}",
+      "CANCELLED": "Cancel {{service}}"
+    },
+    "decideAction": {
+      "CONFIRMED": "Confirm and email",
+      "DECLINED": "Decline and email",
+      "CANCELLED": "Cancel and email"
+    },
+    "done": {
+      "CONFIRMED": "Booking confirmed",
+      "DECLINED": "Booking declined",
+      "CANCELLED": "Booking cancelled; the time is free again"
+    }
   },
   "signup": {
     "title": "Sign up at {{org}}",
@@ -6157,7 +6188,9 @@
     "untilHint": "Leave empty to show it until you end it.",
     "pin": "Pin it to the top",
     "post": "Post",
-    "posted": "Announcement posted; staff were notified"
+    "posted": "Announcement posted; staff were notified",
+    "nothingYet": "No announcements yet.",
+    "pageHelp": "Notices from your organization, newest first. Ones you’ve read stay here to read again."
   },
   "t4a": {
     "title": "T4A slips for {{year}}",
@@ -6381,8 +6414,8 @@
       "positions_write": "Positions: add and change",
       "timeoff_write": "Time off: request and cancel for people",
       "timeoff_approve": "Time off: send in already approved",
-      "customfields_read": "Staff fields (HR-only ones included)",
-      "customfields_write": "Staff fields: change values"
+      "customfields_write": "Staff fields: change values",
+      "customfields_read": "Staff fields (HR-only ones included)"
     },
     "allowedIps": "Only from these addresses (optional)",
     "allowedIpsHint": "IP addresses or ranges, separated by commas. Leave empty to allow any address.",
@@ -8836,50 +8869,50 @@
     "addTitle": "Add a holiday or closure day"
   },
   "customFields": {
-    "type": "Type",
-    "editTitle": "Change a staff field",
-    "cardTitle": "Staff fields",
-    "label": "Label (English)",
-    "keyHint": "Used by imports and the public API. Lowercase letters, digits and _.",
-    "access": {
-      "MANAGER_HR": "Managers see it; HR changes it",
-      "HR_HR": "HR only",
-      "MANAGER_MANAGER": "Managers see and change it"
-    },
-    "types": {
-      "CHOICE": "Choice",
-      "NUMBER": "Number",
-      "DATE": "Date",
-      "TEXT": "Text",
-      "BOOLEAN": "Yes or no"
-    },
-    "empty": "No staff fields yet.",
-    "required": "Required",
-    "edit": "Change {{name}}",
-    "add": "Add a field",
-    "accessHint": "Managers means supervisors and managers whose department includes the person.",
-    "archiveLabel": "Archived: hidden from files and the API; values are kept",
-    "saved": "Field saved.",
-    "help": "Your organization’s own fields on each person’s file, such as a badge number, a second employee number or a cost centre. Each has an English and a French label. HR-only fields are never shown to managers or to FlexcityHeadquarters support.",
     "yes": "Yes",
-    "keyFixed": "The key can’t change once the field exists.",
-    "none": "Not set",
-    "requiredLabel": "Required: it can’t be left empty",
-    "addTitle": "Add a staff field",
-    "key": "Key",
-    "empty_value": "Not set",
+    "types": {
+      "BOOLEAN": "Yes or no",
+      "TEXT": "Text",
+      "NUMBER": "Number",
+      "CHOICE": "Choice",
+      "DATE": "Date"
+    },
+    "edit": "Change {{name}}",
+    "access": {
+      "MANAGER_MANAGER": "Managers see and change it",
+      "HR_HR": "HR only",
+      "MANAGER_HR": "Managers see it; HR changes it"
+    },
     "choiceValue": "Value",
-    "no": "No",
-    "labelFr": "Label (French)",
-    "missing": "Missing",
     "archived": "Archived",
     "title": "Staff fields",
-    "accessLabel": "Who sees and changes it",
-    "choices": "Choices",
-    "cardHelp": "Your organization’s own details about this person.",
+    "requiredLabel": "Required: it can’t be left empty",
+    "key": "Key",
+    "labelFr": "Label (French)",
+    "empty": "No staff fields yet.",
+    "help": "Your organization’s own fields on each person’s file, such as a badge number, a second employee number or a cost centre. Each has an English and a French label. HR-only fields are never shown to managers or to FlexcityHeadquarters support.",
+    "saved": "Field saved.",
+    "type": "Type",
+    "addTitle": "Add a staff field",
     "typeFixed": "The type can’t change once the field exists.",
+    "required": "Required",
     "addChoice": "Add a choice",
+    "empty_value": "Not set",
+    "keyHint": "Used by imports and the public API. Lowercase letters, digits and _.",
+    "cardHelp": "Your organization’s own details about this person.",
+    "hrOnly": "HR only",
+    "no": "No",
+    "accessHint": "Managers means supervisors and managers whose department includes the person.",
+    "archiveLabel": "Archived: hidden from files and the API; values are kept",
+    "editTitle": "Change a staff field",
+    "none": "Not set",
+    "missing": "Missing",
+    "keyFixed": "The key can’t change once the field exists.",
+    "label": "Label (English)",
     "valuesSaved": "Staff fields saved.",
-    "hrOnly": "HR only"
+    "choices": "Choices",
+    "add": "Add a field",
+    "accessLabel": "Who sees and changes it",
+    "cardTitle": "Staff fields"
   }
 }
