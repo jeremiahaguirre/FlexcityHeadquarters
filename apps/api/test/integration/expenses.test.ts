@@ -105,7 +105,7 @@ describe('expense and mileage claims', () => {
     expect((st.deductions as { expenses: Array<{ id: string }> }).expenses.map((e) => e.id)).toEqual([claimId]);
   });
 
-  it('a run sent to the bank can’t be voided; one whose file was downloaded keeps its claims paid', async () => {
+  it('a run sent to the bank, or whose file was downloaded, can’t be voided, and its claims stay paid (SEC-19)', async () => {
     const draft = await owner.payRun.findFirstOrThrow({ where: { tenantId: t.tenant.id, status: 'DRAFT' } });
     expect((await as('approver').post(`/api/payroll/runs/${draft.id}/approve`)).status).toBe(200);
     expect((await owner.expenseClaim.findUniqueOrThrow({ where: { id: claimId } })).status).toBe('PAID');
@@ -115,13 +115,16 @@ describe('expense and mileage claims', () => {
     expect(refused.body.code).toBe('RUN_SENT_TO_BANK');
     expect((await owner.payRun.findUniqueOrThrow({ where: { id: draft.id } })).status).toBe('APPROVED');
 
-    // Only downloaded (it may be at the bank): voided, but the claim stays paid.
+    // Only downloaded: it may be at the bank too, so it isn't voided either (SEC-19), and the claim stays paid.
     await owner.payTransmission.delete({ where: { id: sent.id } });
     await owner.payRun.update({ where: { id: draft.id }, data: { depositFileSha256: 'abc' } });
     const v = await as('approver').post(`/api/payroll/runs/${draft.id}/void`, { reason: 'Wrong pay date again' });
-    expect(v.status).toBe(200);
-    expect(v.body).toMatchObject({ releasedClaims: 0, claimsKeptPaid: 1 });
+    expect([v.status, v.body.code]).toEqual([409, 'VOID_AFTER_FILE']);
+    expect((await owner.payRun.findUniqueOrThrow({ where: { id: draft.id } })).status).toBe('APPROVED');
     expect((await owner.expenseClaim.findUniqueOrThrow({ where: { id: claimId } })).status).toBe('PAID');
+    // For the next tests, which reuse this period: as if the file had never been made, then voided.
+    await owner.payRun.update({ where: { id: draft.id }, data: { depositFileSha256: null } });
+    expect((await as('approver').post(`/api/payroll/runs/${draft.id}/void`, { reason: 'Wrong pay date again' })).status).toBe(200);
   });
 
   /** Holds the run's row locked (as another request part-way through would), runs `meanwhile`, then lets go. */
@@ -161,7 +164,7 @@ describe('expense and mileage claims', () => {
     expect(await owner.expenseClaim.findUniqueOrThrow({ where: { id: c.id } })).toMatchObject({ status: 'APPROVED', payRunId: null });
   });
 
-  it('a deposit file made while a void waits keeps the claims paid', async () => {
+  it('a deposit file made while a void waits stops the void, and the claims stay paid', async () => {
     await owner.expenseClaim.create({ data: { tenantId: t.tenant.id, userId: guard, title: 'Mileage', status: 'APPROVED', total: 14, decidedAt: new Date(Date.now() - 86_400_000) } });
     const runId = await newRun();
     expect((await as('approver').post(`/api/payroll/runs/${runId}/approve`)).status).toBe(200);
@@ -174,9 +177,11 @@ describe('expense and mileage claims', () => {
       await pause(400);
     });
     const v = await voiding;
-    expect(v.status).toBe(200);
-    expect(v.body).toMatchObject({ releasedClaims: 0, claimsKeptPaid: paid.length });
+    expect([v.status, v.body.code]).toEqual([409, 'VOID_AFTER_FILE']);
+    expect((await owner.payRun.findUniqueOrThrow({ where: { id: runId } })).status).toBe('APPROVED');
     for (const c of paid) expect((await owner.expenseClaim.findUniqueOrThrow({ where: { id: c.id } })).status).toBe('PAID');
+    // For the next tests, which reuse this period.
+    await owner.payRun.update({ where: { id: runId }, data: { status: 'VOID', depositFileSha256: null } });
   });
 
   it('a void and a mark-paid of the same approved run: only the first one counts', async () => {
