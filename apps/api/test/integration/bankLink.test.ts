@@ -9,6 +9,7 @@ import { signAccessToken } from '../../src/auth/tokens.js';
 import { ensureTaxTables } from '../../src/services/payroll/taxTables.js';
 import { prepareBankFile, readSettings, sendToBank } from '../../src/services/payroll/payRuns.js';
 import { withTenant } from '../../src/lib/db.js';
+import { uploadLimits } from '../../src/services/payroll/bankLink.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
 process.env.LOCAL_KEK_BASE64 ||= randomBytes(32).toString('base64');
@@ -277,6 +278,46 @@ describe('sending payroll straight to the bank', () => {
       release();
       gate = null;
       await call(tok.approver).put('/api/payroll/bank-connection', link());
+    }
+  });
+});
+
+describe('a bank upload that stalls', () => {
+  const link = () => ({ host: '127.0.0.1', port, username: 'city', remoteDir: '/inbound', hostKeySha256: `SHA256:${fingerprint}`, password: 's3cret-pw', pgpPublicKey: bankPgp.publicKey, autoSend: false });
+
+  it('gives up by its deadline, leaves the send marked sending, and nothing arrives at the bank later', async () => {
+    const u = t.users[0]!;
+    for (const d of [27, 28]) {
+      const start = new Date(Date.UTC(2026, 3, d, 16));
+      await owner.timePunch.create({ data: { tenantId: t.tenant.id, userId: u.id, facilityId: t.facility.id, positionId: t.position.id, clockIn: start, clockOut: new Date(start.getTime() + 8 * 3_600_000), status: 'APPROVED' } });
+    }
+    await call(tok.approver).put('/api/payroll/bank-connection', link());
+    const run = await call(tok.prep).post('/api/payroll/runs', { departmentId: null, periodStart: '2026-04-27', weeks: 2, payDate: '2026-05-15' });
+    expect(run.status).toBe(201);
+    const runId = run.body.id as string;
+    expect((await call(tok.approver).post(`/api/payroll/runs/${runId}/approve`)).status).toBe(200);
+    const saved = uploadLimits.deadlineMs;
+    uploadLimits.deadlineMs = 1_500;
+    let release!: () => void;
+    gate = new Promise((r) => (release = r));
+    uploading = false;
+    try {
+      // The bank's server takes the file open and then stops answering.
+      const r = await call(tok.approver).post(`/api/payroll/runs/${runId}/send`);
+      expect(r.status).toBe(502);
+      expect(r.body.code).toBe('BANK_SEND_UNCONFIRMED');
+      const row = await owner.payTransmission.findFirstOrThrow({ where: { payRunId: runId } });
+      expect(row.status).toBe('SENDING');
+      // The stalled write is let go: the connection is already gone, so the file never lands.
+      release();
+      gate = null;
+      await new Promise((res) => setTimeout(res, 500));
+      expect([...received.keys()].some((k) => k.endsWith(row.fileName))).toBe(false);
+      expect((await call(tok.approver).post(`/api/payroll/runs/${runId}/void`, { reason: 'Rebuilding it' })).body.code).toBe('RUN_SENT_TO_BANK');
+    } finally {
+      uploadLimits.deadlineMs = saved;
+      release();
+      gate = null;
     }
   });
 });

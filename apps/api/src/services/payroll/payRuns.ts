@@ -16,7 +16,7 @@ import { keys, tenantKekId } from '../../routes/context.js';
 import { open, seal } from '../crypto/envelope.js';
 import { notify } from '../notifications/notifier.js';
 import { accountNumber } from './bank.js';
-import { type BankLink, encryptForBank, uploadToBank } from './bankLink.js';
+import { type BankLink, BankUploadUncertain, encryptForBank, uploadToBank } from './bankLink.js';
 import { type Payment, buildCpa005 } from './cpa005.js';
 import { runPayroll } from './payrollRun.js';
 import { type Deductions, type YearToDate, calculateDeductions, calculateQuebecDeductions } from './tax.js';
@@ -607,6 +607,11 @@ export async function sendToBank(
   try {
     await uploadToBank(tenantId, settings.bank!, prepared.fileName, prepared.content);
   } catch (e) {
+    // It may have reached the bank: the row stays SENDING (no void, no second send) until resolved.
+    if (e instanceof BankUploadUncertain) {
+      logError('payroll: a bank upload stopped part-way', e);
+      return { status: 'SENDING' as const, fileName: prepared.fileName, error: 'The bank stopped answering part-way through the file. It stays marked “sending”: check with the bank, then record what they say.' };
+    }
     const message = e instanceof Error ? e.message : String(e);
     await record({ ...base, status: 'FAILED', error: message.slice(0, 500) });
     return { status: 'FAILED' as const, fileName: prepared.fileName, error: message };
