@@ -95,10 +95,10 @@ describe('delivery', () => {
       ],
     });
     expect(await run()).toBe(2);
-    // Both rows share one creation time (one insert), so the send order between them isn't defined: find each by its link.
-    const bodies = sent.calls.map((c) => c.payload as { link?: string });
-    expect(bodies.find((b) => b.link === '/schedule')).toMatchObject({ title: 'Nouveau quart', link: '/schedule' });
-    expect(bodies.find((b) => b.link === '/profile')).toMatchObject({ title: 'FlexcityHeadquarters', body: 'Vous avez un nouveau message.' });
+    const bodies = sent.calls.map((c) => c.payload);
+    // Both rows share a creation time, so the send order isn't fixed: find each by its link.
+    expect(bodies.find((x) => x.link === '/schedule')).toMatchObject({ title: 'Nouveau quart', link: '/schedule' });
+    expect(bodies.find((x) => x.link === '/profile')).toMatchObject({ title: 'FlexcityHeadquarters', body: 'Vous avez un nouveau message.' });
     expect(JSON.stringify(bodies)).not.toContain('Late three times');
     expect(await run()).toBe(0);
   });
