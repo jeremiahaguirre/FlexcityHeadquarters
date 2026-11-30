@@ -362,6 +362,32 @@ describe('review round 2', () => {
     // Pay weeks start on Sunday: May 9–15 holds the Saturday shift, May 16–22 the Sunday one.
     expect([(await leaveHours('2027-05-09', null)).hours, (await leaveHours('2027-05-16', null)).hours]).toEqual([8, 8]);
   });
+
+  it('leave charged from shifts and then ended early is still paid on the days of the shifts it keeps', async () => {
+    const tid = d.tenant.id;
+    const guard = d.users[0]!.id;
+    // 8-hour shifts on Monday September 13, Wednesday 15 and Friday 17, 2027, 9 a.m. to 5 p.m. in Vancouver.
+    for (const date of ['2027-09-13', '2027-09-15', '2027-09-17']) {
+      const startsAt = new Date(`${date}T16:00:00.000Z`);
+      await owner.shift.create({ data: { tenantId: tid, facilityId: d.facility.id, positionId: d.position.id, userId: guard, startsAt, endsAt: new Date(startsAt.getTime() + 8 * 3_600_000), status: 'PUBLISHED' } });
+    }
+    // Bereavement Monday September 13 to Saturday 18 (Vancouver): all three shifts, 24 hours.
+    const r = await withTenant(tid, (tx) => tx.timeOffRequest.create({ data: { tenantId: tid, userId: guard, type: 'OTHER', leaveTypeId: kind, status: 'PENDING', startsAt: new Date('2027-09-13T07:00:00.000Z'), endsAt: new Date('2027-09-18T07:00:00.000Z') } }));
+    const supTok = await signAccessToken({ sub: supD, tid, roles: ['HR_ADMIN', 'AQUATIC_SUPERVISOR'], aat: now(), mfa: true });
+    const as = (p: string, body: object) => request(server).post(p).set('x-tenant-subdomain', 'leavetypesd').auth(supTok, { type: 'bearer' }).send(body);
+    expect((await as(`/api/time-off/${r.id}/decision`, { decision: 'APPROVE' })).body.status).toBe('APPROVED');
+    // Ended early: the last day is now Wednesday, so Monday's and Wednesday's shifts are kept (16 hours), Friday's given back.
+    const revised = await as(`/api/time-off/${r.id}/revise`, { action: 'END_EARLY', endsAt: '2027-09-16T07:00:00.000Z', reason: 'Back to work on Thursday' });
+    expect(revised.status).toBe(200);
+    const after = await owner.timeOffRequest.findUniqueOrThrow({ where: { id: r.id } });
+    expect([after.chargedBasis, Number(after.chargedHours)]).toEqual(['SHIFTS', 16]);
+    const days = (await withTenant(tid, (tx) => paidLeaveDays(tx, { from: '2027-09-12', to: '2027-09-19', onlyUsers: null, positionIds: null }))).filter((x) => x.requestId === r.id);
+    // Not spread over Monday to Wednesday (5.33 hours a day, Tuesday included).
+    expect(days.map((x) => [x.day, Number(x.hours)])).toEqual([
+      ['2027-09-13', 8],
+      ['2027-09-15', 8],
+    ]);
+  });
 });
 
 describe('review round 3: whole organization decided per capability', () => {

@@ -217,17 +217,21 @@ export async function reviseTimeOff(
   const shifts = await giveBackShifts(tx, r, from);
   // Leave hours for what is left: the shifts it still covers (released ones included), as at approval.
   let kept: ReturnType<typeof leaveHoursOff> | null = null;
+  // Charged from shifts: the hours on each shift's day still covered, for payroll (leavePay.ts), as at approval.
+  let keptDays: ReturnType<typeof shiftLeaveDays> | null = null;
   if (change.action === 'END_EARLY') {
     const covered = await tx.shift.findMany({
       where: { status: { not: 'CANCELLED' }, startsAt: { lt: endsAt }, endsAt: { gt: r.startsAt }, OR: [{ id: { in: r.releasedShiftIds } }, { userId: r.userId }] },
       select: { startsAt: true, endsAt: true },
     });
     // Measured as at approval: holidays and closure days the person is off for aren't charged.
-    kept = leaveHoursOff({ startsAt: r.startsAt, endsAt }, covered, await personLeaveTimeZone(tx, r.userId, r.startsAt), await personLeaveDaysOff(tx, r.userId, r.startsAt, endsAt));
+    const zone = await personLeaveTimeZone(tx, r.userId, r.startsAt);
+    kept = leaveHoursOff({ startsAt: r.startsAt, endsAt }, covered, zone, await personLeaveDaysOff(tx, r.userId, r.startsAt, endsAt));
+    keptDays = kept.basis === 'SHIFTS' ? shiftLeaveDays({ startsAt: r.startsAt, endsAt }, covered, zone) : null;
   }
   await tx.timeOffRequest.update({
     where: { id },
-    data: change.action === 'CANCEL' ? { status: 'CANCELLED', decisionNote: reason } : { endsAt, decisionNote: reason, ...(r.chargedHours != null && kept ? { chargedHours: kept.hours, chargedBasis: kept.basis } : {}) },
+    data: change.action === 'CANCEL' ? { status: 'CANCELLED', decisionNote: reason } : { endsAt, decisionNote: reason, ...(r.chargedHours != null && kept ? { chargedHours: kept.hours, chargedBasis: kept.basis, chargedDays: keptDays ?? Prisma.DbNull } : {}) },
   });
   await audit(tx, {
     tenantId: actor.tenantId,
