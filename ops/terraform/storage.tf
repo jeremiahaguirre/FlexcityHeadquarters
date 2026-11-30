@@ -104,9 +104,10 @@ data "aws_iam_policy_document" "replication_assume" {
 }
 
 resource "aws_iam_role" "replication" {
-  count              = var.recovery_mode ? 0 : 1
-  name               = "${local.gname}-s3-replication"
-  assume_role_policy = data.aws_iam_policy_document.replication_assume[0].json
+  count                = var.recovery_mode ? 0 : 1
+  name                 = "${local.gname}-s3-replication"
+  assume_role_policy   = data.aws_iam_policy_document.replication_assume[0].json
+  permissions_boundary = local.role_boundary
 }
 
 data "aws_iam_policy_document" "replication" {
@@ -289,8 +290,8 @@ resource "aws_ecr_lifecycle_policy" "repo" {
 }
 
 # The app's settings that are secret, as one JSON object filled in by hand (never in Terraform
-# state): JWT_SECRET, APP_DATABASE_URL, LISTEN_DATABASE_URL, METRICS_TOKEN, DATABASE_URL (owner,
-# for migrations), and the optional provider keys. See ops/terraform/README.md.
+# state): JWT_SECRET, APP_DATABASE_URL, LISTEN_DATABASE_URL, METRICS_TOKEN and the optional provider
+# keys. The owner password is not in it: RDS manages it. See ops/terraform/README.md.
 # Copied to the recovery region (read-only there until promoted).
 resource "aws_secretsmanager_secret" "app" {
   count      = var.recovery_mode ? 0 : 1
