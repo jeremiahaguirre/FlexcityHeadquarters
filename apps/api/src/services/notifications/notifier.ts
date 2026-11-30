@@ -241,10 +241,9 @@ export async function draftsFor(tx: Tx, e: DomainEvent): Promise<NotificationDra
     case 'pool.status_changed':
       return [];
     case 'frontdesk.page': {
-      // Whoever runs the deck at that facility.
       // Whoever runs the deck or can close the pool there (either tool may be switched off).
       const ids = await safetyRecipients(tx, e.tenantId, ['deck.rotate', 'ops.pool.close'], [e.fromUserId], { facilityId: e.facilityId });
-      return ids.map((userId) => ({ userId, type: 'front_desk_page', params: { message: e.message, facilityId: e.facilityId }, link: '/notifications' }));
+      return ids.map((userId) => ({ userId, type: 'front_desk_page', params: { message: e.message, facilityId: e.facilityId }, link: '/status' }));
     }
     case 'notify':
       return e.drafts;
