@@ -7,10 +7,12 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { Dialog } from '@/components/ui/Dialog';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { Field, Input, Select, Textarea } from '@/components/ui/Field';
 import { MultiSelect } from '@/components/ui/MultiSelect';
 import { ListSkeleton } from '@/components/ui/Skeleton';
 import { StatusPill, type Tone } from '@/components/ui/StatusPill';
+import { announcementsView } from '@/lib/announcements';
 import { api } from '@/lib/api';
 import { dateFormat, formatDate } from '@/lib/format';
 import { useAction, useQuery } from '@/lib/useQuery';
@@ -72,13 +74,17 @@ export function Logbook() {
 
 interface Notice { id: string; title: string; body: string; pinned: boolean; publishedAt: string; read: boolean }
 
-/** Today: unread and pinned announcements. */
-export function MyAnnouncements() {
+/** Today: unread and pinned announcements. With `all` (the Announcements page), earlier ones too, to read again. */
+export function MyAnnouncements({ all = false }: { all?: boolean }) {
   const { t, i18n } = useTranslation();
   const q = useQuery<Notice[]>('/api/me/announcements');
   const { run, busy } = useAction();
-  const shown = (q.data ?? []).filter((n) => !n.read || n.pinned);
-  if (!shown.length) return null;
+  const shown = (q.data ?? []).filter((n) => all || !n.read || n.pinned);
+  const view = announcementsView({ all, loaded: !!q.data, error: !!q.error, shown: shown.length });
+  if (view === 'hidden') return null;
+  if (view === 'loading') return <ListSkeleton rows={3} />;
+  if (view === 'error') return <ErrorNotice onRetry={() => void q.reload()} />;
+  if (view === 'empty') return <p className="text-small text-muted">{t('announcements.nothingYet')}</p>;
   return (
     <section aria-label={t('announcements.title')} className="grid gap-3">
       {shown.map((n) => (
