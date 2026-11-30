@@ -53,8 +53,8 @@ run "firewall_inspects_and_logs" {
     error_message = "The firewall logs to a log group AWS accepts, kept 90 days."
   }
   assert {
-    condition     = toset([for f in aws_wafv2_web_acl_logging_configuration.app.redacted_fields : one(f.single_header).name if length(f.single_header) > 0]) == toset(["authorization", "cookie", "x-kiosk-token"])
-    error_message = "Credentials never reach the firewall log."
+    condition     = toset([for f in aws_wafv2_web_acl_logging_configuration.app.redacted_fields : one(f.single_header).name if length(f.single_header) > 0]) == toset(["authorization", "cookie", "x-kiosk-token", "referer"])
+    error_message = "Credentials never reach the firewall log, nor the Referer, which carries the previous page's URL with its query string and path (review of #72)."
   }
   assert {
     condition     = length([for f in aws_wafv2_web_acl_logging_configuration.app.redacted_fields : f if length(f.query_string) == 1]) == 1

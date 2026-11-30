@@ -463,8 +463,8 @@ resource "aws_wafv2_web_acl" "app" {
 
 # The firewall's log of the requests it blocked or counted (operators review it weekly:
 # docs/SECURITY-OPERATIONS.md). Allowed requests are not logged. Credentials and the personal data
-# that travel in URLs are kept out (SECURITY-AUDIT SEC-72): the Authorization, Cookie and
-# X-Kiosk-Token headers, every query string (unsubscribe tokens, which carry the address; sign-in
+# that travel in URLs are kept out (SECURITY-AUDIT SEC-72): the Authorization, Cookie,
+# X-Kiosk-Token and Referer headers, every query string (unsubscribe tokens, which carry the address; sign-in
 # codes and state; the SSO email hint) and every path (calendar feeds carry their secret in it:
 # /api/calendar/<org>/<secret>.ics) are redacted. A log record still names the rule that matched,
 # its labels, the host, method, address and country. (Dropping only the calendar records would need
@@ -491,6 +491,13 @@ resource "aws_wafv2_web_acl_logging_configuration" "app" {
   redacted_fields {
     single_header {
       name = "x-kiosk-token"
+    }
+  }
+  # The previous page's full URL, query string and path included (a calendar feed's secret, an
+  # unsubscribe token): redacted like this request's own.
+  redacted_fields {
+    single_header {
+      name = "referer"
     }
   }
   redacted_fields {
