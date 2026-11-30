@@ -116,6 +116,29 @@ run "union_roles_carry_the_deploy_boundary" {
   }
 }
 
+# Review of #75: the hub's log group is encrypted under the logs key, like every other service's.
+run "union_log_group_under_the_logs_key" {
+  # Applied (to the mocked provider only, nothing reaches AWS) for the log group and what it needs,
+  # so the key's ARN is known; a plan leaves it unknown.
+  command = apply
+  plan_options {
+    target = [aws_cloudwatch_log_group.union]
+  }
+  variables {
+    union_hub_separate = true
+  }
+  override_resource {
+    target = aws_kms_key.logs
+    values = {
+      arn = "arn:aws:kms:ca-central-1:111122223333:key/logs"
+    }
+  }
+  assert {
+    condition     = aws_cloudwatch_log_group.union[0].kms_key_id == "arn:aws:kms:ca-central-1:111122223333:key/logs"
+    error_message = "The Union Hub's log group is encrypted under aws_kms_key.logs."
+  }
+}
+
 run "union_roles_without_deployments" {
   command = plan
   variables {

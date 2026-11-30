@@ -156,6 +156,7 @@ resource "aws_cloudwatch_log_group" "union" {
   count             = local.union_enabled ? 1 : 0
   name              = "/fh/${var.environment}/union"
   retention_in_days = 90
+  kms_key_id        = aws_kms_key.logs.arn
 }
 
 resource "aws_ecs_task_definition" "union" {
