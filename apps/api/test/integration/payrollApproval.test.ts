@@ -68,7 +68,9 @@ describe('nobody changes their own pay while pay runs need two people (SEC-10)',
     own.push(await call(tok.approver).post(`/api/users/${ids.approver}/payroll-orders`, { kind: 'GARNISHMENT', payee: 'Court of Appeal', amountPerPay: 50, startsOn: '2026-03-02' }));
     const order = await owner.payDeductionOrder.create({ data: { tenantId: t.tenant.id, userId: ids.approver, kind: 'GARNISHMENT', payee: 'Provincial court', amountPerPay: 200, startsOn: new Date('2026-01-01'), createdById: ids.prep } });
     own.push(await call(tok.approver).post(`/api/users/${ids.approver}/payroll-orders/${order.id}/end`, { endsOn: '2026-02-28' }));
-    for (const r of own) expect([r.status, r.body.code]).toEqual([403, 'SELF_PAY_CHANGE']);
+    // Your own pay rate is refused outright (OWN_PAY_RATE, staff.ts); the rest while two people are needed.
+    expect([own[0]!.status, own[0]!.body.code]).toEqual([403, 'OWN_PAY_RATE']);
+    for (const r of own.slice(1)) expect([r.status, r.body.code]).toEqual([403, 'SELF_PAY_CHANGE']);
     expect((await owner.payDeductionOrder.findUniqueOrThrow({ where: { id: order.id } })).endsOn).toBeNull();
     expect(await owner.payDeductionOrder.count({ where: { userId: ids.approver } })).toBe(1);
     expect(await owner.payRate.count({ where: { userId: ids.approver, hourlyRate: 999.99 } })).toBe(0);

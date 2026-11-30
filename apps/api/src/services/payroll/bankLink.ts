@@ -79,6 +79,9 @@ async function connect(tenantId: string, link: BankLink): Promise<Client> {
       port: link.port,
       username: link.username,
       readyTimeout: 20_000,
+      // A server that stops answering is noticed (3 missed keepalives) rather than waited on forever.
+      keepaliveInterval: 10_000,
+      keepaliveCountMax: 3,
       ...(link.credentialKind === 'password' ? { password: secret } : { privateKey: secret }),
       // Pin the bank's server: refuse anything whose host key doesn't match.
       hostVerifier: (key: Buffer) => {
@@ -111,23 +114,64 @@ export async function testBankLink(tenantId: string, link: BankLink): Promise<{ 
   }
 }
 
-/** Uploads one file to the bank's folder. Refuses to overwrite a file of the same name. */
+/** An upload's whole time, from connecting to closing the file: well under SEND_SETTLE_MS (payRuns.ts). */
+export const uploadLimits = { deadlineMs: 5 * 60_000 };
+
+/**
+ * The upload stopped (its deadline passed, or the connection dropped) after the file was opened at the
+ * bank: it may or may not have arrived, so the send stays SENDING for a person to resolve with the bank.
+ */
+export class BankUploadUncertain extends Error {}
+
+/**
+ * Uploads one file to the bank's folder. Refuses to overwrite a file of the same name. The whole
+ * upload, from connecting to closing the file, has a deadline: past it the connection is destroyed,
+ * so nothing more is written. A failure before the file is opened means nothing reached the bank;
+ * one after it throws BankUploadUncertain.
+ */
 export async function uploadToBank(tenantId: string, link: BankLink, fileName: string, content: Buffer): Promise<void> {
-  const c = await connect(tenantId, link);
-  try {
-    const s = await sftp(c);
-    const path = `${link.remoteDir.replace(/\/+$/, '')}/${fileName}`;
-    await new Promise<void>((resolve, reject) => {
-      // 'wx': create only; a file already there means it was sent before.
-      s.open(path, 'wx', (e, handle) => {
-        if (e) return reject(new HttpError(502, 'BANK_UPLOAD', `The bank didn’t accept ${fileName}: ${e.message}`));
-        s.write(handle, content, 0, content.length, 0, (we) => {
-          s.close(handle, (ce) => (we || ce ? reject(new HttpError(502, 'BANK_UPLOAD', `Sending ${fileName} failed part-way: ${(we ?? ce)!.message}`)) : resolve()));
+  let opened = false;
+  let timedOut = false;
+  let client: Client | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      client?.destroy();
+      reject(opened ? new BankUploadUncertain(`The bank stopped answering part-way through ${fileName}.`) : new HttpError(502, 'BANK_UPLOAD', `The bank didn’t answer in time; ${fileName} wasn’t sent.`));
+    }, uploadLimits.deadlineMs);
+  });
+  const work = (async () => {
+    const c = await connect(tenantId, link);
+    client = c;
+    // The deadline passed while connecting: hang up before anything is opened.
+    if (timedOut) {
+      c.destroy();
+      throw new HttpError(502, 'BANK_UPLOAD', `The bank didn’t answer in time; ${fileName} wasn’t sent.`);
+    }
+    try {
+      const s = await sftp(c);
+      const path = `${link.remoteDir.replace(/\/+$/, '')}/${fileName}`;
+      await new Promise<void>((resolve, reject) => {
+        c.once('close', () => reject(opened ? new BankUploadUncertain(`The connection to the bank closed part-way through ${fileName}.`) : new HttpError(502, 'BANK_UPLOAD', `The connection to the bank closed; ${fileName} wasn’t sent.`)));
+        // 'wx': create only; a file already there means it was sent before.
+        s.open(path, 'wx', (e, handle) => {
+          if (e) return reject(new HttpError(502, 'BANK_UPLOAD', `The bank didn’t accept ${fileName}: ${e.message}`));
+          opened = true;
+          s.write(handle, content, 0, content.length, 0, (we) => {
+            s.close(handle, (ce) => (we || ce ? reject(new BankUploadUncertain(`Sending ${fileName} failed part-way: ${(we ?? ce)!.message}`)) : resolve()));
+          });
         });
       });
-    });
+    } finally {
+      c.end();
+    }
+  })();
+  work.catch(() => undefined);
+  try {
+    await Promise.race([work, deadline]);
   } finally {
-    c.end();
+    clearTimeout(timer);
   }
 }
 
