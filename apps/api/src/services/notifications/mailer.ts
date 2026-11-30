@@ -212,6 +212,8 @@ const TEMPLATES: Record<string, { 'en-CA': Template; 'fr-CA': Template }> = {
     'fr-CA': (p) => ({
       subject: 'Une clé d’accès a été retirée de votre compte FlexcityHeadquarters',
       text: `Une clé d’accès (« ${p.name} ») a été retirée de votre compte FlexcityHeadquarters et tous vos autres appareils ont été déconnectés. Si ce n’était pas vous, changez votre mot de passe et avisez vos RH sans tarder.`,
+    }),
+  },
   data_exported: {
     'en-CA': (p) => ({
       subject: 'Your organization’s data was downloaded',
