@@ -14,7 +14,7 @@
     "submit": "Se connecter",
     "submitting": "Connexion…",
     "invalid": "Le courriel ou le mot de passe est incorrect. Après plusieurs essais, la connexion est suspendue un moment : réinitialisez votre mot de passe pour entrer tout de suite.",
-    "subtitle": "Utilisez le courriel que votre organisation a à son dossier.",
+    "subtitle": "Utilisez le courriel inscrit à votre dossier.",
     "locked": "Trop de tentatives. Ce compte est verrouillé pendant 15 minutes; réinitialisez votre mot de passe pour le débloquer tout de suite.",
     "tooMany": "Trop de tentatives de connexion depuis cet appareil. Patientez quelques minutes.",
     "forgot": "Mot de passe oublié?",
@@ -197,7 +197,7 @@
     "more": "Plus",
     "jobs": "Offres d’emploi",
     "headcount": "Dénombrement",
-    "headcountShort": "Compter",
+    "headcountShort": "Comptage",
     "people": "Suivi du personnel",
     "deck": "Rotation",
     "compliance": "Conformité",
@@ -2660,7 +2660,7 @@
     "title": "Dénombrement",
     "description": "Comptez les baigneurs pendant votre rotation. Touchez + et −, puis enregistrez. La personne suivante reprend à partir de votre compte.",
     "tabs": {
-      "count": "Compter",
+      "count": "Comptage",
       "report": "Rapport"
     },
     "noPools": "Aucun bassin configuré",

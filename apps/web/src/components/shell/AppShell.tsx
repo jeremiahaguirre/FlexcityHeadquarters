@@ -6,6 +6,8 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DEMO } from '@/lib/demo';
+import { localizedOrgName } from '@/lib/demoFrench';
 import { CityBrand, CoBrand, type Organization } from '@/components/CoBrand';
 import { LiveLogo } from '@/components/LiveLogo';
 import { Dialog } from '@/components/ui/Dialog';
@@ -37,8 +39,10 @@ function isActive(pathname: string, href: string) {
 }
 
 /** The signed-in frame: side menu on wide screens, tab bar plus "More" on phones, header with search, notifications and the user menu. Only menu items the person may use are shown. */
-export function AppShell({ children, organization }: { children: ReactNode; organization: Organization }) {
-  const { t } = useTranslation();
+export function AppShell({ children, organization: org }: { children: ReactNode; organization: Organization }) {
+  const { t, i18n } = useTranslation();
+  // The demo's sample city is named in the language on screen; a real organization keeps its own name.
+  const organization = DEMO ? { ...org, name: localizedOrgName(org.name, i18n.language) } : org;
   const { can, me } = useSession();
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
