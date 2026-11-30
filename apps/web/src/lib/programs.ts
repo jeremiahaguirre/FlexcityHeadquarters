@@ -77,6 +77,27 @@ export function levelBody(f: FormData) {
     active: f.get('active') === 'on',
   };
 }
+
+/** A bookable service's form as the API takes it: blanks clear the French name, descriptions and party limit. */
+export function serviceBody(f: FormData, daysOfWeek: number[]) {
+  const s = (k: string) => String(f.get(k) ?? '').trim();
+  return {
+    facilityId: s('facility'),
+    name: s('name'),
+    nameFr: s('nameFr') || null,
+    description: s('description') || null,
+    descriptionFr: s('descriptionFr') || null,
+    durationMinutes: Number(s('duration')),
+    priceCents: Math.round(Number(s('price').replace(',', '.')) * 100),
+    capacity: Number(s('capacity') || 1),
+    maxPartySize: s('party') ? Number(s('party')) : null,
+    daysOfWeek,
+    openMinute: toMinutes(s('open')),
+    closeMinute: toMinutes(s('close')),
+    leadDays: Number(s('lead') || 2),
+    active: f.get('active') === 'on',
+  };
+}
 /** The family form as the API takes it: blanks clear the address or emergency contact. */
 export function householdBody(f: FormData) {
   const s = (k: string) => String(f.get(k) ?? '').trim();

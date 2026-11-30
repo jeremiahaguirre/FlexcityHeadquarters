@@ -42,8 +42,8 @@ describe('access tokens', () => {
     expect(parts(t)[1]).toEqual({ tid: 'tenant-1', roles: ['STAFF'], sub: 'user-1', iat: now, exp: now + 60 });
   });
 
-  it('read back the same claims', async () => {
-    expect(await verifyAccessToken(await signAccessToken({ ...claims, aat: now, mfa: true, sup: 's' }))).toEqual({ ...claims, aat: now, mfa: true, sup: 's' });
+  it('read back the same claims, and the sessions version', async () => {
+    expect(await verifyAccessToken(await signAccessToken({ ...claims, aat: now, mfa: true, sup: 's', sv: 3 }))).toEqual({ ...claims, aat: now, mfa: true, sup: 's', sv: 3 });
     expect(await verifyAccessToken(await signAccessToken(claims))).toEqual({ ...claims, aat: undefined, mfa: false });
   });
 
