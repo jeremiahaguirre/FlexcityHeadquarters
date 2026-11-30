@@ -14,7 +14,7 @@
     "submit": "Se connecter",
     "submitting": "Connexion…",
     "invalid": "Le courriel ou le mot de passe est incorrect. Après plusieurs essais, la connexion est suspendue un moment : réinitialisez votre mot de passe pour entrer tout de suite.",
-    "subtitle": "Utilisez le courriel que votre organisation a à son dossier.",
+    "subtitle": "Utilisez le courriel inscrit à votre dossier.",
     "locked": "Trop de tentatives. Ce compte est verrouillé pendant 15 minutes; réinitialisez votre mot de passe pour le débloquer tout de suite.",
     "tooMany": "Trop de tentatives de connexion depuis cet appareil. Patientez quelques minutes.",
     "forgot": "Mot de passe oublié?",
@@ -197,7 +197,7 @@
     "more": "Plus",
     "jobs": "Offres d’emploi",
     "headcount": "Dénombrement",
-    "headcountShort": "Compter",
+    "headcountShort": "Comptage",
     "people": "Suivi du personnel",
     "deck": "Rotation",
     "compliance": "Conformité",
@@ -472,6 +472,8 @@
     "NO_PASSKEY": "Aucune clé d’accès sur ce compte.",
     "TOO_MANY_PASSKEYS": "Retirez une clé d’accès avant d’en ajouter une autre.",
     "MFA_REQUIRED": "Votre organisation exige une clé d’accès pour ce compte.",
+    "MFA_CODE_FIRST": "Confirmez d’abord avec un code de connexion, puis ajoutez une clé d’accès.",
+    "SESSION_ENDED": "Cette session a été déconnectée parce que le mot de passe a changé ou qu’une clé d’accès a été retirée. Reconnectez-vous.",
     "WHOLE_ORGANIZATION_ONLY": "Ce réglage vaut pour toute l’organisation et revient à une personne dont l’accès n’est pas limité à un service.",
     "HR_ONLY": "Seul un administrateur RH peut faire ceci.",
     "SUPPORT_NOT_RECORDS": "Les dossiers individuels ne font pas partie de l’accès du soutien FH.",
@@ -790,7 +792,18 @@
     "TOO_MANY_HOLIDAYS": "Une organisation peut garder jusqu’à 100 jours fériés et jours de fermeture.",
     "UNTIL_BEFORE_START": "La dernière année est avant la première date.",
     "NTH_WEEKDAY_FIFTH": "Un cinquième jour de semaine du mois n’existe pas chaque année. Choisissez plutôt « dernier jour de semaine du mois ».",
-    "NOT_LAST_WEEKDAY": "Pour « dernier jour de semaine du mois », choisissez une date qui est le dernier de ces jours de semaine de son mois."
+    "NOT_LAST_WEEKDAY": "Pour « dernier jour de semaine du mois », choisissez une date qui est le dernier de ces jours de semaine de son mois.",
+    "BOOKING_OVER": "Cette réservation a déjà eu lieu.",
+    "OWN_PAY_RATE": "Vous ne pouvez pas fixer ni modifier votre propre taux de rémunération. Un autre administrateur doit le faire.",
+    "NOT_SENDING": "Cet envoi a déjà été réglé.",
+    "BANK_SEND_UNCONFIRMED": "La banque a reçu le fichier, mais l’envoi n’a pas pu être inscrit. Il reste marqué « envoi en cours » : vérifiez auprès de la banque, puis inscrivez sa réponse.",
+    "SEND_IN_PROGRESS": "Ce fichier est peut-être encore en route vers la banque. Vérifiez plus tard.",
+    "RATE_AFTER_END": "Le début doit être au plus tard le dernier jour de ce taux.",
+    "RATE_ORDER": "Cette date de début chevaucherait un autre taux pour ce poste.",
+    "RATE_BELOW_MINIMUM": "Ce taux est inférieur à tout salaire minimum au Canada. Vérifiez le montant.",
+    "RUN_CHANGED": "Cette paie a changé pendant que vous l’annuliez. Ouvrez-la de nouveau.",
+    "RUN_SENT_TO_BANK": "Le fichier de dépôt de cette paie a été envoyé à la banque; elle ne peut donc pas être annulée. Corrigez-la à la prochaine paie.",
+    "PERIOD_PAID": "Ceci est dans une période de paie déjà approuvée ou payée. Corrigez-le avec un élément ponctuel sur la prochaine paie."
   },
   "timeclock": {
     "title": "Horodateur",
@@ -1338,7 +1351,15 @@
     },
     "phone": "Téléphone",
     "seniorityHours": "Heures d’ancienneté",
-    "seniorityHoursHint": "Utilisées là où l’ancienneté se compte en heures (rondes de soumissions, heures supplémentaires, rappels)."
+    "seniorityHoursHint": "Utilisées là où l’ancienneté se compte en heures (rondes de soumissions, heures supplémentaires, rappels).",
+    "rateCorrected": "Taux corrigé.",
+    "correctInstead": "Le corriger plutôt",
+    "correctRate": "Corriger le taux de {{position}}",
+    "correctRateHelp": "Pour un taux mal saisi. Une augmentation est un nouveau taux. La paie déjà approuvée ou versée à ce taux se corrige plutôt avec un élément ponctuel.",
+    "removeRate": "Retirer ce taux",
+    "rateReasonHint": "Conservée dans le journal d’audit.",
+    "removeRateHelp": "Le taux précédent, s’il y en a un, s’applique à sa place.",
+    "rateRemoved": "Taux retiré."
   },
   "payroll": {
     "title": "Paie",
@@ -1564,8 +1585,18 @@
       "pgpShort": "chiffré PGP",
       "status": {
         "SENT": "Envoyé",
-        "FAILED": "Échec"
-      }
+        "FAILED": "Échec",
+        "SENDING": "Envoi en cours"
+      },
+      "resolve": "Inscrire la réponse de la banque",
+      "resolveHelp": "Ce fichier s’est peut-être rendu à la banque, ou non. Vérifiez d’abord auprès de la banque : l’inscrire comme reçu empêche d’annuler ou de renvoyer la paie; inscrire qu’il n’a pas été reçu permet de l’envoyer de nouveau.",
+      "resolveOutcome": "Réponse de la banque",
+      "resolveSent": "La banque a le fichier",
+      "resolveFailed": "La banque ne l’a pas",
+      "resolveReason": "Comment vous avez vérifié",
+      "resolvePlaceholder": "Appel à la ligne paie de la banque; elle a le fichier 0003",
+      "resolved": "Inscrit.",
+      "stillSending": "Ce fichier est peut-être encore en route vers la banque. Vous pourrez inscrire la réponse de la banque après {{time}}."
     },
     "employerPaid": "Payé par votre employeur : {{list}}",
     "taxableBenefit": "avantage imposable",
@@ -1827,7 +1858,15 @@
       }
     },
     "saveAll": "Enregistrer les paramètres de paie",
-    "saveAllHint": "Enregistre toutes les cartes de cette page, sauf la connexion bancaire."
+    "saveAllHint": "Enregistre toutes les cartes de cette page, sauf la connexion bancaire.",
+    "former": {
+      "show": "Afficher les personnes parties ou mises à pied",
+      "INACTIVE": "mise à pied",
+      "TERMINATED": "partie"
+    },
+    "voidEffects": "Les demandes de remboursement payées par cette paie redeviennent approuvées, pour la prochaine paie. Les éléments ponctuels restent sur la paie annulée : ajoutez-les de nouveau à la nouvelle.",
+    "voidClaimsKept_one": "Son fichier de dépôt a été téléchargé; {{count}} demande de remboursement reste donc payée. Si elle n’a pas été payée, ajoutez-la comme remboursement ponctuel à la prochaine paie.",
+    "voidClaimsKept_other": "Son fichier de dépôt a été téléchargé; {{count}} demandes de remboursement restent donc payées. Si elles n’ont pas été payées, ajoutez-les comme remboursements ponctuels à la prochaine paie."
   },
   "settings": {
     "title": "Paramètres",
@@ -2665,7 +2704,7 @@
     "title": "Dénombrement",
     "description": "Comptez les baigneurs pendant votre rotation. Touchez + et −, puis enregistrez. La personne suivante reprend à partir de votre compte.",
     "tabs": {
-      "count": "Compter",
+      "count": "Comptage",
       "report": "Rapport"
     },
     "noPools": "Aucun bassin configuré",
@@ -3640,6 +3679,7 @@
     "title": "Confirmez avec votre clé d’accès",
     "help": "Votre organisation exige une clé d’accès pour votre compte, en plus de votre mot de passe. C’est le verrouillage que vous utilisez déjà sur cet appareil : Face ID, empreinte digitale, Windows Hello ou NIP.",
     "setUpHelp": "Vous n’avez pas encore de clé d’accès. Configurez-en une sur cet appareil maintenant; vous l’utiliserez ensuite à chaque connexion.",
+    "codeThenPasskey": "Confirmez avec un code qui vous est envoyé. Une fois connecté, vous pourrez ajouter une clé d’accès dans votre profil et l’utiliser la prochaine fois.",
     "use": "Utiliser ma clé d’accès",
     "setUp": "Configurer une clé d’accès sur cet appareil",
     "signOut": "Se déconnecter",
@@ -4317,7 +4357,34 @@
     "capacity": "En même temps",
     "capacityHint": "p. ex. 2 salles de fête",
     "party": "Nombre maximal de personnes",
-    "serviceAdded": "Espace réservable ajouté"
+    "serviceAdded": "Espace réservable ajouté",
+    "serviceSaved": "Service enregistré",
+    "editService": "Modifier le service",
+    "editServiceOne": "Modifier {{name}}",
+    "editServiceHelp": "Les nouveaux prix et horaires s’appliquent aux réservations faites à partir de maintenant.",
+    "descriptionFr": "Description en français",
+    "bookable": "Réservable en ligne",
+    "bookableHelp": "Décochez pour le retirer de la page publique, par exemple pendant des rénovations. Les réservations déjà faites restent.",
+    "offline": "Non réservable",
+    "cancelBooking": "Annuler la réservation",
+    "note": "Note à la personne",
+    "noteHint": "Envoyée avec le courriel : pourquoi, et ce qu’elle peut faire à la place.",
+    "noteHintConfirm": "Facultatif. Envoyée avec la confirmation, p. ex. arriver 10 minutes à l’avance.",
+    "decideTitle": {
+      "CONFIRMED": "Confirmer {{service}}",
+      "DECLINED": "Refuser {{service}}",
+      "CANCELLED": "Annuler {{service}}"
+    },
+    "decideAction": {
+      "CONFIRMED": "Confirmer et envoyer le courriel",
+      "DECLINED": "Refuser et envoyer le courriel",
+      "CANCELLED": "Annuler et envoyer le courriel"
+    },
+    "done": {
+      "CONFIRMED": "Réservation confirmée",
+      "DECLINED": "Réservation refusée",
+      "CANCELLED": "Réservation annulée; la plage est de nouveau libre"
+    }
   },
   "signup": {
     "title": "Inscriptions : {{org}}",
@@ -6148,7 +6215,9 @@
     "untilHint": "Laissez vide pour l’afficher jusqu’à ce que vous la terminiez.",
     "pin": "L’épingler en haut",
     "post": "Publier",
-    "posted": "Annonce publiée; le personnel a été avisé"
+    "posted": "Annonce publiée; le personnel a été avisé",
+    "nothingYet": "Aucune annonce pour le moment.",
+    "pageHelp": "Les avis de votre organisation, du plus récent au plus ancien. Ceux que vous avez lus restent ici pour les relire."
   },
   "t4a": {
     "title": "Feuillets T4A de {{year}}",

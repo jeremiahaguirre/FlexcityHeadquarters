@@ -7,7 +7,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { HttpError, forbidden } from '../lib/errors.js';
 import type { Permission } from './permissions.js';
 import { type SsoStrength, verifyAccessToken } from './tokens.js';
-import { CUSTOM_ROLE_PERMISSIONS, type Scope, customAccess, scopeOf, stillActive, wholeOrganizationPermissions } from '../services/people/customRoles.js';
+import { CUSTOM_ROLE_PERMISSIONS, type Scope, customAccess, scopeOf, sessionState, stillActive, wholeOrganizationPermissions } from '../services/people/customRoles.js';
 import { managedScope } from '../services/people/departments.js';
 import { type FeatureKey, tenantFeatures, tenantSettings, withoutDisabled } from '../services/platform/features.js';
 import { permissionsWithOverrides } from '../services/platform/roleOverrides.js';
@@ -35,6 +35,8 @@ export interface AuthContext {
   passkeyRequired: boolean;
   /** What single sign-on proved, if this is an SSO session no passkey has confirmed yet. */
   ssoStrength?: SsoStrength;
+  /** The sessions version the access token carries (User.sessionsVersion); a re-issued token keeps it. */
+  sessionsVersion?: number;
   /** Where supervisory capabilities reach: null = the whole organization, else a department. */
   scope: Scope;
   /** The permissions held for the whole organization (empty when scope isn't null): requireWholeOrganization. */
@@ -117,9 +119,13 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       throw new HttpError(401, 'UNAUTHENTICATED', 'Invalid or expired access token');
     });
     if (req.tenantId && req.tenantId !== claims.tid) throw forbidden('Token does not belong to this organization');
-    const [{ features, overrides, mfaRoles, billing, disabledAt, exportUntil }, custom, ok, managed] = await Promise.all([tenantSettings(claims.tid), customAccess(claims.tid, claims.sub), stillActive(claims.tid, claims.sub), managedScope(claims.tid, claims.sub)]);
+    const [{ features, overrides, mfaRoles, billing, disabledAt, exportUntil }, custom, person, managed] = await Promise.all([tenantSettings(claims.tid), customAccess(claims.tid, claims.sub), sessionState(claims.tid, claims.sub), managedScope(claims.tid, claims.sub)]);
     // Terminated, deactivated or restricted people lose access at once, not when their token expires.
-    if (!ok) throw new HttpError(401, 'ACCOUNT_INACTIVE', 'This account is no longer active.');
+    if (!person.ok) throw new HttpError(401, 'ACCOUNT_INACTIVE', 'This account is no longer active.');
+    // So do sessions ended by a password change, a passkey removal or a reset (SEC-31): a token from
+    // before then carries an older version and stops working. The session that made the change
+    // refreshes for a new one (a refresh reads the version under the same lock as the change).
+    if ((claims.sv ?? 0) !== person.version) throw new HttpError(401, 'SESSION_ENDED', 'This session was signed out. Sign in again.');
     // Each role's permissions after the city's Dev console overrides, plus custom roles.
     const builtIn = permissionsWithOverrides(claims.roles, overrides);
     const granted = new Set([...builtIn, ...custom.perms]);
@@ -149,6 +155,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       mfaPending,
       passkeyRequired,
       ...(claims.sso ? { ssoStrength: claims.sso } : {}),
+      sessionsVersion: claims.sv ?? 0,
       scope,
       wholeOrg: wholeOrganizationPermissions(builtIn, custom, scope, claims.roles),
     };
