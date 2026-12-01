@@ -567,6 +567,9 @@ model User {
   adultConfirmedNote String?
   /// Identity-provider subject this account is bound to after its first single sign-on ("issuer|subject").
   ssoSubject         String?
+  /// When the link above last met the linking rule (SEC-06): set when it is made, or when the daily
+  /// check keeps a link made before the rule (services/auth/ssoLinks.ts). Null: not checked yet.
+  ssoLinkCheckedAt   DateTime? @db.Timestamptz(3)
   /// A new sign-in email waiting for the person to confirm it from that address (services/people/emailChange.ts).
   pendingEmail       String?
   pendingEmailAt     DateTime? @db.Timestamptz(3)
