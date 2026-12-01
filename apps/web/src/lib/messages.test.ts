@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type ChatMessage, mergeMessages } from './messages';
+import { type ChatMessage, applyLatestPage, mergeMessages } from './messages';
 
 const msg = (n: number, over: Partial<ChatMessage> = {}): ChatMessage => ({
   id: `m${n}`,
@@ -35,5 +35,22 @@ describe('the messages a conversation keeps on screen', () => {
 
   it('orders by time, then id, whatever order pages arrive in', () => {
     expect(ids(mergeMessages(range(6, 8), range(1, 5)))).toEqual(ids(range(1, 8)));
+  });
+});
+
+describe('a refreshed latest page that no longer meets what is on screen', () => {
+  it('starts over from that page, with earlier messages still reachable, instead of leaving a silent gap', () => {
+    // Showing 151–200; while offline 201–260 arrive; the reconnect refresh returns 211–260 (more above).
+    const kept = applyLatestPage({ messages: [], more: null }, { messages: range(151, 200), more: true });
+    const next = applyLatestPage(kept, { messages: range(211, 260), more: true });
+    expect(ids(next.messages)).toEqual(ids(range(211, 260)));
+    expect(next.more).toBe(true);
+  });
+
+  it('merges a page that overlaps, keeping what was loaded earlier and whether there is more above', () => {
+    const loaded = { messages: range(1, 100), more: false };
+    const next = applyLatestPage(loaded, { messages: range(54, 103), more: true });
+    expect(ids(next.messages)).toEqual(ids(range(1, 103)));
+    expect(next.more).toBe(false);
   });
 });

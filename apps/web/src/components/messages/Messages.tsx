@@ -18,7 +18,7 @@ import { useToast } from '@/components/ui/Toast';
 import { api, apiDownload, saveBlob } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { formatClock, formatDate, formatInstant, formatSpan, formatTimeRange, localDateKey } from '@/lib/format';
-import { type ChatMessage, type ConversationDetail, type ConversationSummary, type Directory, MAX_FILE_BYTES, MAX_TEXT, conversationTitle, mergeMessages, readFile, seenBy, startsGroup } from '@/lib/messages';
+import { type ChatMessage, type ConversationDetail, type ConversationSummary, type Directory, MAX_FILE_BYTES, MAX_TEXT, conversationTitle, applyLatestPage, mergeMessages, readFile, seenBy, startsGroup } from '@/lib/messages';
 import { useSession } from '@/lib/session';
 import { useLiveChange } from '@/lib/useLiveChange';
 import { useAction, useQuery } from '@/lib/useQuery';
@@ -149,14 +149,17 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack: () => void; onC
   const mine = kept.id === id ? kept : { id, messages: [], more: null };
   const [loadingOlder, setLoadingOlder] = useState(false);
   const keepFromBottom = useRef<number | null>(null);
+  // Earlier pages (and a re-read around an edit) merge in.
   const keep = (fresh: ChatMessage[], more?: boolean) =>
     setKept((k) => (k.id === id ? { id, messages: mergeMessages(k.messages, fresh), more: more ?? k.more } : { id, messages: mergeMessages([], fresh), more: more ?? null }));
+  // The latest page: merged in, or started over from if it no longer meets what is kept.
   useEffect(() => {
-    if (c) keep(c.messages);
+    if (c) setKept((k) => ({ id, ...applyLatestPage(k.id === id ? k : { messages: [], more: null }, c) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [c]);
-  const shown = mergeMessages(mine.messages, c?.messages ?? []);
-  const moreAbove = mine.more ?? !!c?.more;
+  const view = c ? applyLatestPage(mine, c) : { messages: mine.messages, more: mine.more ?? false };
+  const shown = view.messages;
+  const moreAbove = view.more;
   async function loadOlder() {
     const first = shown[0];
     if (!first || loadingOlder) return;
