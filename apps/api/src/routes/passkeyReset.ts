@@ -40,8 +40,9 @@ passkeyResetRouter.post(
     const raw = req.cookies?.[COOKIE] as string | undefined;
     const removed = await withTenant(a.tenantId, async (tx) => {
       const n = await usePasskeyReset(tx, a, token, sha256);
-      // Like a confirmed code: enough to set up a first passkey, never the factor itself.
-      if (raw) await markReauthenticated(tx, raw, new Date(), true);
+      // Like a confirmed code: enough to set up a first passkey, never the factor itself. Marked on this
+      // browser's session so a refresh keeps it; with no session cookie there is nothing to mark.
+      await markReauthenticated(tx, raw ?? '', new Date(), true);
       return n;
     });
     res.json({ removed, accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: true, ...(a.ssoStrength ? { sso: a.ssoStrength } : {}), sv: a.sessionsVersion }) });
