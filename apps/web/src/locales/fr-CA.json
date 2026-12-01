@@ -4359,6 +4359,7 @@
     "scheduleLocked": "Des personnes sont inscrites : les jours et les dates restent tels quels, car leur présence et ce qu’elles ont payé en dépendent. Ajoutez un nouveau groupe pour un nouvel horaire."
   },
   "members": {
+    "otherFamily": "Une autre famille a inscrit ce nom : vérifiez auprès des deux avant de prendre le paiement",
     "title": "Services aux membres",
     "description": "Familles au dossier, inscriptions aux cours, clubs et camps de toutes les installations, abonnements, entrées et cartes.",
     "dropIn": "Entrée ou carte",

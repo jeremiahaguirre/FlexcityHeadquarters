@@ -165,12 +165,15 @@ publicSignupRouter.post(
       // The same person in the same program twice (a double click, a second parent).
       const swimmerName = `${b.participant.firstName} ${b.participant.lastName}`;
       const email = b.guardian.email.toLowerCase();
-      const dup = await tx.lessonEnrollment.findFirst({ where: { classId: set.id, swimmerName: { equals: swimmerName, mode: 'insensitive' }, status: { not: 'CANCELLED' }, source: 'ONLINE' } });
-      // Only the family already on file is told the person is registered: the form must never confirm
-      // to a stranger that a named child is in a given class (SEC-27). Anyone else's sign-up goes
-      // ahead like any other, so the answer, the email and the spots left are the same either way,
-      // and staff see a note on it to check with both families.
-      const onFile = dup?.householdId ? await tx.member.findFirst({ where: { householdId: dup.householdId, email: { equals: email, mode: 'insensitive' } }, select: { id: true } }) : null;
+      const dups = await tx.lessonEnrollment.findMany({ where: { classId: set.id, swimmerName: { equals: swimmerName, mode: 'insensitive' }, status: { not: 'CANCELLED' }, source: 'ONLINE' }, orderBy: { createdAt: 'asc' } });
+      // Only a family already on file is told the person is registered: the form must never confirm
+      // to a stranger that a named child is in a given class (SEC-27). "On file" means a member of the
+      // household of ANY enrolment with that name, so a stranger's own earlier try answers the same
+      // way whether or not someone else registered the name too. Anyone else's sign-up goes ahead
+      // like any other (the same answer, email and spots left), and staff see it flagged.
+      const households = dups.map((d) => d.householdId).filter((x): x is string => !!x);
+      const onFile = households.length ? await tx.member.findFirst({ where: { householdId: { in: households }, email: { equals: email, mode: 'insensitive' } }, select: { householdId: true } }) : null;
+      const dup = onFile ? dups.find((d) => d.householdId === onFile.householdId) : dups[0];
       if (dup && onFile) {
         await tx.emailOutbox.create({ data: { tenantId: req.tenantId!, toEmail: email, template: 'signup_already_registered', locale: b.locale, params: { organization: s.name, participant: swimmerName, set: set.name, campaign: b.locale === 'fr-CA' && c.nameFr ? c.nameFr : c.name } } });
         await audit(tx, { tenantId: req.tenantId!, actorId: null, action: 'registration.online_duplicate', entity: 'LessonEnrollment', entityId: dup.id, after: { setId: set.id } });
@@ -178,7 +181,7 @@ publicSignupRouter.post(
         return { reference: reference('R'), status: enrolledNow >= set.maxSwimmers ? 'WAITLISTED' : 'ENROLLED', priceCents: set.priceCents ?? 0 };
       }
       const household = await tx.household.create({
-        data: { tenantId: req.tenantId!, name: b.guardian.lastName, address: b.address || null, emergencyName: b.emergency.name, emergencyPhone: b.emergency.phone, source: 'ONLINE', notes: `Signed up online ${now.toISOString().slice(0, 10)}; terms and privacy accepted; confirmed ${majorityAge} or older${b.participant.self ? '' : '; parent or guardian consent given for the child'}${b.consents.photo ? '; photo consent given' : ''}.${dup ? ` Check before confirming: ${swimmerName} is already registered in this program by another family (reference ${dup.reference ?? 'none'}).` : ''}` },
+        data: { tenantId: req.tenantId!, name: b.guardian.lastName, address: b.address || null, emergencyName: b.emergency.name, emergencyPhone: b.emergency.phone, source: 'ONLINE', notes: `Signed up online ${now.toISOString().slice(0, 10)}; terms and privacy accepted; confirmed ${majorityAge} or older${b.participant.self ? '' : '; parent or guardian consent given for the child'}${b.consents.photo ? '; photo consent given' : ''}.` },
       });
       if (dup) await audit(tx, { tenantId: req.tenantId!, actorId: null, action: 'registration.online_duplicate_other_family', entity: 'LessonEnrollment', entityId: dup.id, after: { setId: set.id, householdId: household.id } });
       const guardian = await tx.member.create({ data: { tenantId: req.tenantId!, householdId: household.id, role: b.participant.self ? 'ADULT' : 'GUARDIAN', firstName: b.guardian.firstName, lastName: b.guardian.lastName, email: b.guardian.email.toLowerCase(), phone: b.guardian.phone, ...(b.participant.self ? { dateOfBirth: new Date(b.participant.dateOfBirth), safetyNote: b.participant.safetyNote || null, photoConsent: b.consents.photo } : {}) } });
@@ -461,7 +464,16 @@ signupRouter.get(
       const desk = await tx.lessonEnrollment.findMany({ where: { id: { in: unpaid.map((u) => u.id) } }, include: { lessonClass: true } });
       const paid = new Set((await tx.sale.findMany({ where: { enrollmentId: { in: online.map((e) => e.id) }, refundedAt: null }, select: { enrollmentId: true } })).map((p) => p.enrollmentId));
       const list = [...online, ...desk].sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime());
-      return list.map((e) => ({ id: e.id, reference: e.reference, source: e.source, swimmerName: e.swimmerName, householdId: e.householdId, status: e.status, priceCents: e.priceCents, set: e.lessonClass.name, createdAt: e.createdAt, paid: paid.has(e.id) }));
+      // The same name in the same program from more than one family (SEC-27): a second parent, or
+      // someone who shouldn't be signing the child up. Staff check with both before taking payment.
+      const same = await tx.lessonEnrollment.findMany({ where: { source: 'ONLINE', status: { not: 'CANCELLED' }, classId: { in: [...new Set(online.map((e) => e.classId))] } }, select: { classId: true, swimmerName: true, householdId: true } });
+      const families = new Map<string, Set<string | null>>();
+      for (const e of same) {
+        const k = `${e.classId}|${e.swimmerName.toLowerCase()}`;
+        families.set(k, (families.get(k) ?? new Set()).add(e.householdId));
+      }
+      const otherFamily = (e: { source: string; classId: string; swimmerName: string }) => e.source === 'ONLINE' && (families.get(`${e.classId}|${e.swimmerName.toLowerCase()}`)?.size ?? 0) > 1;
+      return list.map((e) => ({ id: e.id, reference: e.reference, source: e.source, swimmerName: e.swimmerName, householdId: e.householdId, status: e.status, priceCents: e.priceCents, set: e.lessonClass.name, createdAt: e.createdAt, paid: paid.has(e.id), otherFamily: otherFamily(e) }));
     });
     res.json(out);
   }),

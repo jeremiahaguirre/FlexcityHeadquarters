@@ -4359,6 +4359,7 @@
     "scheduleLocked": "People are registered, so the days and dates stay as they are: their attendance and what they paid for follow them. Add a new set for a new schedule."
   },
   "members": {
+    "otherFamily": "Another family signed up this name: check with both before taking payment",
     "title": "Member services",
     "description": "Families on file, registrations for lessons, clubs and camps at any facility, memberships, drop-ins and passes.",
     "dropIn": "Drop-in or pass",
