@@ -401,7 +401,7 @@ export async function finishSso(tenantId: string, sub: string, p: State['p'], ra
     // Whoever controls the provider can assert any email (SEC-06): an administrator's account is
     // linked only from their own recent sign-in with a second factor, never by the provider's word.
     if (!user.ssoSubject && mustLinkFirst(user.roles) && st.lu !== user.id) return { refused: 'SSO_LINK_FIRST', userId: user.id };
-    if (!user.ssoSubject) await tx.user.update({ where: { id: user.id }, data: { ssoSubject: who.subject } });
+    if (!user.ssoSubject) await tx.user.update({ where: { id: user.id }, data: { ssoSubject: who.subject, ssoLinkCheckedAt: new Date() } });
     await tx.ssoConnection.update({ where: { id: c.id }, data: { lastUsedAt: new Date() } });
     const { mfa, passkeyRequired, strength } = factor;
     await audit(tx, { tenantId, actorId: user.id, action: 'auth.sso', entity: 'SsoConnection', entityId: c.id, after: { protocol: p, mfa, passkeyRequired, phishingResistant: who.phishingResistant, strength } });

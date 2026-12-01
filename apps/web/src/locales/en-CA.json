@@ -301,6 +301,8 @@
     "EMPLOYEE": "General employee"
   },
   "notifications": {
+    "sso_link_cleared": "Your account was unlinked from your organization’s single sign-on, because the link was made before a safer rule. Sign in with your password and a second factor, then use single sign-on again to link it.",
+    "staff_sso_link_cleared": "{{name}}’s account was unlinked from single sign-on: the link was made before the current linking rule. They link it again on their next single sign-on.",
     "generic": "You have a new update.",
     "shift_available": "A shift you can take was posted to the board.",
     "shift_assigned": "A shift was added to your schedule.",
