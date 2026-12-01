@@ -51,6 +51,17 @@ export interface ConversationDetail extends Omit<ConversationSummary, 'unread' |
 export interface DirectoryPerson { id: string; name: string; direct: boolean; group: boolean; hr: boolean }
 export interface Directory { people: DirectoryPerson[]; canGroup: boolean; departments: Array<{ id: string; name: string; nameFr: string | null }> }
 
+/**
+ * The messages a conversation shows: everything already on screen, with any fresher copy of a message
+ * (edited, removed) replacing it by id, oldest first. The latest page refreshes into this, so messages
+ * it no longer holds (pushed off by new ones, or loaded with "Load earlier") stay.
+ */
+export function mergeMessages(kept: readonly ChatMessage[], fresh: readonly ChatMessage[]): ChatMessage[] {
+  const byId = new Map(kept.map((m) => [m.id, m]));
+  for (const m of fresh) byId.set(m.id, m);
+  return [...byId.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+}
+
 export const MAX_TEXT = 2000;
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 

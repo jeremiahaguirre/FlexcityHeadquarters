@@ -18,7 +18,7 @@ import { useToast } from '@/components/ui/Toast';
 import { api, apiDownload, saveBlob } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { formatClock, formatDate, formatInstant, formatSpan, formatTimeRange, localDateKey } from '@/lib/format';
-import { type ChatMessage, type ConversationDetail, type ConversationSummary, type Directory, MAX_FILE_BYTES, MAX_TEXT, conversationTitle, readFile, seenBy, startsGroup } from '@/lib/messages';
+import { type ChatMessage, type ConversationDetail, type ConversationSummary, type Directory, MAX_FILE_BYTES, MAX_TEXT, conversationTitle, mergeMessages, readFile, seenBy, startsGroup } from '@/lib/messages';
 import { useSession } from '@/lib/session';
 import { useLiveChange } from '@/lib/useLiveChange';
 import { useAction, useQuery } from '@/lib/useQuery';
@@ -143,14 +143,20 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack: () => void; onC
   const fileRef = useRef<HTMLInputElement>(null);
   const c = q.data;
   const lastId = c?.messages.at(-1)?.id;
-  // Earlier pages, loaded on request (?before=), kept above the latest page as it refreshes.
-  const [older, setOlder] = useState<{ messages: ChatMessage[]; more: boolean } | null>(null);
+  // Every message shown so far in this conversation, by id: the latest page refreshes into it in place,
+  // and messages it no longer holds (pushed off by new ones, or loaded with "Load earlier") stay.
+  const [kept, setKept] = useState<{ id: string; messages: ChatMessage[]; more: boolean | null }>({ id, messages: [], more: null });
+  const mine = kept.id === id ? kept : { id, messages: [], more: null };
   const [loadingOlder, setLoadingOlder] = useState(false);
   const keepFromBottom = useRef<number | null>(null);
-  useEffect(() => setOlder(null), [id]);
-  const newest = c?.messages ?? [];
-  const shown = older ? [...older.messages.filter((m) => !newest.some((n) => n.id === m.id)), ...newest] : newest;
-  const moreAbove = older ? older.more : !!c?.more;
+  const keep = (fresh: ChatMessage[], more?: boolean) =>
+    setKept((k) => (k.id === id ? { id, messages: mergeMessages(k.messages, fresh), more: more ?? k.more } : { id, messages: mergeMessages([], fresh), more: more ?? null }));
+  useEffect(() => {
+    if (c) keep(c.messages);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [c]);
+  const shown = mergeMessages(mine.messages, c?.messages ?? []);
+  const moreAbove = mine.more ?? !!c?.more;
   async function loadOlder() {
     const first = shown[0];
     if (!first || loadingOlder) return;
@@ -159,11 +165,21 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack: () => void; onC
       const page = await api<ConversationDetail>(`/api/messages/conversations/${id}?before=${encodeURIComponent(first.createdAt)}`);
       const el = scroller.current;
       keepFromBottom.current = el ? el.scrollHeight - el.scrollTop : null;
-      setOlder((o) => ({ messages: [...page.messages, ...(o?.messages ?? [])], more: page.more }));
+      keep(page.messages, page.more);
     } catch {
       toast(t('common.error'), 'warn');
     } finally {
       setLoadingOlder(false);
+    }
+  }
+  /** After editing or removing a message that is on an earlier page, read that page again. */
+  async function refreshAround(m: ChatMessage | undefined) {
+    if (!m || c?.messages.some((x) => x.id === m.id)) return;
+    try {
+      const page = await api<ConversationDetail>(`/api/messages/conversations/${id}?before=${encodeURIComponent(new Date(Date.parse(m.createdAt) + 1).toISOString())}`);
+      keep(page.messages);
+    } catch {
+      /* the latest page still refreshed */
     }
   }
   // After earlier messages are added above, keep the reader where they were.
@@ -173,7 +189,7 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack: () => void; onC
       el.scrollTop = el.scrollHeight - keepFromBottom.current;
       keepFromBottom.current = null;
     }
-  }, [older]);
+  }, [kept]);
 
   useLiveChange('messages', () => void q.reload());
   // Someone read it: the "seen by" line (the API sends this topic, not 'messages', for read receipts).
@@ -204,11 +220,13 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack: () => void; onC
       ? await run('send', () => api(`/api/messages/${editing}`, { method: 'PATCH', body: { text: body } }))
       : await run('send', () => api(`/api/messages/conversations/${id}/messages`, { method: 'POST', body: { text: body, attachment } }));
     if (r !== undefined) {
+      const edited = editing ? shown.find((m) => m.id === editing) : undefined;
       setText('');
       setFile(null);
       setEditing(null);
       if (fileRef.current) fileRef.current.value = '';
       await q.reload();
+      await refreshAround(edited);
       onChanged();
     }
   }
@@ -258,7 +276,7 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack: () => void; onC
               <li key={m.id} className={cn('group flex flex-col', m.mine ? 'items-end' : 'items-start', first ? 'mt-3' : '')}>
                 {first ? <p className="mb-1 px-1 text-caption text-muted">{m.mine ? t('messages.you') : m.author ?? t('messages.formerMember')} · {formatClock(m.createdAt, lng)}</p> : null}
                 <div className="flex max-w-[min(85%,36rem)] items-end gap-1">
-                  {m.mine && !readOnly && !m.removed ? <MessageMenu open={menu === m.id} onToggle={() => setMenu(menu === m.id ? null : m.id)} canEdit={m.canEdit} onEdit={() => { setEditing(m.id); setText(m.text ?? ''); setMenu(null); }} onRemove={() => { setMenu(null); void run('rm', () => api(`/api/messages/${m.id}`, { method: 'DELETE' }), t('messages.removedOk')).then(() => q.reload()); }} /> : null}
+                  {m.mine && !readOnly && !m.removed ? <MessageMenu open={menu === m.id} onToggle={() => setMenu(menu === m.id ? null : m.id)} canEdit={m.canEdit} onEdit={() => { setEditing(m.id); setText(m.text ?? ''); setMenu(null); }} onRemove={() => { setMenu(null); void run('rm', () => api(`/api/messages/${m.id}`, { method: 'DELETE' }), t('messages.removedOk')).then(async () => { await q.reload(); await refreshAround(m); }); }} /> : null}
                   <div className={cn('min-w-0 rounded-2xl px-3.5 py-2 text-body', m.removed ? 'border border-dashed border-line bg-transparent italic text-muted' : m.mine ? 'bg-brand text-brand-contrast' : 'bg-surface text-ink')}>
                     {m.removed && !m.text ? t('messages.removed') : (
                       <>
