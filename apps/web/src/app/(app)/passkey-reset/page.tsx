@@ -26,7 +26,7 @@ export default function PasskeyResetPage() {
     const token = new URLSearchParams(window.location.search).get('token') ?? '';
     // The link isn't kept in the address bar or history once read.
     window.history.replaceState(null, '', '/passkey-reset');
-    api<{ accessToken: string }>('/api/me/passkey-reset', { method: 'POST', body: { token } }).then(
+    api<{ accessToken: string }>('/api/auth/passkey-reset', { method: 'POST', body: { token } }).then(
       (r) => {
         setAccessToken(r.accessToken);
         setState('ready');

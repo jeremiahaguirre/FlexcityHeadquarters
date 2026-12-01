@@ -23,6 +23,7 @@ import { platformRouter } from './routes/platform/index.js';
 import { marketingRouter } from './routes/marketing.js';
 import { emailPrefsRouter } from './routes/emailPrefs.js';
 import { passkeyAuthRouter } from './routes/passkeys.js';
+import { passkeyResetUseRouter } from './routes/passkeyReset.js';
 import { mfaCodeRouter } from './routes/mfaCodes.js';
 import { publicLogoRouter } from './routes/publicLogo.js';
 import { publicCalendarRouter } from './routes/calendar.js';
@@ -88,7 +89,7 @@ export function createApp() {
   app.use('/api', publicCalendarRouter);
   // Facility kiosks (shared tablets) present their own device secret, not a person's session.
   app.use('/api', kioskRouter);
-  app.use('/api', resolveTenant, authRouter, supportAuthRouter, ssoAuthRouter, passkeyAuthRouter, mfaCodeRouter, publicJobsRouter, publicApplicationsRouter, publicSignupRouter, publicMaintenanceRouter);
+  app.use('/api', resolveTenant, authRouter, supportAuthRouter, ssoAuthRouter, passkeyAuthRouter, passkeyResetUseRouter, mfaCodeRouter, publicJobsRouter, publicApplicationsRouter, publicSignupRouter, publicMaintenanceRouter);
   app.use('/api', api);
 
   app.use(errorHandler);

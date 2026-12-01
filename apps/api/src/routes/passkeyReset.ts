@@ -2,12 +2,13 @@
 import { createHash } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import { authOf, requireRecentAuth } from '../auth/middleware.js';
+import { authOf, requireAuth, requireRecentAuth } from '../auth/middleware.js';
 import { allow } from '../auth/rateLimit.js';
-import { epochSeconds, markReauthenticated, signAccessToken } from '../auth/tokens.js';
+import { epochSeconds, markReauthenticated, revokeOtherSessions, signAccessToken } from '../auth/tokens.js';
 import { withTenant } from '../lib/db.js';
 import { HttpError } from '../lib/errors.js';
 import { resetRightOf, sendPasskeyReset, usePasskeyReset } from '../services/auth/passkeyReset.js';
+import { forgetSessions } from '../services/people/customRoles.js';
 import { COOKIE } from './auth.js';
 import { h } from './context.js';
 
@@ -30,21 +31,30 @@ passkeyResetRouter.post(
   }),
 );
 
-/** From the person's own session (it may still owe a passkey): removes their passkeys so they set up a new one. */
-passkeyResetRouter.post(
-  '/me/passkey-reset',
+/**
+ * The person uses the link from their own session (it may still owe a passkey). Under /api/auth so
+ * the refresh cookie comes along (its path) and the session is marked, and so it works while the
+ * organization is suspended for billing, like signing in. Their passkeys go, every other session
+ * ends (the lost passkey may be in someone else's hands), and this one may set up a new passkey.
+ */
+export const passkeyResetUseRouter = Router();
+passkeyResetUseRouter.post(
+  '/auth/passkey-reset',
+  requireAuth,
   h(async (req, res) => {
     const a = authOf(req);
     const { token } = z.object({ token: z.string().min(20).max(100) }).parse(req.body);
     if (!(await allow(`passkey-reset-use:${a.userId}`, 10, 15 * 60_000))) throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'Too many tries. Wait a few minutes.');
     const raw = req.cookies?.[COOKIE] as string | undefined;
-    const removed = await withTenant(a.tenantId, async (tx) => {
-      const n = await usePasskeyReset(tx, a, token, sha256);
-      // Like a confirmed code: enough to set up a first passkey, never the factor itself. Marked on this
-      // browser's session so a refresh keeps it; with no session cookie there is nothing to mark.
+    const out = await withTenant(a.tenantId, async (tx) => {
+      const removed = await usePasskeyReset(tx, a, token, sha256);
+      const ended = await revokeOtherSessions(tx, a.userId, { raw, authenticatedAt: a.authenticatedAt });
+      // Like a confirmed code: enough to set up a first passkey, never the factor itself.
       await markReauthenticated(tx, raw ?? '', new Date(), true);
-      return n;
+      const sv = (await tx.user.findUniqueOrThrow({ where: { id: a.userId }, select: { sessionsVersion: true } })).sessionsVersion;
+      return { removed, ended, sv };
     });
-    res.json({ removed, accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: true, ...(a.ssoStrength ? { sso: a.ssoStrength } : {}), sv: a.sessionsVersion }) });
+    await forgetSessions(a.userId);
+    res.json({ removed: out.removed, sessionsEnded: out.ended, accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: true, ...(a.ssoStrength ? { sso: a.ssoStrength } : {}), sv: out.sv }) });
   }),
 );

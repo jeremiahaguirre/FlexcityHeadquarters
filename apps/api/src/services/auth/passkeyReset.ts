@@ -6,8 +6,10 @@
  *   - the designated manager of a department, for people in that department.
  * Supervisors and other managers can't. The link goes to the person's sign-in email, works once and
  * for 30 minutes (authTokens.ts), and is used from their own signed-in session: it removes their
- * passkeys and lets them set up a new one, as a confirmed code would. Sending and using it are
- * audited, and the person and the HR administrators are told.
+ * passkeys, ends their other sessions and lets them set up a new one, as a confirmed code would.
+ * Using one retires every other link sent to them. Sending and using it are audited, and the person
+ * and the HR administrators are told. Who sent it is checked when it is sent, not again when it is
+ * used: it goes only to the person, for at most 30 minutes.
  */
 import { appUrl, issueAuthToken } from '../../auth/authTokens.js';
 import type { AuthContext } from '../../auth/middleware.js';
@@ -39,6 +41,8 @@ export async function sendPasskeyReset(tx: Tx, tenantId: string, targetId: strin
   const u = await tx.user.findUnique({ where: { id: targetId }, select: { id: true, email: true, locale: true, firstName: true, lastName: true, status: true } });
   if (!u || u.status !== 'ACTIVE') throw notFound('Active staff member');
   const t = await tx.tenant.findFirstOrThrow({ select: { subdomain: true, name: true } });
+  // One send at a time per person: issueAuthToken retires older links before making this one.
+  await tx.$queryRaw`SELECT 1 FROM "User" WHERE id = ${u.id}::uuid FOR UPDATE`;
   const raw = await issueAuthToken(tx, tenantId, u.id, 'PASSKEY_RESET');
   await tx.emailOutbox.create({ data: { tenantId, toEmail: u.email, template: 'passkey_reset', locale: u.locale, params: { organization: t.name, link: appUrl(t.subdomain, `/passkey-reset?token=${raw}`), minutes: '30' } } });
   await audit(tx, { tenantId, actorId: by.userId, action: 'passkey.reset_sent', entity: 'User', entityId: u.id, after: { via: by.via, ...(by.platformAdminId ? { platformAdminId: by.platformAdminId } : {}) } });
@@ -56,6 +60,8 @@ export async function sendPasskeyReset(tx: Tx, tenantId: string, targetId: strin
 export async function usePasskeyReset(tx: Tx, a: AuthContext, raw: string, tokenHash: (s: string) => string): Promise<number> {
   const used = await tx.authToken.updateMany({ where: { tokenHash: tokenHash(raw), userId: a.userId, purpose: 'PASSKEY_RESET', usedAt: null, expiresAt: { gt: new Date() } }, data: { usedAt: new Date() } });
   if (!used.count) throw new HttpError(404, 'RESET_LINK_INVALID', 'This link has been used, has expired, or is for another account.');
+  // Any other link sent to them stops working: it could otherwise remove the passkey set up next.
+  await tx.authToken.updateMany({ where: { userId: a.userId, purpose: 'PASSKEY_RESET', usedAt: null }, data: { usedAt: new Date() } });
   const gone = await tx.passkey.deleteMany({ where: { userId: a.userId } });
   await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'passkey.reset_used', entity: 'User', entityId: a.userId, after: { removed: gone.count } });
   const u = await tx.user.findUniqueOrThrow({ where: { id: a.userId }, select: { firstName: true, lastName: true } });
