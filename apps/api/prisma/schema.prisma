@@ -1724,6 +1724,44 @@ model LessonClass {
 }
 
 /// Swimmers are often children: keep only what the instructor needs on deck.
+/// Someone asked online to sign up a child who is already registered in that program (SEC-27).
+/// No second registration is made: the family on file (by an emailed link) or member services
+/// approve or reject adding them as a guardian. The sign-up page answers exactly as for a new
+/// registration, so a request holds the spot a new registration would have taken, for 14 days.
+model GuardianRequest {
+  id           String                @id @default(uuid()) @db.Uuid
+  tenantId     String                @db.Uuid
+  /// The registration the child already has, and its family.
+  enrollmentId String                @db.Uuid
+  householdId  String                @db.Uuid
+  classId      String                @db.Uuid
+  reference    String                @unique
+  firstName    String
+  lastName     String
+  email        String
+  phone        String
+  locale       String                @default("en-CA")
+  /// A new sign-up would have taken a spot (not the waitlist): counted as taken until expiresAt.
+  holdsSpot    Boolean
+  status       GuardianRequestStatus @default(PENDING)
+  /// SHA-256 of the family's one-time link; the link works until expiresAt and once.
+  tokenHash    String                @unique
+  expiresAt    DateTime              @db.Timestamptz(3)
+  decidedAt    DateTime?             @db.Timestamptz(3)
+  /// Staff who decided; null when the family decided by the link.
+  decidedById  String?               @db.Uuid
+  createdAt    DateTime              @default(now()) @db.Timestamptz(3)
+
+  @@index([tenantId, classId, expiresAt])
+  @@index([tenantId, status])
+}
+
+enum GuardianRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 model LessonEnrollment {
   id             String           @id @default(uuid()) @db.Uuid
   tenantId       String           @db.Uuid

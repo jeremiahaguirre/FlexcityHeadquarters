@@ -128,6 +128,7 @@ function FamilySearch() {
       </div>
 
       <OnlineSignups />
+      <GuardianRequests />
 
       <Dialog open={adding} onClose={() => setAdding(false)} title={t('members.newFamily')} description={t('members.newFamilyHelp')} closeLabel={t('common.cancel')}>
         <form className="grid gap-4" onSubmit={(e) => void create(e)}>
@@ -176,11 +177,46 @@ function FamilySearch() {
   );
 }
 
+/**
+ * Someone signed up a child who is already registered, with an address not on the family's file
+ * (SEC-27): no second registration. Member services approve or reject adding them as a guardian;
+ * the family on file can answer by their emailed link too.
+ */
+function GuardianRequests() {
+  const { t, i18n } = useTranslation();
+  const q = useQuery<Array<{ id: string; reference: string; requester: string; email: string; phone: string; participant: string; set: string; householdId: string; createdAt: string }>>('/api/guardian-requests');
+  const { run, busy } = useAction();
+  if (!q.data || !q.data.length) return null;
+  const decide = (id: string, decision: 'approve' | 'reject') =>
+    void run(`${decision}-${id}`, () => api(`/api/guardian-requests/${id}/${decision}`, { method: 'POST' }), t(decision === 'approve' ? 'members.guardianApproved' : 'members.guardianRejected')).then(() => q.reload());
+  return (
+    <Card>
+      <CardHeader title={t('members.guardianRequests', { count: q.data.length })} description={t('members.guardianRequestsHelp')} />
+      <CardBody className="pt-2">
+        <ul className="divide-y divide-line text-small">
+          {q.data.map((r) => (
+            <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+              <Link href={`/members?id=${r.householdId}`} className="min-w-0 hover:underline">
+                <span className="font-semibold">{t('members.guardianFor', { name: r.requester, participant: r.participant })}</span>
+                <span className="block text-caption text-muted">{r.set} · {r.reference} · {r.email} · {r.phone} · {dateFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(r.createdAt))}</span>
+              </Link>
+              <span className="flex gap-2">
+                <Button size="sm" loading={busy === `approve-${r.id}`} onClick={() => decide(r.id, 'approve')}>{t('members.guardianApprove')}</Button>
+                <Button size="sm" variant="ghost" loading={busy === `reject-${r.id}`} onClick={() => decide(r.id, 'reject')}>{t('members.guardianReject')}</Button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </CardBody>
+    </Card>
+  );
+}
+
 /** Families who signed up on the public page: take payment for confirmed spots. */
 function OnlineSignups() {
   const { t, i18n } = useTranslation();
   const { can } = useSession();
-  const q = useQuery<Array<{ id: string; reference: string | null; source?: string; swimmerName: string; householdId: string; status: string; priceCents: number | null; set: string; createdAt: string; paid: boolean; otherFamily?: boolean }>>('/api/online-registrations');
+  const q = useQuery<Array<{ id: string; reference: string | null; source?: string; swimmerName: string; householdId: string; status: string; priceCents: number | null; set: string; createdAt: string; paid: boolean }>>('/api/online-registrations');
   const { run, busy } = useAction();
   const [pay, setPay] = useState<string>('DEBIT');
   const due = (q.data ?? []).filter((r) => !r.paid && r.status === 'ENROLLED');
@@ -193,7 +229,7 @@ function OnlineSignups() {
           <ul className="divide-y divide-line text-small">
             {due.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                <Link href={`/members?id=${r.householdId}`} className="min-w-0 hover:underline"><span className="font-semibold">{r.swimmerName}</span><span className="block text-caption text-muted">{r.set} · {r.source === 'ONLINE' ? r.reference : t('members.fromDesk')} · {dateFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(r.createdAt))}</span>{r.otherFamily ? <span className="mt-1 block"><StatusPill tone="warn">{t('members.otherFamily')}</StatusPill></span> : null}</Link>
+                <Link href={`/members?id=${r.householdId}`} className="min-w-0 hover:underline"><span className="font-semibold">{r.swimmerName}</span><span className="block text-caption text-muted">{r.set} · {r.source === 'ONLINE' ? r.reference : t('members.fromDesk')} · {dateFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(r.createdAt))}</span></Link>
                 <Button size="sm" loading={busy === r.id} icon={<CreditCard className="h-4 w-4" aria-hidden="true" />} onClick={() => void run(r.id, () => api(`/api/online-registrations/${r.id}/pay`, { method: 'POST', body: { paymentMethod: pay } }), t('members.sold')).then(() => q.reload())}>{t('members.takePayment', { price: money(r.priceCents, i18n.language) })}</Button>
               </li>
             ))}

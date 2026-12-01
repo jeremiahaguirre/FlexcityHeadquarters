@@ -115,32 +115,6 @@ describe('public sign-up portal', () => {
     expect(log?.after).toMatchObject({ consents: { adult: true, guardian: true }, termsSha256: expect.stringMatching(/^[0-9a-f]{64}$/), consentAt: expect.any(String) });
   });
 
-  it('a stranger can’t use the duplicate check to learn that a named child is enrolled (SEC-27)', async () => {
-    // Léa Tremblay is registered by marie@example.ca (above). Someone else types her name with their
-    // own address; then a name nobody registered. Everything they can see is the same both times.
-    const seen = async (email: string, firstName: string) => {
-      const before = await owner.lessonEnrollment.count({ where: { tenantId: t.tenant.id } });
-      const r = await pub.post('/api/public/registrations', form({ guardian: { firstName: 'Sam', lastName: 'Stranger', email, phone: '250-555-0100' }, participant: { firstName, lastName: 'Tremblay', dateOfBirth: yearsAgo(4.5) } }));
-      const mail = await owner.emailOutbox.findMany({ where: { tenantId: t.tenant.id, toEmail: email }, select: { template: true }, orderBy: { createdAt: 'asc' } });
-      return { code: r.status, status: r.body.status, keys: Object.keys(r.body).sort(), added: (await owner.lessonEnrollment.count({ where: { tenantId: t.tenant.id } })) - before, mail: mail.map((m) => m.template) };
-    };
-    const hit = await seen('stranger@example.net', 'Léa');
-    const miss = await seen('stranger2@example.net', 'Nobody');
-    expect(hit).toEqual(miss);
-    expect(hit).toMatchObject({ code: 201, added: 1, mail: ['signup_confirmation'] });
-    // A second try from the same addresses: each now has its own enrolment with that name, and is told
-    // so the same way, whether or not another family registered the name too (review of #160).
-    const hit2 = await seen('stranger@example.net', 'Léa');
-    const miss2 = await seen('stranger2@example.net', 'Nobody');
-    expect(hit2).toEqual(miss2);
-    expect(hit2).toMatchObject({ code: 201, added: 0, mail: ['signup_confirmation', 'signup_already_registered'] });
-    // Staff see the two families' sign-ups of the same name flagged, and nobody else's.
-    expect(await owner.auditLog.count({ where: { tenantId: t.tenant.id, action: 'registration.online_duplicate_other_family' } })).toBe(1);
-    const list = (await staff(desk).get('/api/online-registrations')).body as Array<{ swimmerName: string; otherFamily: boolean }>;
-    expect(list.filter((r) => r.otherFamily).map((r) => r.swimmerName).sort()).toEqual(['Léa Tremblay', 'Léa Tremblay']);
-    expect(list.some((r) => r.swimmerName !== 'Léa Tremblay' && r.otherFamily)).toBe(false);
-  });
-
   it('facility bookings: free times, a request, then staff confirm', async () => {
     const day = inDays(10);
     const dow = new Date(`${day}T12:00:00Z`).getUTCDay();
@@ -174,6 +148,78 @@ describe('public sign-up portal', () => {
     expect(mail.locale).toBe('fr-CA');
     expect(mail.params).toMatchObject({ service: 'Salle de fête', reference: r.body.reference });
     expect(String((mail.params as { when: string }).when)).not.toMatch(/AM|PM/);
+  });
+});
+
+describe('a child already registered: a request to add a guardian, never a second registration (SEC-27)', () => {
+  const SUB2 = 'guardianreq';
+  let t2: Awaited<ReturnType<typeof seedTenant>>;
+  let desk2 = '';
+  let set2 = '';
+  const pub2 = { get: (p: string) => request(server).get(p).set('x-tenant-subdomain', SUB2), post: (p: string, b: object) => request(server).post(p).set('x-tenant-subdomain', SUB2).send(b) };
+  const staff2 = { get: (p: string) => request(server).get(p).set('x-tenant-subdomain', SUB2).auth(desk2, { type: 'bearer' }), post: (p: string, b: object = {}) => request(server).post(p).set('x-tenant-subdomain', SUB2).auth(desk2, { type: 'bearer' }).send(b) };
+  const spots = async () => (await pub2.get('/api/public/signup')).body.programs[0].sets[0].spotsLeft as number;
+  const lea = () => owner.lessonEnrollment.count({ where: { tenantId: t2.tenant.id, swimmerName: 'Léa Tremblay' } });
+  const mail = async (email: string) => (await owner.emailOutbox.findMany({ where: { tenantId: t2.tenant.id, toEmail: email }, orderBy: { createdAt: 'asc' } })).map((m) => m.template);
+  const asStranger = (email: string, firstName: string) =>
+    form({ setId: set2, guardian: { firstName: 'Sam', lastName: 'Stranger', email, phone: '250-555-0100' }, participant: { firstName, lastName: 'Tremblay', dateOfBirth: yearsAgo(4.5) } });
+  // What someone signing up can see: the answer, the emails to their address, and the spots left.
+  const seen = async (email: string, firstName: string) => {
+    const before = await spots();
+    const r = await pub2.post('/api/public/registrations', asStranger(email, firstName));
+    return { code: r.status, status: r.body.status, keys: Object.keys(r.body).sort(), mail: await mail(email), spotsTaken: before - (await spots()) };
+  };
+
+  beforeAll(async () => {
+    t2 = await seedTenant(SUB2, 0);
+    const u = await owner.user.create({ data: { tenantId: t2.tenant.id, roles: ['FRONT_DESK'], employmentStatus: 'PART_TIME', firstName: 'D', lastName: 'Two', email: 'desk@guardianreq.test' } });
+    desk2 = await signAccessToken({ sub: u.id, tid: t2.tenant.id, roles: ['FRONT_DESK'], aat: Math.floor(Date.now() / 1000) });
+    const c = await owner.lessonCampaign.create({ data: { tenantId: t2.tenant.id, name: 'Summer lessons', startsOn: new Date(inDays(20)), endsOn: new Date(inDays(80)), status: 'PUBLISHED', createdById: u.id } });
+    set2 = (await owner.lessonClass.create({ data: { tenantId: t2.tenant.id, campaignId: c.id, facilityId: t2.facility.id, positionId: t2.position.id, name: 'Preschool 3', dayOfWeek: 6, daysOfWeek: [6], startMinute: 600, endMinute: 630, startsOn: new Date(inDays(20)), endsOn: new Date(inDays(62)), maxSwimmers: 6, minAgeMonths: 36, maxAgeMonths: 72, priceCents: 9500, published: true } })).id;
+    await request(server).put('/api/signup/settings').set('x-tenant-subdomain', SUB2).auth(desk2, { type: 'bearer' }).send({ enabled: true, terms: 'Follow staff instructions.', payment: 'Pay at the front desk.' });
+    expect((await pub2.post('/api/public/registrations', form({ setId: set2 }))).status).toBe(201);
+  });
+
+  it('a stranger sees the same answer, emails and spots for an enrolled child as for anyone; no second registration', async () => {
+    const hit = await seen('stranger@example.net', 'Léa');
+    const miss = await seen('stranger2@example.net', 'Nobody');
+    expect(hit).toEqual(miss);
+    expect(hit).toMatchObject({ code: 201, status: 'ENROLLED', mail: ['signup_confirmation'], spotsTaken: 1 });
+    expect(await lea()).toBe(1);
+    // A second try from the same addresses reads the same too.
+    const hit2 = await seen('stranger@example.net', 'Léa');
+    const miss2 = await seen('stranger2@example.net', 'Nobody');
+    expect(hit2).toEqual(miss2);
+    expect(hit2).toMatchObject({ mail: ['signup_confirmation', 'signup_already_registered'], spotsTaken: 0 });
+    expect(await lea()).toBe(1);
+  });
+
+  it('the family on file is told, and can add them by the emailed link, once', async () => {
+    const notice = await owner.emailOutbox.findFirstOrThrow({ where: { tenantId: t2.tenant.id, toEmail: 'marie@example.ca', template: 'signup_guardian_request' } });
+    const token = new URL(String((notice.params as { link: string }).link)).searchParams.get('token')!;
+    expect((await pub2.get(`/api/public/guardian-requests/${token}`)).body).toMatchObject({ requester: 'Sam Stranger', participant: 'Léa Tremblay', set: 'Preschool 3' });
+    const before = await spots();
+    expect((await pub2.post(`/api/public/guardian-requests/${token}`, { approve: true })).status).toBe(200);
+    const family = await owner.member.findMany({ where: { tenantId: t2.tenant.id, email: { in: ['marie@example.ca', 'stranger@example.net'] } }, select: { householdId: true, role: true, email: true } });
+    expect(new Set(family.map((m) => m.householdId)).size).toBe(1);
+    expect(family.find((m) => m.email === 'stranger@example.net')?.role).toBe('GUARDIAN');
+    expect(await mail('stranger@example.net')).toContain('signup_guardian_approved');
+    // The link works once; the spot stays held for its 14 days, as a registration's would.
+    expect((await pub2.get(`/api/public/guardian-requests/${token}`)).status).toBe(404);
+    expect(await spots()).toBe(before);
+    expect(await lea()).toBe(1);
+  });
+
+  it('member services see a request and can reject it; the requester isn’t told', async () => {
+    await pub2.post('/api/public/registrations', asStranger('stranger3@example.net', 'Léa'));
+    const list = (await staff2.get('/api/guardian-requests')).body as Array<{ id: string; requester: string; participant: string }>;
+    expect(list).toEqual([expect.objectContaining({ requester: 'Sam Stranger', participant: 'Léa Tremblay' })]);
+    expect((await staff2.post(`/api/guardian-requests/${list[0]!.id}/reject`)).status).toBe(200);
+    expect((await staff2.post(`/api/guardian-requests/${list[0]!.id}/approve`)).body.code).toBe('ALREADY_DECIDED');
+    expect((await staff2.get('/api/guardian-requests')).body).toEqual([]);
+    expect(await mail('stranger3@example.net')).toEqual(['signup_confirmation']);
+    expect(await owner.member.count({ where: { tenantId: t2.tenant.id, email: 'stranger3@example.net' } })).toBe(0);
+    expect(await owner.auditLog.count({ where: { tenantId: t2.tenant.id, action: { in: ['registration.guardian_request', 'registration.guardian_approved', 'registration.guardian_rejected'] } } })).toBe(4);
   });
 });
 

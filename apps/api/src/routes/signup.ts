@@ -21,6 +21,7 @@ import { notify, usersWithPermission } from '../services/notifications/notifier.
 import { ageInMonths, fitsAge } from '../services/programs/levels.js';
 import { sessionDates } from '../services/lessons/lessons.js';
 import { ageOfMajority, yearsOld } from '../services/legal/ages.js';
+import { appUrl } from '../auth/authTokens.js';
 import { h } from './context.js';
 
 const uuid = z.string().uuid();
@@ -52,6 +53,25 @@ async function rate(req: { ip?: string; tenantId?: string }, what: string, limit
   if (!(await allow(`public-${what}:${addressKey(req.ip)}:${req.tenantId}`, limit, 60 * 60_000))) throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'Too many sign-ups from here. Please call the facility.');
 }
 
+/** How long a request to add a guardian holds its spot, and its family link works (SEC-27). */
+const GUARDIAN_REQUEST_DAYS = 14;
+const tokenHash = (t: string) => createHash('sha256').update(t).digest('hex');
+
+/**
+ * Spots taken in a program: confirmed registrations, plus requests to add a guardian that would
+ * have taken a spot, for their 14 days whatever was decided. The sign-up page then moves exactly
+ * as it would for a new registration, so it never shows whether a named child was already there.
+ */
+async function spotsTaken(tx: Tx, classIds: string[]): Promise<Map<string, number>> {
+  const [enrolled, held] = await Promise.all([
+    tx.lessonEnrollment.groupBy({ by: ['classId'], where: { classId: { in: classIds }, status: 'ENROLLED' }, _count: true }),
+    tx.guardianRequest.groupBy({ by: ['classId'], where: { classId: { in: classIds }, holdsSpot: true, expiresAt: { gt: new Date() } }, _count: true }),
+  ]);
+  const out = new Map<string, number>();
+  for (const r of [...enrolled, ...held]) out.set(r.classId, (out.get(r.classId) ?? 0) + r._count);
+  return out;
+}
+
 // ------------------------------------------------------------------- Public
 export const publicSignupRouter = Router();
 publicSignupRouter.use('/public/signup', requireFeature('registration'));
@@ -66,7 +86,7 @@ publicSignupRouter.get(
       const now = new Date();
       const campaigns = await tx.lessonCampaign.findMany({ where: { status: 'PUBLISHED', endsOn: { gte: new Date(today()) } }, orderBy: { startsOn: 'asc' } });
       const sets = await tx.lessonClass.findMany({ where: { campaignId: { in: campaigns.map((c) => c.id) } }, orderBy: [{ startsOn: 'asc' }, { startMinute: 'asc' }] });
-      const counts = await tx.lessonEnrollment.groupBy({ by: ['classId'], where: { classId: { in: sets.map((x) => x.id) }, status: 'ENROLLED' }, _count: true });
+      const taken = await spotsTaken(tx, sets.map((x) => x.id));
       const [facilities, services] = await Promise.all([
         tx.facility.findMany({ select: { id: true, name: true, province: true } }),
         tx.bookableService.findMany({ where: { active: true }, orderBy: { name: 'asc' } }),
@@ -94,7 +114,7 @@ publicSignupRouter.get(
           sets: sets
             .filter((x) => x.campaignId === c.id)
             .map((x) => {
-              const enrolled = counts.find((k) => k.classId === x.id)?._count ?? 0;
+              const enrolled = taken.get(x.id) ?? 0;
               return {
                 id: x.id,
                 name: x.name,
@@ -122,6 +142,20 @@ publicSignupRouter.get(
     res.json(out);
   }),
 );
+
+/** The confirmation email's wording for a program, the same for every sign-up. */
+function confirmationText(locale: 'en-CA' | 'fr-CA', set: { daysOfWeek: number[]; dayOfWeek: number; startMinute: number; endMinute: number; startsOn: Date; endsOn: Date; priceCents: number | null }, c: { name: string; nameFr: string | null }, s: { payment: string; paymentFr: string }) {
+  const fr = locale === 'fr-CA';
+  const dow = (d: number) => new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, 10, 1 + d)));
+  const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  const days = set.daysOfWeek.length ? set.daysOfWeek : [set.dayOfWeek];
+  return {
+    campaign: fr && c.nameFr ? c.nameFr : c.name,
+    when: `${days.map(dow).join(', ')} ${hhmm(set.startMinute)}–${hhmm(set.endMinute)}, ${iso(set.startsOn)} – ${iso(set.endsOn)}`,
+    price: new Intl.NumberFormat(locale, { style: 'currency', currency: 'CAD' }).format((set.priceCents ?? 0) / 100),
+    payment: fr ? s.paymentFr || s.payment : s.payment,
+  };
+}
 
 const person = { firstName: z.string().trim().min(1).max(60), lastName: z.string().trim().min(1).max(60) };
 const registrationBody = humanCheck.extend({
@@ -174,31 +208,51 @@ publicSignupRouter.post(
       // like any other (the same answer, email and spots left), and staff see it flagged.
       const households = dups.map((d) => d.householdId).filter((x): x is string => !!x);
       const onFile = households.length ? await tx.member.findFirst({ where: { householdId: { in: households }, email: { equals: email, mode: 'insensitive' } }, select: { householdId: true } }) : null;
-      const dup = onFile ? dups.find((d) => d.householdId === onFile.householdId) : dups[0];
-      if (dup && onFile) {
-        await tx.emailOutbox.create({ data: { tenantId: req.tenantId!, toEmail: email, template: 'signup_already_registered', locale: b.locale, params: { organization: s.name, participant: swimmerName, set: set.name, campaign: b.locale === 'fr-CA' && c.nameFr ? c.nameFr : c.name } } });
+      // This address already asked for this child (whatever was decided): answered as a repeat too, so
+      // a second try reads the same as a second try at a name nobody else registered.
+      const asked = dups.length && !onFile ? await tx.guardianRequest.findFirst({ where: { enrollmentId: { in: dups.map((d) => d.id) }, email: { equals: email, mode: 'insensitive' } }, select: { id: true } }) : null;
+      const { when, price, payment, campaign } = confirmationText(b.locale, set, c, s);
+      if (dups.length && (onFile || asked)) {
+        const dup = onFile ? dups.find((d) => d.householdId === onFile.householdId)! : dups[0]!;
+        await tx.emailOutbox.create({ data: { tenantId: req.tenantId!, toEmail: email, template: 'signup_already_registered', locale: b.locale, params: { organization: s.name, participant: swimmerName, set: set.name, campaign } } });
         await audit(tx, { tenantId: req.tenantId!, actorId: null, action: 'registration.online_duplicate', entity: 'LessonEnrollment', entityId: dup.id, after: { setId: set.id } });
-        const enrolledNow = await tx.lessonEnrollment.count({ where: { classId: set.id, status: 'ENROLLED' } });
-        return { reference: reference('R'), status: enrolledNow >= set.maxSwimmers ? 'WAITLISTED' : 'ENROLLED', priceCents: set.priceCents ?? 0 };
+        const takenNow = (await spotsTaken(tx, [set.id])).get(set.id) ?? 0;
+        return { reference: reference('R'), status: takenNow >= set.maxSwimmers ? 'WAITLISTED' : 'ENROLLED', priceCents: set.priceCents ?? 0 };
+      }
+      if (dups.length) {
+        // A child already registered, by someone not in their family on file (a second parent, or a
+        // stranger): never a second registration. A request to add them as a guardian, answered and
+        // emailed exactly as a new registration would be, and the family on file is asked (SEC-27).
+        const dup = dups[0]!;
+        const takenNow = (await spotsTaken(tx, [set.id])).get(set.id) ?? 0;
+        const holdsSpot = takenNow < set.maxSwimmers;
+        const status = holdsSpot ? 'ENROLLED' : 'WAITLISTED';
+        const token = randomBytes(32).toString('base64url');
+        const ref = reference('R');
+        const request = await tx.guardianRequest.create({
+          data: { tenantId: req.tenantId!, enrollmentId: dup.id, householdId: dup.householdId!, classId: set.id, reference: ref, firstName: b.guardian.firstName, lastName: b.guardian.lastName, email, phone: b.guardian.phone, locale: b.locale, holdsSpot, tokenHash: tokenHash(token), expiresAt: new Date(now.getTime() + GUARDIAN_REQUEST_DAYS * 86_400_000) },
+        });
+        await tx.emailOutbox.create({ data: { tenantId: req.tenantId!, toEmail: email, template: 'signup_confirmation', locale: b.locale, params: { organization: s.name, reference: ref, participant: swimmerName, set: set.name, campaign, when, price, payment, status } } });
+        const sub = (await tx.tenant.findFirstOrThrow({ select: { subdomain: true } })).subdomain;
+        const family = await tx.member.findMany({ where: { householdId: dup.householdId!, email: { not: null } }, select: { email: true } });
+        for (const f of new Map(family.map((m) => [m.email!.toLowerCase(), m])).keys()) {
+          await tx.emailOutbox.create({ data: { tenantId: req.tenantId!, toEmail: f, template: 'signup_guardian_request', locale: s.locale, params: { organization: s.name, participant: swimmerName, set: set.name, requester: `${b.guardian.firstName} ${b.guardian.lastName}`, link: appUrl(sub, `/signup/guardian?token=${token}`), days: String(GUARDIAN_REQUEST_DAYS) } } });
+        }
+        await audit(tx, { tenantId: req.tenantId!, actorId: null, action: 'registration.guardian_request', entity: 'GuardianRequest', entityId: request.id, after: { setId: set.id, enrollmentId: dup.id, holdsSpot } });
+        return { reference: ref, status, priceCents: set.priceCents ?? 0 };
       }
       const household = await tx.household.create({
         data: { tenantId: req.tenantId!, name: b.guardian.lastName, address: b.address || null, emergencyName: b.emergency.name, emergencyPhone: b.emergency.phone, source: 'ONLINE', notes: `Signed up online ${now.toISOString().slice(0, 10)}; terms and privacy accepted; confirmed ${majorityAge} or older${b.participant.self ? '' : '; parent or guardian consent given for the child'}${b.consents.photo ? '; photo consent given' : ''}.` },
       });
-      if (dup) await audit(tx, { tenantId: req.tenantId!, actorId: null, action: 'registration.online_duplicate_other_family', entity: 'LessonEnrollment', entityId: dup.id, after: { setId: set.id, householdId: household.id } });
       const guardian = await tx.member.create({ data: { tenantId: req.tenantId!, householdId: household.id, role: b.participant.self ? 'ADULT' : 'GUARDIAN', firstName: b.guardian.firstName, lastName: b.guardian.lastName, email: b.guardian.email.toLowerCase(), phone: b.guardian.phone, ...(b.participant.self ? { dateOfBirth: new Date(b.participant.dateOfBirth), safetyNote: b.participant.safetyNote || null, photoConsent: b.consents.photo } : {}) } });
       const participant = b.participant.self
         ? guardian
         : await tx.member.create({ data: { tenantId: req.tenantId!, householdId: household.id, role: 'CHILD', firstName: b.participant.firstName, lastName: b.participant.lastName, dateOfBirth: new Date(b.participant.dateOfBirth), safetyNote: b.participant.safetyNote || null, photoConsent: b.consents.photo } });
-      const enrolled = await tx.lessonEnrollment.count({ where: { classId: set.id, status: 'ENROLLED' } });
-      const full = enrolled >= set.maxSwimmers;
+      const full = ((await spotsTaken(tx, [set.id])).get(set.id) ?? 0) >= set.maxSwimmers;
       const ref = reference('R');
       const e = await tx.lessonEnrollment.create({
         data: { tenantId: req.tenantId!, classId: set.id, memberId: participant.id, householdId: household.id, swimmerName, safetyNote: b.participant.safetyNote || null, status: full ? 'WAITLISTED' : 'ENROLLED', active: !full, priceCents: set.priceCents ?? 0, source: 'ONLINE', reference: ref },
       });
-      const fr = b.locale === 'fr-CA';
-      const dow = (d: number) => new Intl.DateTimeFormat(b.locale, { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, 10, 1 + d)));
-      const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-      const days = set.daysOfWeek.length ? set.daysOfWeek : [set.dayOfWeek];
       await tx.emailOutbox.create({
         data: {
           tenantId: req.tenantId!,
@@ -210,10 +264,10 @@ publicSignupRouter.post(
             reference: ref,
             participant: swimmerName,
             set: set.name,
-            campaign: fr && c.nameFr ? c.nameFr : c.name,
-            when: `${days.map(dow).join(', ')} ${hhmm(set.startMinute)}–${hhmm(set.endMinute)}, ${iso(set.startsOn)} – ${iso(set.endsOn)}`,
-            price: new Intl.NumberFormat(b.locale, { style: 'currency', currency: 'CAD' }).format((set.priceCents ?? 0) / 100),
-            payment: fr ? s.paymentFr || s.payment : s.payment,
+            campaign,
+            when,
+            price,
+            payment,
             status: e.status,
           },
         },
@@ -465,16 +519,7 @@ signupRouter.get(
       const desk = await tx.lessonEnrollment.findMany({ where: { id: { in: unpaid.map((u) => u.id) } }, include: { lessonClass: true } });
       const paid = new Set((await tx.sale.findMany({ where: { enrollmentId: { in: online.map((e) => e.id) }, refundedAt: null }, select: { enrollmentId: true } })).map((p) => p.enrollmentId));
       const list = [...online, ...desk].sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime());
-      // The same name in the same program from more than one family (SEC-27): a second parent, or
-      // someone who shouldn't be signing the child up. Staff check with both before taking payment.
-      const same = await tx.lessonEnrollment.findMany({ where: { source: 'ONLINE', status: { not: 'CANCELLED' }, classId: { in: [...new Set(online.map((e) => e.classId))] } }, select: { classId: true, swimmerName: true, householdId: true } });
-      const families = new Map<string, Set<string | null>>();
-      for (const e of same) {
-        const k = `${e.classId}|${e.swimmerName.toLowerCase()}`;
-        families.set(k, (families.get(k) ?? new Set()).add(e.householdId));
-      }
-      const otherFamily = (e: { source: string; classId: string; swimmerName: string }) => e.source === 'ONLINE' && (families.get(`${e.classId}|${e.swimmerName.toLowerCase()}`)?.size ?? 0) > 1;
-      return list.map((e) => ({ id: e.id, reference: e.reference, source: e.source, swimmerName: e.swimmerName, householdId: e.householdId, status: e.status, priceCents: e.priceCents, set: e.lessonClass.name, createdAt: e.createdAt, paid: paid.has(e.id), otherFamily: otherFamily(e) }));
+      return list.map((e) => ({ id: e.id, reference: e.reference, source: e.source, swimmerName: e.swimmerName, householdId: e.householdId, status: e.status, priceCents: e.priceCents, set: e.lessonClass.name, createdAt: e.createdAt, paid: paid.has(e.id) }));
     });
     res.json(out);
   }),
@@ -497,6 +542,99 @@ signupRouter.post(
       await tx.sale.create({ data: { tenantId: a.tenantId, householdId: e.householdId, memberId: e.memberId, enrollmentId: e.id, facilityId: e.lessonClass.facilityId, description: `L: ${e.lessonClass.name}${e.source === 'ONLINE' ? ` (online ${e.reference ?? ''})` : ''}`, priceCents: e.priceCents ?? 0, paymentMethod, soldById: a.userId } });
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'registration.paid', entity: 'LessonEnrollment', entityId: e.id });
     });
+    res.json({ ok: true });
+  }),
+);
+
+// ------------------------------------------------- Requests to add a guardian (SEC-27)
+
+/**
+ * Approves or rejects a request. Approving adds the person to the family on file as a guardian
+ * and tells them; rejecting tells nobody (that would confirm to a stranger the child is enrolled).
+ * Either way the spot it holds stays held until its 14 days are up, for the same reason.
+ */
+async function decideGuardianRequest(tx: Tx, tenantId: string, id: string, approve: boolean, by: string | null) {
+  const r = await tx.guardianRequest.findUnique({ where: { id } });
+  if (!r) throw notFound('Request');
+  const done = await tx.guardianRequest.updateMany({ where: { id, status: 'PENDING' }, data: { status: approve ? 'APPROVED' : 'REJECTED', decidedAt: new Date(), decidedById: by } });
+  if (!done.count) throw conflict('ALREADY_DECIDED', 'This request was already decided.');
+  if (approve && !(await tx.member.findFirst({ where: { householdId: r.householdId, email: { equals: r.email, mode: 'insensitive' } } }))) {
+    await tx.member.create({ data: { tenantId, householdId: r.householdId, role: 'GUARDIAN', firstName: r.firstName, lastName: r.lastName, email: r.email, phone: r.phone } });
+  }
+  const e = await tx.lessonEnrollment.findUnique({ where: { id: r.enrollmentId }, include: { lessonClass: true } });
+  if (approve) {
+    const s = await settingsOf(tx);
+    await tx.emailOutbox.create({ data: { tenantId, toEmail: r.email, template: 'signup_guardian_approved', locale: r.locale, params: { organization: s.name, participant: e?.swimmerName ?? '', set: e?.lessonClass.name ?? '' } } });
+  }
+  await audit(tx, { tenantId, actorId: by, action: approve ? 'registration.guardian_approved' : 'registration.guardian_rejected', entity: 'GuardianRequest', entityId: id, after: { by: by ? 'staff' : 'family' } });
+}
+
+/** The family on file, by the emailed link: what is asked, while it can still be answered. */
+async function requestByToken(tx: Tx, token: string) {
+  const r = await tx.guardianRequest.findUnique({ where: { tokenHash: tokenHash(token) } });
+  if (!r || r.status !== 'PENDING' || r.expiresAt <= new Date()) throw notFound('Request');
+  return r;
+}
+
+publicSignupRouter.get(
+  '/public/guardian-requests/:token',
+  requireFeature('registration'),
+  h(async (req, res) => {
+    await rate(req, 'guardian', 30);
+    const token = z.string().min(20).max(100).parse(req.params.token);
+    const out = await withTenant(req.tenantId!, async (tx) => {
+      const r = await requestByToken(tx, token);
+      const e = await tx.lessonEnrollment.findUnique({ where: { id: r.enrollmentId }, include: { lessonClass: true } });
+      return { requester: `${r.firstName} ${r.lastName}`, participant: e?.swimmerName ?? '', set: e?.lessonClass.name ?? '', expiresAt: r.expiresAt };
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(out);
+  }),
+);
+
+publicSignupRouter.post(
+  '/public/guardian-requests/:token',
+  requireFeature('registration'),
+  h(async (req, res) => {
+    await rate(req, 'guardian', 30);
+    const token = z.string().min(20).max(100).parse(req.params.token);
+    const { approve } = z.object({ approve: z.boolean() }).parse(req.body);
+    await withTenant(req.tenantId!, async (tx) => {
+      const r = await requestByToken(tx, token);
+      await decideGuardianRequest(tx, req.tenantId!, r.id, approve, null);
+    });
+    res.json({ ok: true });
+  }),
+);
+
+signupRouter.use('/guardian-requests', requireFeature('registration'));
+
+/** Member services: requests to add a guardian still waiting, newest first. */
+signupRouter.get(
+  '/guardian-requests',
+  requirePermission('members.manage'),
+  h(async (req, res) => {
+    const a = authOf(req);
+    const out = await withTenant(a.tenantId, async (tx) => {
+      const rows = await tx.guardianRequest.findMany({ where: { status: 'PENDING' }, orderBy: { createdAt: 'desc' }, take: 200 });
+      const enrolments = await tx.lessonEnrollment.findMany({ where: { id: { in: rows.map((r) => r.enrollmentId) } }, include: { lessonClass: true } });
+      return rows.map((r) => {
+        const e = enrolments.find((x) => x.id === r.enrollmentId);
+        return { id: r.id, reference: r.reference, requester: `${r.firstName} ${r.lastName}`, email: r.email, phone: r.phone, participant: e?.swimmerName ?? '', set: e?.lessonClass.name ?? '', householdId: r.householdId, createdAt: r.createdAt, expiresAt: r.expiresAt };
+      });
+    });
+    res.json(out);
+  }),
+);
+
+signupRouter.post(
+  '/guardian-requests/:id/:decision',
+  requirePermission('members.manage'),
+  h(async (req, res) => {
+    const a = authOf(req);
+    const id = uuid.parse(req.params.id);
+    const decision = z.enum(['approve', 'reject']).parse(req.params.decision);
+    await withTenant(a.tenantId, (tx) => decideGuardianRequest(tx, a.tenantId, id, decision === 'approve', a.userId));
     res.json({ ok: true });
   }),
 );
