@@ -252,16 +252,35 @@ async function auditJoin(tx: Tx, a: AuthContext, conv: Conversation) {
   await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'messages.join', entity: 'Conversation', entityId: conv.id, after: { kind: conv.kind } });
 }
 
+/** Who belongs in a department's conversation: its active people and its managers. Null if the department is gone. */
+async function departmentPeople(tx: Tx, departmentId: string): Promise<Set<string> | null> {
+  const dept = await tx.department.findUnique({ where: { id: departmentId }, select: { id: true, managers: { select: { userId: true } } } });
+  if (!dept) return null;
+  const staff = await tx.user.findMany({ where: { status: 'ACTIVE', anonymizedAt: null, processingRestrictedAt: null, positions: { some: { position: { departmentId } } } }, select: { id: true } });
+  return new Set([...staff.map((s) => s.id), ...dept.managers.map((m) => m.userId)]);
+}
+
+/**
+ * Takes people who left a department (a transfer, a manager row removed) out of its conversation.
+ * Run before every read, send, file, read receipt, list and push preview, so access follows the
+ * department itself, not only the last time someone opened it from the picker (SEC-30). Other kinds
+ * are left alone: a shift's conversation goes read-only after the shift, and groups have owners.
+ */
+async function keepDepartmentInStep(tx: Tx, conv: Pick<Conversation, 'id' | 'tenantId' | 'kind' | 'departmentId'>) {
+  if (conv.kind !== 'DEPARTMENT' || !conv.departmentId) return;
+  const target = (await departmentPeople(tx, conv.departmentId)) ?? new Set<string>();
+  const gone = await tx.conversationMember.deleteMany({ where: { conversationId: conv.id, userId: { notIn: [...target] } } });
+  if (gone.count) await signal(tx, conv.tenantId, conv.id);
+}
+
 /**
  * The department's conversation: its people and managers, nobody else (HR who isn't in the
  * department opens it for an investigation instead). Kept in step with the department each time
- * it's opened; people who join the department later see what's sent from then on.
+ * it's opened, read or written to; people who join the department later see what's sent from then on.
  */
 export async function openDepartment(tx: Tx, a: AuthContext, departmentId: string) {
-  const dept = await tx.department.findUnique({ where: { id: departmentId }, select: { id: true, managers: { select: { userId: true } } } });
-  if (!dept) throw notFound('Department');
-  const staff = await tx.user.findMany({ where: { status: 'ACTIVE', anonymizedAt: null, processingRestrictedAt: null, positions: { some: { position: { departmentId } } } }, select: { id: true } });
-  const target = new Set([...staff.map((s) => s.id), ...dept.managers.map((m) => m.userId)]);
+  const target = await departmentPeople(tx, departmentId);
+  if (!target) throw notFound('Department');
   if (!target.has(a.userId)) throw forbidden('You’re not in this department.');
   let conv = await tx.conversation.findUnique({ where: { tenantId_departmentId: { tenantId: a.tenantId, departmentId } } });
   if (!conv) {
@@ -352,6 +371,7 @@ async function describe(tx: Tx, convs: Conversation[], me: string, names: Map<st
 
 export async function listConversations(tx: Tx, a: AuthContext) {
   const ctx = await loadContext(tx);
+  for (const m of await tx.conversationMember.findMany({ where: { userId: a.userId, conversation: { kind: 'DEPARTMENT' } }, select: { conversation: { select: { id: true, tenantId: true, kind: true, departmentId: true } } } })) await keepDepartmentInStep(tx, m.conversation);
   const mine = await tx.conversationMember.findMany({ where: { userId: a.userId }, include: { conversation: { include: { members: { select: { userId: true } } } } } });
   const ids = [...new Set(mine.flatMap((m) => m.conversation.members.map((x) => x.userId)))];
   const people = await loadPeople(tx, ctx, ids);
@@ -377,6 +397,7 @@ export async function readConversation(tx: Tx, a: AuthContext, conversationId: s
   const ctx = await loadContext(tx);
   const conv = await tx.conversation.findUnique({ where: { id: conversationId } });
   if (!conv) throw notFound('Conversation');
+  await keepDepartmentInStep(tx, conv);
   const { rows, people } = await membersOf(tx, ctx, conversationId);
   const mine = rows.find((r) => r.userId === a.userId);
   const access = mine ? null : await investigating(tx, a, conversationId);
@@ -436,6 +457,7 @@ async function sendable(tx: Tx, a: AuthContext, conversationId: string) {
   const ctx = await loadContext(tx);
   const conv = await tx.conversation.findUnique({ where: { id: conversationId } });
   if (!conv) throw notFound('Conversation');
+  await keepDepartmentInStep(tx, conv);
   const { rows, people } = await membersOf(tx, ctx, conversationId);
   if (!rows.some((r) => r.userId === a.userId)) throw notFound('Conversation');
   const ro = readOnlyReason(conv, people, ctx);
@@ -533,6 +555,8 @@ export async function removeMessage(tx: Tx, a: AuthContext, messageId: string) {
 
 /** Read receipt: everything up to now has been seen. Clears this conversation's notifications too. */
 export async function markRead(tx: Tx, a: AuthContext, conversationId: string) {
+  const conv = await tx.conversation.findUnique({ where: { id: conversationId }, select: { id: true, tenantId: true, kind: true, departmentId: true } });
+  if (conv) await keepDepartmentInStep(tx, conv);
   const r = await tx.conversationMember.updateMany({ where: { conversationId, userId: a.userId }, data: { lastReadAt: new Date() } });
   if (!r.count) throw notFound('Conversation');
   await tx.notification.updateMany({ where: { userId: a.userId, type: 'message_new', readAt: null, params: { path: ['conversationId'], equals: conversationId } }, data: { readAt: new Date() } });
@@ -554,6 +578,7 @@ export async function setMuted(tx: Tx, a: AuthContext, conversationId: string, m
 export async function readAttachment(tx: Tx, a: AuthContext, messageId: string) {
   const m = await tx.message.findUnique({ where: { id: messageId }, include: { attachment: true, conversation: true } });
   if (!m?.attachment) throw notFound('File');
+  await keepDepartmentInStep(tx, m.conversation);
   const member = await tx.conversationMember.findUnique({ where: { conversationId_userId: { conversationId: m.conversationId, userId: a.userId } } });
   const access = member ? null : await investigating(tx, a, m.conversationId);
   const visible = !!member && !m.deletedAt && (!member.historyFrom || m.createdAt >= member.historyFrom);
@@ -660,7 +685,8 @@ export async function messagePreviews(tx: Tx, notifications: Array<{ id: string;
   const t = await tx.tenant.findUnique({ where: { id: wanted[0]!.tenantId }, select: { id: true, messagingSettings: true } });
   if (!t || !readMessagingSettings(t.messagingSettings).pushPreview) return out;
   const ids = [...new Set(wanted.map((n) => (n.params as { messageId: string }).messageId))];
-  const msgs = await tx.message.findMany({ where: { id: { in: ids }, tenantId: t.id, deletedAt: null, ciphertext: { not: null } }, include: { conversation: { select: { id: true, wrappedKey: true, kekId: true } } } });
+  const msgs = await tx.message.findMany({ where: { id: { in: ids }, tenantId: t.id, deletedAt: null, ciphertext: { not: null } }, include: { conversation: { select: { id: true, tenantId: true, kind: true, departmentId: true, wrappedKey: true, kekId: true } } } });
+  for (const c of new Map(msgs.map((m) => [m.conversationId, m.conversation])).values()) await keepDepartmentInStep(tx, c);
   const members = await tx.conversationMember.findMany({ where: { conversationId: { in: [...new Set(msgs.map((m) => m.conversationId))] }, userId: { in: [...new Set(wanted.map((n) => n.userId))] } }, select: { conversationId: true, userId: true, historyFrom: true } });
   const byConv = new Map<string, typeof msgs>();
   for (const m of msgs) byConv.set(m.conversationId, [...(byConv.get(m.conversationId) ?? []), m]);
