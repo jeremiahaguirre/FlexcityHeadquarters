@@ -5,7 +5,7 @@
  * Naming rule: ad blockers hide elements and block requests by name. Their generic rules match
  * classes, ids and URL paths such as "ad-", "ads", "advert", "banner" and "sponsor", whatever the
  * site. So the film's class, ids and files are all "fh-film", and no class, id or URL on the page
- * may use those words. e2e/demo-film.e2e.ts loads the page with EasyList and checks the film stays
+ * may use those words. e2e/demo-film-blockers.e2e.ts loads the page with EasyList and checks the film stays
  * visible.
  */
 export type Cut = '16x9' | '9x16';
