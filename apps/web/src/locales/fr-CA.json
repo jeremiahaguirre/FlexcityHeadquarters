@@ -461,6 +461,7 @@
     "takenBack": "Repris : le quart est de nouveau à vous."
   },
   "errors": {
+    "EXPORT_RUNNING": "Une exportation est déjà en préparation. Réessayez dans quelques minutes.",
     "SELF_REFUND": "Une autre personne doit rembourser une vente que vous avez enregistrée.",
     "COMP_NEEDS_SUPERVISOR": "Une vente gratuite ou portée au compte exige une personne qui gère la liste de prix.",
     "USE_CANCEL": "Annulez l’inscription pour rembourser un programme : la place est libérée avec le remboursement.",

@@ -461,6 +461,7 @@
     "takenBack": "Taken back: the shift is yours again."
   },
   "errors": {
+    "EXPORT_RUNNING": "An export is already being prepared. Try again in a few minutes.",
     "SELF_REFUND": "Someone else has to refund a sale you rang up.",
     "COMP_NEEDS_SUPERVISOR": "A complimentary or on-account sale needs someone who manages the price list.",
     "USE_CANCEL": "Cancel the registration to refund a program: the spot goes back with the money.",
