@@ -6,11 +6,12 @@
 # dependencies are installed from the root lockfile).
 #   production (main): build when any of those changed since the last production deploy
 #                      (VERCEL_GIT_PREVIOUS_SHA), as before.
-#   preview:           merge/stack-* branches never build (CI-only; their content reaches production
-#                      through main). vercel.json's git.deploymentEnabled already stops those
-#                      deployments being created; this is the fallback. Other branches build only
-#                      when they change those paths compared with their merge base with main, so a
-#                      new branch that never touches the site doesn't build.
+#   preview:           only main, site/**, marketing/**, deps/** and dependabot/** get deployments at
+#                      all (vercel.json git.deploymentEnabled); every other branch, merge/stack-*
+#                      included, creates none. For those allowed, a preview builds only when the
+#                      branch changes those paths compared with its merge base with main, so a new
+#                      branch that never touches the site doesn't build. merge/stack-* is also
+#                      skipped here, as a fallback.
 # A skipped build still counts as a deployment on Vercel (see the PR that added this): only
 # git.deploymentEnabled avoids the deployment altogether.
 set -u

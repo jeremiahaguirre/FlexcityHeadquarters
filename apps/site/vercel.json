@@ -6,7 +6,12 @@
   "ignoreCommand": "bash scripts/vercel-ignore.sh",
   "git": {
     "deploymentEnabled": {
-      "merge/stack-*": false
+      "**": false,
+      "main": true,
+      "site/**": true,
+      "marketing/**": true,
+      "deps/**": true,
+      "dependabot/**": true
     }
   },
   "headers": [

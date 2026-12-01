@@ -122,7 +122,7 @@ CI runs typecheck, unit tests (including a guard that fails on SQL built from va
 
 `apps/site` is the public website: home, why FH, private sector, plans, demo, help centre, FAQ, contact and legal pages, in English and French, with a sitemap, canonical and hreflang links and structured data. Run it with `npm run dev --workspace apps/site` (http://localhost:3100).
 
-Vercel builds it with **Root Directory** `apps/site` (the settings are in `apps/site/vercel.json`). To save the daily deployment quota, `merge/stack-*` branches create no deployment (`git.deploymentEnabled`). Other builds go ahead only when `apps/site` or the root `package.json` or `package-lock.json` changed: production compares with the last production deploy, and previews with the branch's merge base with main (`apps/site/scripts/vercel-ignore.sh`). A skipped build still counts as a deployment. Environment variables:
+Vercel builds it with **Root Directory** `apps/site` (the settings are in `apps/site/vercel.json`). To save the daily deployment quota, only `main`, `site/**`, `marketing/**`, `deps/**` and `dependabot/**` branches create Vercel deployments (`git.deploymentEnabled`). **A branch outside those patterns gets no preview.** Its site changes are still checked by CI on its pull request: the `site` job builds the site and runs its unit tests and the browser (e2e) tests. For the allowed branches, builds go ahead only when `apps/site` or the root `package.json` or `package-lock.json` changed: production compares with the last production deploy, and previews with the branch's merge base with main (`apps/site/scripts/vercel-ignore.sh`). A skipped build still counts as a deployment. Environment variables:
 
 | Variable | Value |
 | --- | --- |

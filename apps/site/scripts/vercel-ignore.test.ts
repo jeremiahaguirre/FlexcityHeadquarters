@@ -1,7 +1,9 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, posix, resolve } from 'node:path';
+
+const { matchesGlob } = posix;
 import { afterEach, describe, expect, it } from 'vitest';
 
 /**
@@ -113,8 +115,22 @@ describe('vercel-ignore.sh, production', () => {
 
 describe('vercel.json', () => {
   const v = JSON.parse(readFileSync(join(SITE, 'vercel.json'), 'utf8')) as { ignoreCommand: string; git?: { deploymentEnabled?: Record<string, boolean> } };
-  it('uses the script, and creates no deployments for merge/stack-* branches', () => {
+  const rules = v.git?.deploymentEnabled ?? {};
+  /** Vercel's documented rule: minimatch patterns; a branch no rule matches deploys; one matching rule set to true is enough. */
+  const deploys = (branch: string) => {
+    const hits = Object.entries(rules).filter(([pattern]) => matchesGlob(branch, pattern));
+    return hits.length === 0 || hits.some(([, on]) => on);
+  };
+
+  it('uses the script for the build decision', () => {
     expect(v.ignoreCommand).toBe('bash scripts/vercel-ignore.sh');
-    expect(v.git?.deploymentEnabled).toEqual({ 'merge/stack-*': false });
+  });
+
+  it.each(['main', 'site/film-naming', 'site/a/b', 'marketing/ad-kit', 'deps/next-16', 'dependabot/npm_and_yarn/next-16.1.0'])('creates deployments for %s', (branch) => {
+    expect(deploys(branch)).toBe(true);
+  });
+
+  it.each(['merge/stack-7', 'merge/other', 'sec/payroll-approval', 'gaps/holidays', 'ops/ses', 'asvs/v6', 'ui/notice-links', 'fix/thing', 'claude/x', 'wip', 'site', 'mainline'])('creates no deployment for %s', (branch) => {
+    expect(deploys(branch)).toBe(false);
   });
 });
