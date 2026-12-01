@@ -461,6 +461,7 @@
     "takenBack": "Taken back: the shift is yours again."
   },
   "errors": {
+    "LAST_STEWARD": "The local needs at least one other steward first. Make someone else a steward, then try again.",
     "EXPORT_RUNNING": "An export is already being prepared. Try again in a few minutes.",
     "SELF_REFUND": "Someone else has to refund a sale you rang up.",
     "COMP_NEEDS_SUPERVISOR": "A complimentary or on-account sale needs someone who manages the price list.",
@@ -2308,6 +2309,13 @@
     "guardianConsent": "My parent or guardian has read this posting and consents to my applying, and to my information being used to consider my application."
   },
   "union": {
+    "remove": "Remove",
+    "removed": "{{name}} no longer has access to this local",
+    "removeTitle": "Remove {{name}} from the local?",
+    "removeHelp": "They lose access to the hub at once, including every thread. Their messages stay. You can add them again later.",
+    "managesStaff": "Manages staff",
+    "makeMember": "Make a member",
+    "madeMember": "{{name}} is now a member, not a steward",
     "title": "Union hub",
     "description": "Your union local",
     "privacy": "Run by your union local, not your employer. Managers and HR can’t open it, and messages are encrypted with the local’s own key. It isn’t legal privilege: a tribunal can still order records produced.",

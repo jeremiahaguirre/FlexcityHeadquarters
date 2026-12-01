@@ -115,6 +115,16 @@ unionHubRoutes.post(
   }),
 );
 
+/** A steward removes a member from the local (SEC-23); their access ends at once. */
+unionHubRoutes.delete(
+  '/union/locals/:local/members/:user',
+  h(async (req, res) => {
+    const a = authOf(req);
+    await getHub().removeMember(a.tenantId, uuid.parse(req.params.local), a.userId, uuid.parse(req.params.user));
+    res.status(204).end();
+  }),
+);
+
 export async function closeUnionHub(): Promise<void> {
   await hub?.close();
   hub = undefined;

@@ -461,6 +461,7 @@
     "takenBack": "Repris : le quart est de nouveau à vous."
   },
   "errors": {
+    "LAST_STEWARD": "La section locale doit d’abord avoir au moins un autre délégué. Nommez une autre personne déléguée, puis réessayez.",
     "EXPORT_RUNNING": "Une exportation est déjà en préparation. Réessayez dans quelques minutes.",
     "SELF_REFUND": "Une autre personne doit rembourser une vente que vous avez enregistrée.",
     "COMP_NEEDS_SUPERVISOR": "Une vente gratuite ou portée au compte exige une personne qui gère la liste de prix.",
@@ -2308,6 +2309,13 @@
     "guardianConsent": "Mon parent ou tuteur a lu cette offre et consent à ce que je pose ma candidature et à ce que mes renseignements servent à l’étudier."
   },
   "union": {
+    "remove": "Retirer",
+    "removed": "{{name}} n’a plus accès à cette section locale",
+    "removeTitle": "Retirer {{name}} de la section locale?",
+    "removeHelp": "La personne perd aussitôt l’accès à l’espace, y compris à toutes les discussions. Ses messages restent. Vous pourrez l’ajouter de nouveau plus tard.",
+    "managesStaff": "Gère du personnel",
+    "makeMember": "Rendre membre",
+    "madeMember": "{{name}} est maintenant membre, et non plus délégué",
     "title": "Espace syndical",
     "description": "Votre section locale",
     "privacy": "Géré par votre section locale, pas par votre employeur. La direction et les RH n’y ont pas accès, et les messages sont chiffrés avec la clé propre à la section. Ce n’est pas un privilège juridique : un tribunal peut tout de même exiger la production des dossiers.",
