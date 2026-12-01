@@ -18,7 +18,7 @@ import { useToast } from '@/components/ui/Toast';
 import { api, apiDownload, saveBlob } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { formatClock, formatDate, formatInstant, formatSpan, formatTimeRange, localDateKey } from '@/lib/format';
-import { type ConversationDetail, type ConversationSummary, type Directory, MAX_FILE_BYTES, MAX_TEXT, conversationTitle, readFile, seenBy, startsGroup } from '@/lib/messages';
+import { type ChatMessage, type ConversationDetail, type ConversationSummary, type Directory, MAX_FILE_BYTES, MAX_TEXT, conversationTitle, readFile, seenBy, startsGroup } from '@/lib/messages';
 import { useSession } from '@/lib/session';
 import { useLiveChange } from '@/lib/useLiveChange';
 import { useAction, useQuery } from '@/lib/useQuery';
@@ -143,6 +143,37 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack: () => void; onC
   const fileRef = useRef<HTMLInputElement>(null);
   const c = q.data;
   const lastId = c?.messages.at(-1)?.id;
+  // Earlier pages, loaded on request (?before=), kept above the latest page as it refreshes.
+  const [older, setOlder] = useState<{ messages: ChatMessage[]; more: boolean } | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const keepFromBottom = useRef<number | null>(null);
+  useEffect(() => setOlder(null), [id]);
+  const newest = c?.messages ?? [];
+  const shown = older ? [...older.messages.filter((m) => !newest.some((n) => n.id === m.id)), ...newest] : newest;
+  const moreAbove = older ? older.more : !!c?.more;
+  async function loadOlder() {
+    const first = shown[0];
+    if (!first || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const page = await api<ConversationDetail>(`/api/messages/conversations/${id}?before=${encodeURIComponent(first.createdAt)}`);
+      const el = scroller.current;
+      keepFromBottom.current = el ? el.scrollHeight - el.scrollTop : null;
+      setOlder((o) => ({ messages: [...page.messages, ...(o?.messages ?? [])], more: page.more }));
+    } catch {
+      toast(t('common.error'), 'warn');
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+  // After earlier messages are added above, keep the reader where they were.
+  useEffect(() => {
+    const el = scroller.current;
+    if (el && keepFromBottom.current !== null) {
+      el.scrollTop = el.scrollHeight - keepFromBottom.current;
+      keepFromBottom.current = null;
+    }
+  }, [older]);
 
   useLiveChange('messages', () => void q.reload());
   // Someone read it: the "seen by" line (the API sends this topic, not 'messages', for read receipts).
@@ -192,7 +223,7 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack: () => void; onC
     if (r.ok) saveBlob(r.blob, fileName);
     else toast(t('common.error'), 'warn');
   }
-  const lastMine = [...c.messages].reverse().find((m) => m.mine && !m.removed);
+  const lastMine = [...shown].reverse().find((m) => m.mine && !m.removed);
 
   return (
     <div className="flex h-[calc(100dvh-23rem)] min-h-[22rem] flex-col overflow-hidden rounded-xl2 border border-line bg-panel shadow-card md:h-[calc(100dvh-17rem)] md:min-h-[26rem]">
@@ -213,11 +244,15 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack: () => void; onC
         <p role="status" className="flex gap-2 border-b border-line bg-warn-bg px-4 py-2 text-small text-ink"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-warn" aria-hidden="true" />{t('messages.investigating', { reason: c.investigation.reason, until: formatInstant(c.investigation.expiresAt, lng) })}</p>
       ) : null}
       <div ref={scroller} className="fh-scroll-fade flex-1 overflow-y-auto px-3 py-4 sm:px-5" aria-live="polite" aria-relevant="additions">
-        {c.more ? <p className="mb-3 text-center text-caption text-muted">{t('messages.older')}</p> : null}
-        {!c.messages.length ? <p className="mt-10 text-center text-small text-muted">{t('messages.firstMessage')}</p> : null}
+        {moreAbove ? (
+          <div className="mb-3 flex justify-center">
+            <Button variant="ghost" size="sm" loading={loadingOlder} onClick={() => void loadOlder()}>{t('messages.loadEarlier')}</Button>
+          </div>
+        ) : null}
+        {!shown.length ? <p className="mt-10 text-center text-small text-muted">{t('messages.firstMessage')}</p> : null}
         <ol className="grid gap-1">
-          {c.messages.map((m, i) => {
-            const first = startsGroup(c.messages[i - 1], m);
+          {shown.map((m, i) => {
+            const first = startsGroup(shown[i - 1], m);
             const seen = m.id === lastMine?.id ? seenBy(m, c.members) : [];
             return (
               <li key={m.id} className={cn('group flex flex-col', m.mine ? 'items-end' : 'items-start', first ? 'mt-3' : '')}>
