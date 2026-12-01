@@ -10,7 +10,7 @@ import { app as appDb, owner, seedTenant } from './fixtures.js';
 const server = createApp();
 const SUB = 'swimco';
 let t: Awaited<ReturnType<typeof seedTenant>>;
-const tok = { head: '', desk: '', guard: '' };
+const tok = { head: '', desk: '', desk2: '', guard: '' };
 const call = (token: string) => ({
   get: (p: string) => request(server).get(p).set('x-tenant-subdomain', SUB).auth(token, { type: 'bearer' }),
   post: (p: string, b: object = {}) => request(server).post(p).set('x-tenant-subdomain', SUB).auth(token, { type: 'bearer' }).send(b),
@@ -39,6 +39,8 @@ beforeAll(async () => {
   };
   tok.head = await mk(['HEAD_LIFEGUARD'], 'head');
   tok.desk = await mk(['FRONT_DESK'], 'desk');
+  // Someone else refunds what a clerk rang up (SEC-28).
+  tok.desk2 = await mk(['FRONT_DESK'], 'desk2');
   tok.guard = await signAccessToken({ sub: t.users[0]!.id, tid: t.tenant.id, roles: ['STAFF'], aat: Math.floor(Date.now() / 1000) });
 });
 afterAll(async () => {
@@ -148,7 +150,7 @@ describe('planning and registration', () => {
     expect(first.body.status).toBe('ENROLLED');
     const second = await call(tok.desk).post('/api/registrations', { setId: block, memberId: toddler, paymentMethod: 'CASH', ...override });
     expect(second.body.status).toBe('WAITLISTED');
-    const out = await call(tok.desk).post(`/api/registrations/${first.body.id}/cancel`, { refund: true });
+    const out = await call(tok.desk2).post(`/api/registrations/${first.body.id}/cancel`, { refund: true, reason: 'Family moved away' });
     expect(out.body.promoted).toMatchObject({ swimmerName: 'Noé Tremblay' });
     const list = (await call(tok.desk).get(`/api/registrations?setId=${block}`)).body;
     expect(list).toEqual([expect.objectContaining({ swimmerName: 'Noé Tremblay', status: 'ENROLLED' })]);

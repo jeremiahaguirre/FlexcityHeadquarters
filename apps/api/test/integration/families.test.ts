@@ -10,7 +10,7 @@ import { app as appDb, owner, seedTenant } from './fixtures.js';
 const server = createApp();
 const SUB = 'families';
 let t: Awaited<ReturnType<typeof seedTenant>>;
-const tok = { head: '', desk: '' };
+const tok = { head: '', desk: '', desk2: '' };
 const call = (token: string) => ({
   get: (p: string) => request(server).get(p).set('x-tenant-subdomain', SUB).auth(token, { type: 'bearer' }),
   post: (p: string, b: object = {}) => request(server).post(p).set('x-tenant-subdomain', SUB).auth(token, { type: 'bearer' }).send(b),
@@ -34,6 +34,8 @@ beforeAll(async () => {
   };
   tok.head = await mk(['HEAD_LIFEGUARD'], 'head');
   tok.desk = await mk(['FRONT_DESK'], 'desk');
+  // Someone else refunds what a clerk rang up (SEC-28).
+  tok.desk2 = await mk(['FRONT_DESK'], 'desk2');
   const c = (await call(tok.head).post('/api/campaigns', { name: 'Fall lessons', kind: 'LESSONS', startsOn: monday, endsOn: plus(monday, 30) })).body.id;
   campaign = c;
   setId = (await call(tok.head).post(`/api/campaigns/${c}/sets`, { facilityId: t.facility.id, positionId: t.position.id, daysOfWeek: [1], startMinute: 1020, endMinute: 1050, startsOn: monday, endsOn: plus(monday, 28), capacity: 1, priceCents: 9500 })).body.id;
@@ -89,7 +91,7 @@ describe('spots with no payment on file', () => {
     expect(chidiSpot.paid).toBe(true);
     const waiting = await call(tok.desk).post('/api/registrations', { setId, memberId: ngozi, paymentMethod: 'DEBIT', ageOverride: 'Strong swimmer, supervisor approved' });
     expect(waiting.body.status).toBe('WAITLISTED');
-    await call(tok.desk).post(`/api/registrations/${chidiSpot.id}/cancel`, { refund: true });
+    await call(tok.desk2).post(`/api/registrations/${chidiSpot.id}/cancel`, { refund: true, reason: 'Family moved away' });
     const after = (await call(tok.desk).get(`/api/households/${householdId}`)).body.enrollments.find((e: { id: string }) => e.id === waiting.body.id);
     expect(after).toMatchObject({ status: 'ENROLLED', paid: false });
     const owing = (await call(tok.desk).get('/api/online-registrations')).body.find((r: { id: string }) => r.id === waiting.body.id);
