@@ -1,6 +1,6 @@
 'use client';
 
-import { CalendarPlus, HandHelping, Inbox } from 'lucide-react';
+import { CalendarPlus, HandHelping, Inbox, X } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PayPreview } from '@/components/PayPreview';
@@ -15,6 +15,7 @@ import { ListSkeleton } from '@/components/ui/Skeleton';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { useToast } from '@/components/ui/Toast';
 import { ApiError, api } from '@/lib/api';
+import { useSession } from '@/lib/session';
 import { useQuery } from '@/lib/useQuery';
 
 interface Offer {
@@ -24,13 +25,29 @@ interface Offer {
   shift: ShiftLike & { id: string; version: number };
 }
 
-/** Shift board: open shifts and shifts coworkers are giving away. The server already filters to what this person is qualified and available for; a claim that would mean overtime goes to a supervisor instead. */
+/** Shift board: open shifts and shifts coworkers are giving away, in the positions this person holds (the server filters). A claim checks certificates, availability and hours; one that would mean overtime goes to a supervisor instead. */
 export default function BoardPage() {
   const { t } = useTranslation();
   const toast = useToast();
   const offers = useQuery<Offer[]>('/api/shiftboard/offers');
   const [busy, setBusy] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string[] | null>(null);
+  // Supervisors who post open shifts can take one off the board (filled another way, or posted by mistake).
+  const { can } = useSession();
+  const canRemove = can('shiftboard.assign_emergency');
+
+  async function remove(o: Offer) {
+    setBusy(`remove-${o.id}`);
+    try {
+      await api(`/api/offers/${o.id}`, { method: 'DELETE' });
+      toast(t('board.removed'), 'ok');
+    } catch (e) {
+      toast(e instanceof ApiError && e.status === 409 ? t('board.alreadyClaimed') : t('common.error'), 'warn');
+    } finally {
+      setBusy(null);
+      void offers.reload();
+    }
+  }
 
   async function claim(o: Offer) {
     setBusy(o.id);
@@ -77,6 +94,11 @@ export default function BoardPage() {
                 ) : (
                   <>
                     <div className="mr-auto"><PayPreview offerId={o.id} /></div>
+                    {canRemove && o.source === 'OPEN_SHIFT' ? (
+                      <Button variant="ghost" icon={<X className="h-5 w-5" aria-hidden="true" />} loading={busy === `remove-${o.id}`} disabled={busy !== null} onClick={() => void remove(o)}>
+                        {t('board.remove')}
+                      </Button>
+                    ) : null}
                     <Button icon={<HandHelping className="h-5 w-5" aria-hidden="true" />} loading={busy === o.id} disabled={busy !== null} onClick={() => void claim(o)}>
                       {t('board.claim')}
                     </Button>

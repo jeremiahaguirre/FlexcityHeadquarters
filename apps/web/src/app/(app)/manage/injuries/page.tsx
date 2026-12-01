@@ -12,8 +12,9 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { api } from '@/lib/api';
+import { useSession } from '@/lib/session';
 import { useAction, useQuery } from '@/lib/useQuery';
-import { formatMoment } from '@/lib/format';
+import { formatDate, formatMoment, formatTime } from '@/lib/format';
 
 interface Claim { id: string; person: string; userId: string; facilityId: string; occurredAt: string; learnedAt: string; province: string; board: string; form: string; dueAt: string; lostTime: boolean; healthCare: boolean; description: string; status: 'OPEN' | 'FILED' | 'NOT_REQUIRED'; claimNumber: string | null; filedAt: string | null; verified: boolean }
 const toLocal = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
@@ -26,6 +27,11 @@ export default function InjuriesPage() {
   const facilities = useQuery<Array<{ id: string; name: string; province: string }>>('/api/facilities');
   const { run, busy } = useAction();
   const [adding, setAdding] = useState(false);
+  // The incident report it came from, if any: the last 30 days' reports (date, kind, place only), for those who can read them.
+  const { can } = useSession();
+  const [since] = useState(() => new Date(Date.now() - 30 * 86_400_000).toISOString());
+  const [until] = useState(() => new Date(Date.now() + 86_400_000).toISOString());
+  const incidents = useQuery<Array<{ id: string; category: string; localOccurredAt: string; facility: { name: string } }>>(adding && can('incidents.read') ? `/api/incidents?from=${encodeURIComponent(since)}&to=${encodeURIComponent(until)}` : null);
   const [filing, setFiling] = useState<Claim | null>(null);
   // Lost time or health care found after the claim was saved: the report to the board becomes due.
   const [updating, setUpdating] = useState<Claim | null>(null);
@@ -38,7 +44,7 @@ export default function InjuriesPage() {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const s = (k: string) => String(f.get(k) ?? '').trim();
-    const body = { userId: s('person'), facilityId: s('facility'), occurredAt: new Date(s('occurred')).toISOString(), learnedAt: new Date(s('learned')).toISOString(), lostTime: f.get('lost') === 'on', healthCare: f.get('care') === 'on', description: s('description') };
+    const body = { userId: s('person'), facilityId: s('facility'), occurredAt: new Date(s('occurred')).toISOString(), learnedAt: new Date(s('learned')).toISOString(), lostTime: f.get('lost') === 'on', healthCare: f.get('care') === 'on', description: s('description'), incidentId: s('incident') || null };
     if ((await run('add', () => api('/api/injury-claims', { method: 'POST', body }), t('injuries.added'))) !== undefined) {
       setAdding(false);
       await q.reload();
@@ -125,6 +131,16 @@ export default function InjuriesPage() {
             <Field label={t('injuries.learned')} hint={t('injuries.learnedHint')}>{(p) => <Input {...p} name="learned" type="datetime-local" required defaultValue={toLocal()} />}</Field>
           </div>
           <Field label={t('injuries.what')} hint={t('injuries.whatHint')}>{(p) => <Textarea {...p} name="description" required minLength={5} maxLength={300} rows={2} />}</Field>
+          {can('incidents.read') ? (
+            <Field label={t('injuries.incident')} hint={t('injuries.incidentHint')}>
+              {(p) => (
+                <Select {...p} name="incident" defaultValue="">
+                  <option value="">{t('injuries.noIncident')}</option>
+                  {incidents.data?.map((i) => <option key={i.id} value={i.id}>{formatDate(i.localOccurredAt, i18n.language, 'dated')} {formatTime(i.localOccurredAt, i18n.language)} · {t(`incidents.categories.${i.category}`, { defaultValue: i.category })} · {i.facility.name}</option>)}
+                </Select>
+              )}
+            </Field>
+          ) : null}
           <fieldset className="grid gap-2">
             <legend className="mb-1 text-small font-semibold">{t('injuries.reportable')}</legend>
             <label className="flex items-start gap-2 text-small"><input type="checkbox" name="lost" className="mt-0.5 h-5 w-5 accent-[rgb(var(--brand))]" />{t('injuries.lostTime')}</label>
