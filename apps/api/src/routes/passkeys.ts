@@ -4,6 +4,7 @@
  */
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import { Router } from 'express';
+import { notify, usersWithPermission } from '../services/notifications/notifier.js';
 import { z } from 'zod';
 import { authOf, requireAuth, requireRecentAuth } from '../auth/middleware.js';
 import { epochSeconds, issueRefreshToken, markReauthenticated, revokeOtherSessions, signAccessToken, verifyPassword } from '../auth/tokens.js';
@@ -116,8 +117,9 @@ passkeyAuthRouter.post(
     }
     const usedPasskey = !('password' in body);
     const raw = req.cookies?.[COOKIE] as string | undefined;
-    if (raw) await withTenant(a.tenantId, (tx) => markReauthenticated(tx, raw, new Date(), usedPasskey));
-    res.json({ accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: a.mfa || usedPasskey, sv: a.sessionsVersion }) });
+    if (raw) await withTenant(a.tenantId, (tx) => markReauthenticated(tx, raw, new Date(), usedPasskey, usedPasskey));
+    // A password step-up doesn't settle what single sign-on didn't prove; the token keeps it (so does the refresh row).
+    res.json({ accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: a.mfa || usedPasskey, ...(!usedPasskey && a.ssoStrength ? { sso: a.ssoStrength } : {}), sv: a.sessionsVersion }) });
   }),
 );
 
@@ -133,7 +135,12 @@ async function enrolmentOnly(a: AuthContext, existing: number, tx?: Tx) {
   // Where the organization accepts emailed or texted codes, a password alone doesn't make a first
   // passkey (SEC-02): that would turn a stolen password into a full second-factor session, and a
   // backdoor that outlives a password reset. Confirm with a code first; then add a passkey.
-  if (a.mfaPending && existing === 0 && (await codesAllowed(a.tenantId, tx))) throw new HttpError(403, 'MFA_CODE_FIRST', 'Confirm with a sign-in code first, then add a passkey.');
+  // A session that really signed in through single sign-on and owes a passkey (WP-38) can't use a
+  // code at all, so it enrols its first passkey directly; that enrolment is audited and the person and
+  // the HR admins are told (addPasskey). A session only marked at the release ('legacy') may have been
+  // a password sign-in, so the code-first rule still applies to it; it signs in again to enrol.
+  const ssoOwesPasskey = a.passkeyRequired && a.ssoStrength !== undefined && a.ssoStrength !== 'legacy';
+  if (a.mfaPending && !ssoOwesPasskey && existing === 0 && (await codesAllowed(a.tenantId, tx))) throw new HttpError(403, 'MFA_CODE_FIRST', 'Confirm with a sign-in code first, then add a passkey.');
 }
 
 /** The person hears of every passkey added to or removed from their account. */
@@ -179,14 +186,26 @@ const addPasskey = h(async (req, res) => {
     const created = await tx.passkey.create({
       data: { tenantId: a.tenantId, userId: a.userId, credentialId: r.credentialId, publicKey: r.publicKey, counter: r.counter, transports: r.transports, name: body.name ?? deviceName(req.header('user-agent')) },
     });
-    await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'passkey.add', entity: 'User', entityId: a.userId, after: { name: created.name } });
+    await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'passkey.add', entity: 'User', entityId: a.userId, after: { name: created.name, ...(a.passkeyRequired ? { afterUnprovenSso: true } : {}) } });
     await tellOwner(tx, a, 'passkey_added', created.name);
+    // A first passkey added by a session single sign-on didn't prove (WP-38): until HR-issued
+    // enrolment exists (WP-4, WP-9), the person and the HR admins are told, so a stolen IdP sign-in
+    // that enrols its own passkey is seen.
+    if (a.passkeyRequired) {
+      const me = await tx.user.findUniqueOrThrow({ where: { id: a.userId }, select: { firstName: true, lastName: true } });
+      // HR by permission (users.write), so custom HR roles and overrides count (test/unit/roleLiterals.test.ts).
+      const hr = (await usersWithPermission(tx, a.tenantId, 'users.write', [a.userId])).map((id) => ({ id }));
+      await notify(tx, a.tenantId, [
+        { userId: a.userId, type: 'passkey_added_after_sso', link: '/profile' },
+        ...hr.map((h) => ({ userId: h.id, type: 'staff_passkey_added_after_sso', params: { name: `${me.firstName} ${me.lastName}` }, link: `/manage/staff/person?id=${a.userId}` })),
+      ]);
+    }
     return created;
   });
   // Setting up a first passkey with the device's lock counts as the second factor.
   if (a.mfaPending) {
     const raw = req.cookies?.[COOKIE] as string | undefined;
-    if (raw) await withTenant(a.tenantId, (tx) => markReauthenticated(tx, raw, new Date(), true));
+    if (raw) await withTenant(a.tenantId, (tx) => markReauthenticated(tx, raw, new Date(), true, true));
     const accessToken = await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: true, sv: a.sessionsVersion });
     return void res.status(201).json({ id: p.id, name: p.name, accessToken });
   }
