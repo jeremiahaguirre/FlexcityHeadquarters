@@ -80,6 +80,8 @@ export function unionAccessViaApi(opts: UnionAccessOptions): RequestHandler {
             authenticatedAt: body.authenticatedAt ? new Date(body.authenticatedAt) : null,
             mfa: body.mfa,
             mfaPending: false,
+            // The API's own requireAuth already refused a session that owes a second factor or a passkey.
+            passkeyRequired: false,
             scope: null,
             // The hub decides by union membership, never by an employer role's reach: none held org-wide.
             wholeOrg: new Set(),

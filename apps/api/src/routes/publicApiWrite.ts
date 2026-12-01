@@ -70,7 +70,7 @@ async function keyActor(req: Request, scopes: ApiScope[]): Promise<AuthContext> 
   // Keys write across the whole organization, so the maker must still hold that access for the
   // whole organization, as when the key was made (integrations.ts mayGrant), not only for a department.
   if (!SCOPE_PERMISSIONS[scope].some((p) => holdsForWholeOrganization(access, p))) throw new HttpError(403, 'KEY_OWNER_LIMITED', `The person who made this key now has ${scope} access for a department only, so the key can’t make organization-wide changes. Ask an administrator to make a new key.`, { scope });
-  return { ...access, authenticatedAt: new Date(), mfa: true, mfaPending: false, scope: null };
+  return { ...access, authenticatedAt: new Date(), mfa: true, mfaPending: false, passkeyRequired: false, scope: null };
 }
 
 function send(res: Response, a: StoredAnswer) {

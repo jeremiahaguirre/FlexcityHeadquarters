@@ -10,7 +10,6 @@ import { forgetSessions } from '../services/people/customRoles.js';
 import { allow } from '../auth/rateLimit.js';
 import { refuseBreached } from '../auth/breachedPasswords.js';
 import { audit, type Tx, withTenant, platformDb } from '../lib/db.js';
-import { db as rootDb } from '../lib/db.js';
 import { HttpError, badRequest, conflict, forbidden, invalid, notFound } from '../lib/errors.js';
 import { addDays } from '../lib/time.js';
 import { assertNotPaid } from '../services/payroll/periodLock.js';
