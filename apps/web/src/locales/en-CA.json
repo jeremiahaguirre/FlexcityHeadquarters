@@ -58,7 +58,7 @@
     "pendingApproval": "This shift would add {{hours}} h of overtime, so it has been sent to a supervisor for approval.",
     "alreadyClaimed": "Someone else claimed this shift first.",
     "notEligible": "You can’t take this shift:",
-    "description": "Open shifts and shifts coworkers are giving away. You only see the ones you’re qualified and available for.",
+    "description": "Open shifts and shifts coworkers are giving away, in the positions you hold. When you claim one, your certificates, availability and hours are checked first.",
     "emptyBody": "When a shift opens up that you can work, it appears here and you get a notification.",
     "swap": "From a coworker",
     "open": "Open shift",
@@ -67,7 +67,9 @@
     "payOvertime": "incl. {{h}} h overtime",
     "payStat": "stat holiday rate",
     "payPremium": "with premium",
-    "payHint": "Estimated pay for this shift before deductions, using your rate and this week’s hours. Payroll has the final figure."
+    "payHint": "Estimated pay for this shift before deductions, using your rate and this week’s hours. Payroll has the final figure.",
+    "remove": "Remove from board",
+    "removed": "Removed from the board."
   },
   "status": {
     "title": "Pool status",
@@ -454,7 +456,9 @@
     "giveAway": "Give away",
     "posted": "Posted to the shift board. You stay responsible until someone takes it.",
     "emptyTitle": "Nothing scheduled yet",
-    "emptyBody": "Shifts appear here once a supervisor publishes the schedule."
+    "emptyBody": "Shifts appear here once a supervisor publishes the schedule.",
+    "takeBack": "Take back",
+    "takenBack": "Taken back: the shift is yours again."
   },
   "errors": {
     "RUN_CHANGED": "This pay run changed after you opened it. Open it again, recalculate it if needed, and review it.",
@@ -1012,7 +1016,15 @@
       "PRESENT": "Present",
       "ABSENT": "Absent",
       "EXCUSED": "Excused"
-    }
+    },
+    "viewLabel": "Which sessions",
+    "view": {
+      "mine": "Mine",
+      "all": "All classes"
+    },
+    "from": "Two weeks from",
+    "emptyAllTitle": "No sessions in these two weeks",
+    "emptyAllBody": "Classes that are published show here with their swimmers and attendance."
   },
   "ops": {
     "title": "Water chemistry",
@@ -4469,7 +4481,9 @@
     "opensOn": "Registration opens {{date}}",
     "earlyTitle": "Register early?",
     "earlyHelp": "Registration opens {{date}}. Register for {{set}} now, before the public, for example a returning swimmer’s priority week.",
-    "registerEarly": "Register early"
+    "registerEarly": "Register early",
+    "attendance": "Attended {{present}}, missed {{absent}}, excused {{excused}}",
+    "missedOn": "missed {{dates}}"
   },
   "fees": {
     "title": "Prices",
@@ -4843,7 +4857,10 @@
     "updateFor": "Update the injury report for {{name}}",
     "updateHelp": "Mark lost time or health care found after the report was saved. If either applies, the report to the board becomes due.",
     "updated": "Saved.",
-    "nowDue": "Saved. The report to {{board}} is now due: it’s on the list to file."
+    "nowDue": "Saved. The report to {{board}} is now due: it’s on the list to file.",
+    "incident": "Related incident report",
+    "incidentHint": "Optional. Reports from the last 30 days.",
+    "noIncident": "None"
   },
   "departments": {
     "tabs": "Department",

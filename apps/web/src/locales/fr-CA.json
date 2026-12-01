@@ -58,7 +58,7 @@
     "pendingApproval": "Ce quart ajouterait {{hours}} h d’heures supplémentaires; il a donc été envoyé à un superviseur pour approbation.",
     "alreadyClaimed": "Une autre personne a pris ce quart avant vous.",
     "notEligible": "Vous ne pouvez pas prendre ce quart :",
-    "description": "Quarts ouverts et quarts cédés par des collègues. Vous ne voyez que ceux pour lesquels vous êtes qualifié·e et disponible.",
+    "description": "Quarts ouverts et quarts cédés par des collègues, dans les postes que vous occupez. Quand vous en demandez un, vos certificats, votre disponibilité et vos heures sont vérifiés d’abord.",
     "emptyBody": "Dès qu’un quart que vous pouvez faire se libère, il s’affiche ici et vous recevez une notification.",
     "swap": "D’un collègue",
     "open": "Quart ouvert",
@@ -67,7 +67,9 @@
     "payOvertime": "dont {{h}} h supplémentaires",
     "payStat": "taux de jour férié",
     "payPremium": "avec prime",
-    "payHint": "Paie estimée pour ce quart, avant retenues, selon votre taux et vos heures de la semaine. La paie a le montant final."
+    "payHint": "Paie estimée pour ce quart, avant retenues, selon votre taux et vos heures de la semaine. La paie a le montant final.",
+    "remove": "Retirer du tableau",
+    "removed": "Retiré du tableau."
   },
   "status": {
     "title": "État des bassins",
@@ -454,7 +456,9 @@
     "giveAway": "Céder",
     "posted": "Affiché au tableau des quarts. Vous restez responsable jusqu’à ce que quelqu’un le prenne.",
     "emptyTitle": "Rien à l’horaire pour l’instant",
-    "emptyBody": "Vos quarts s’afficheront ici dès qu’un superviseur publiera l’horaire."
+    "emptyBody": "Vos quarts s’afficheront ici dès qu’un superviseur publiera l’horaire.",
+    "takeBack": "Reprendre",
+    "takenBack": "Repris : le quart est de nouveau à vous."
   },
   "errors": {
     "RUN_CHANGED": "Cette paie a changé après son ouverture. Ouvrez-la de nouveau, recalculez-la au besoin et vérifiez-la.",
@@ -1012,7 +1016,15 @@
       "PRESENT": "Présent",
       "ABSENT": "Absent",
       "EXCUSED": "Motivé"
-    }
+    },
+    "viewLabel": "Quelles séances",
+    "view": {
+      "mine": "Les miennes",
+      "all": "Tous les cours"
+    },
+    "from": "Deux semaines à partir du",
+    "emptyAllTitle": "Aucune séance pendant ces deux semaines",
+    "emptyAllBody": "Les cours publiés s’affichent ici avec leurs nageurs et les présences."
   },
   "ops": {
     "title": "Chimie de l’eau",
@@ -4469,7 +4481,9 @@
     "opensOn": "Inscription à partir du {{date}}",
     "earlyTitle": "Inscrire en avance?",
     "earlyHelp": "L’inscription ouvre le {{date}}. Inscrire maintenant à {{set}}, avant le public, par exemple pendant la semaine prioritaire des nageurs de retour.",
-    "registerEarly": "Inscrire en avance"
+    "registerEarly": "Inscrire en avance",
+    "attendance": "Présent {{present}} fois, absent {{absent}}, motivé {{excused}}",
+    "missedOn": "absent le {{dates}}"
   },
   "fees": {
     "title": "Tarifs",
@@ -4843,7 +4857,10 @@
     "updateFor": "Mettre à jour la déclaration de lésion de {{name}}",
     "updateHelp": "Indiquez une perte de temps ou des soins de santé constatés après l’enregistrement. Si l’un ou l’autre s’applique, la déclaration à l’organisme devient due.",
     "updated": "Enregistré.",
-    "nowDue": "Enregistré. La déclaration à {{board}} est maintenant due : elle figure dans la liste à envoyer."
+    "nowDue": "Enregistré. La déclaration à {{board}} est maintenant due : elle figure dans la liste à envoyer.",
+    "incident": "Rapport d’incident lié",
+    "incidentHint": "Facultatif. Rapports des 30 derniers jours.",
+    "noIncident": "Aucun"
   },
   "departments": {
     "tabs": "Service",
