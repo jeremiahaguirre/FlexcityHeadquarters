@@ -457,7 +457,7 @@
     "emptyBody": "Vos quarts s’afficheront ici dès qu’un superviseur publiera l’horaire."
   },
   "errors": {
-    "RUN_CHANGED": "Cette paie a changé pendant que vous l’annuliez. Ouvrez-la de nouveau.",
+    "RUN_CHANGED": "Cette paie a changé après son ouverture. Ouvrez-la de nouveau, recalculez-la au besoin et vérifiez-la.",
     "SELF_PAY_CHANGE": "Une autre personne doit modifier votre propre rémunération : les paies exigent deux personnes.",
     "VOID_AFTER_FILE": "Le fichier de dépôt de cette paie a déjà été créé ou envoyé : elle ne peut pas être annulée. Marquez-la comme payée et corrigez-la dans la prochaine paie.",
     "SHIFT_ALREADY_CLAIMED": "Quelqu’un d’autre a pris ce quart avant vous.",
