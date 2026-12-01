@@ -58,7 +58,7 @@
     "pendingApproval": "Ce quart ajouterait {{hours}} h d’heures supplémentaires; il a donc été envoyé à un superviseur pour approbation.",
     "alreadyClaimed": "Une autre personne a pris ce quart avant vous.",
     "notEligible": "Vous ne pouvez pas prendre ce quart :",
-    "description": "Quarts ouverts et quarts cédés par des collègues. Vous ne voyez que ceux pour lesquels vous êtes qualifié·e et disponible.",
+    "description": "Quarts ouverts et quarts cédés par des collègues, dans les postes que vous occupez. Quand vous en demandez un, vos certificats, votre disponibilité et vos heures sont vérifiés d’abord.",
     "emptyBody": "Dès qu’un quart que vous pouvez faire se libère, il s’affiche ici et vous recevez une notification.",
     "swap": "D’un collègue",
     "open": "Quart ouvert",

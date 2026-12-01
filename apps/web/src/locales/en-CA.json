@@ -58,7 +58,7 @@
     "pendingApproval": "This shift would add {{hours}} h of overtime, so it has been sent to a supervisor for approval.",
     "alreadyClaimed": "Someone else claimed this shift first.",
     "notEligible": "You can’t take this shift:",
-    "description": "Open shifts and shifts coworkers are giving away. You only see the ones you’re qualified and available for.",
+    "description": "Open shifts and shifts coworkers are giving away, in the positions you hold. When you claim one, your certificates, availability and hours are checked first.",
     "emptyBody": "When a shift opens up that you can work, it appears here and you get a notification.",
     "swap": "From a coworker",
     "open": "Open shift",
