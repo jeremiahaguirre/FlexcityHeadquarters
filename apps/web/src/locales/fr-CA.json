@@ -4849,7 +4849,10 @@
     "updateFor": "Mettre à jour la déclaration de lésion de {{name}}",
     "updateHelp": "Indiquez une perte de temps ou des soins de santé constatés après l’enregistrement. Si l’un ou l’autre s’applique, la déclaration à l’organisme devient due.",
     "updated": "Enregistré.",
-    "nowDue": "Enregistré. La déclaration à {{board}} est maintenant due : elle figure dans la liste à envoyer."
+    "nowDue": "Enregistré. La déclaration à {{board}} est maintenant due : elle figure dans la liste à envoyer.",
+    "incident": "Rapport d’incident lié",
+    "incidentHint": "Facultatif. Rapports des 30 derniers jours.",
+    "noIncident": "Aucun"
   },
   "departments": {
     "tabs": "Service",

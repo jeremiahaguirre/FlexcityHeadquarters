@@ -4849,7 +4849,10 @@
     "updateFor": "Update the injury report for {{name}}",
     "updateHelp": "Mark lost time or health care found after the report was saved. If either applies, the report to the board becomes due.",
     "updated": "Saved.",
-    "nowDue": "Saved. The report to {{board}} is now due: it’s on the list to file."
+    "nowDue": "Saved. The report to {{board}} is now due: it’s on the list to file.",
+    "incident": "Related incident report",
+    "incidentHint": "Optional. Reports from the last 30 days.",
+    "noIncident": "None"
   },
   "departments": {
     "tabs": "Department",
