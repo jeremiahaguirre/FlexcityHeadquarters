@@ -18,6 +18,7 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@ghostery/adblocker-playwright": "2.20.3",
     "@playwright/test": "1.65.1",
     "@types/node": "26.6.6",
     "@types/react": "19.3.0",

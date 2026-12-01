@@ -4,8 +4,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { copy } from '../content/copy';
-import { AD_SECONDS, type Cut, PORTRAIT_QUERY, adFiles, adVideoLd, pickCut } from '../lib/adVideo';
-import { AdVideo } from './AdVideo';
+import { FILM_SECONDS, type Cut, PORTRAIT_QUERY, filmFiles, filmLd, pickCut } from '../lib/fhFilm';
+import { FhFilm } from './FhFilm';
 
 const SITE = resolve(__dirname, '../..');
 /** Length in seconds of an MP4, from its movie header (mvhd) box. */
@@ -18,7 +18,7 @@ function mp4Seconds(file: string) {
   return length / scale;
 }
 
-const render = (lang: 'en' | 'fr', cut: Cut | null) => renderToStaticMarkup(createElement(AdVideo, { lang, labels: copy(lang).demo.ad, initialCut: cut }));
+const render = (lang: 'en' | 'fr', cut: Cut | null) => renderToStaticMarkup(createElement(FhFilm, { lang, labels: copy(lang).demo.film, initialCut: cut }));
 
 describe('the demo page video ad', () => {
   it('picks the 9:16 cut only for narrow screens held upright', () => {
@@ -36,14 +36,14 @@ describe('the demo page video ad', () => {
     const html = render(lang, cut);
     const other = lang === 'en' ? 'fr' : 'en';
     const otherCut = cut === '16x9' ? '9x16' : '16x9';
-    expect(html).toContain(`<source src="/clips/ad-${lang}-${cut}.mp4" type="video/mp4"/>`);
-    expect(html).toContain(`poster="/clips/ad-${lang}-${cut}.jpg"`);
-    expect(html).toMatch(new RegExp(`<track kind="captions" src="/clips/ad-${lang}\\.vtt" srclang="${lang}" label="${copy(lang).demo.ad.captions}" default=""/>`, 'i'));
-    expect(html).toContain(`aria-label="${copy(lang).demo.ad.label}"`);
+    expect(html).toContain(`<source src="/clips/fh-film-${lang}-${cut}.mp4" type="video/mp4"/>`);
+    expect(html).toContain(`poster="/clips/fh-film-${lang}-${cut}.jpg"`);
+    expect(html).toMatch(new RegExp(`<track kind="captions" src="/clips/fh-film-${lang}\\.vtt" srclang="${lang}" label="${copy(lang).demo.film.captions}" default=""/>`, 'i'));
+    expect(html).toContain(`aria-label="${copy(lang).demo.film.label}"`);
     // One video, one source: the other language and the other cut are never requested.
     expect(html.match(/<video/g)).toHaveLength(1);
     expect(html.match(/<source/g)).toHaveLength(1);
-    expect(html).not.toContain(`/clips/ad-${other}`);
+    expect(html).not.toContain(`/clips/fh-film-${other}`);
     expect(html).not.toContain(`-${otherCut}.`);
   });
 
@@ -54,19 +54,19 @@ describe('the demo page video ad', () => {
       expect(html).toMatch(/<video[^>]* playsInline=""/i);
       expect(html).toMatch(/<video[^>]* muted=""/);
       expect(html).toMatch(/<video[^>]* loop=""/);
-      expect(html).toMatch(/<video[^>]* poster="\/clips\/ad-/);
+      expect(html).toMatch(/<video[^>]* poster="\/clips\/fh-film-/);
       expect(html).toMatch(/<track [^>]*default=""/);
       // Started from script once reduced motion is known, never by the autoplay attribute.
       expect(html).not.toMatch(/autoplay/i);
-      expect(html).toMatch(new RegExp(`<button type="button"[^>]*>.*${copy(lang).demo.ad.sound}</button>`));
+      expect(html).toMatch(new RegExp(`<button type="button"[^>]*>.*${copy(lang).demo.film.sound}</button>`));
     }
-    expect(copy('en').demo.ad.sound).toBe('Play with sound');
-    expect(copy('fr').demo.ad.sound).toBe('Lire avec le son');
+    expect(copy('en').demo.film.sound).toBe('Play with sound');
+    expect(copy('fr').demo.film.sound).toBe('Lire avec le son');
   });
 
   it('with reduced motion: nothing muted or looping to start, the poster and a play-with-sound button', () => {
-    const html = renderToStaticMarkup(createElement(AdVideo, { lang: 'en', labels: copy('en').demo.ad, initialCut: '16x9', initialStill: true }));
-    expect(html).toMatch(/<video[^>]* poster="\/clips\/ad-en-16x9\.jpg"/);
+    const html = renderToStaticMarkup(createElement(FhFilm, { lang: 'en', labels: copy('en').demo.film, initialCut: '16x9', initialStill: true }));
+    expect(html).toMatch(/<video[^>]* poster="\/clips\/fh-film-en-16x9\.jpg"/);
     expect(html).not.toMatch(/autoplay|muted|loop/i);
     expect(html).toMatch(/<button type="button"[^>]*>.*Play with sound<\/button>/);
   });
@@ -74,13 +74,13 @@ describe('the demo page video ad', () => {
   it('before the screen is known, renders an empty sized frame and no video at all', () => {
     const html = render('en', null);
     expect(html).not.toMatch(/<video|\.mp4|\.jpg|\.vtt/);
-    expect(html).toContain('ad-frame');
+    expect(html).toContain('fh-film');
   });
 
   it('every file it points at is committed, the videos at web size', () => {
     for (const lang of ['en', 'fr'] as const) {
       for (const cut of ['16x9', '9x16'] as const) {
-        const f = adFiles(lang, cut);
+        const f = filmFiles(lang, cut);
         for (const p of [f.src, f.poster, f.captions]) expect(existsSync(join(SITE, 'public', p)), p).toBe(true);
         expect(statSync(join(SITE, 'public', f.src)).size, f.src).toBeLessThan(2.5 * 1024 * 1024);
         expect(statSync(join(SITE, 'public', f.poster)).size, f.poster).toBeLessThan(150 * 1024);
@@ -90,13 +90,13 @@ describe('the demo page video ad', () => {
   });
 
   it.each(['en', 'fr'] as const)('%s VideoObject: both posters as thumbnails, and the real length of the files', (lang) => {
-    const ld = adVideoLd(lang, 'https://example.test', copy(lang).demo.ad);
-    expect(ld.thumbnailUrl).toEqual([`https://example.test/clips/ad-${lang}-16x9.jpg`, `https://example.test/clips/ad-${lang}-9x16.jpg`]);
-    expect(ld.contentUrl).toBe(`https://example.test/clips/ad-${lang}-16x9.mp4`);
+    const ld = filmLd(lang, 'https://example.test', copy(lang).demo.film);
+    expect(ld.thumbnailUrl).toEqual([`https://example.test/clips/fh-film-${lang}-16x9.jpg`, `https://example.test/clips/fh-film-${lang}-9x16.jpg`]);
+    expect(ld.contentUrl).toBe(`https://example.test/clips/fh-film-${lang}-16x9.mp4`);
     expect(ld.inLanguage).toBe(lang === 'fr' ? 'fr-CA' : 'en-CA');
-    expect(ld.duration).toBe(`PT${AD_SECONDS}S`);
+    expect(ld.duration).toBe(`PT${FILM_SECONDS}S`);
     for (const cut of ['16x9', '9x16'] as const) {
-      expect(Math.round(mp4Seconds(join(SITE, 'public', adFiles(lang, cut).src))), `${lang} ${cut}`).toBe(AD_SECONDS);
+      expect(Math.round(mp4Seconds(join(SITE, 'public', filmFiles(lang, cut).src))), `${lang} ${cut}`).toBe(FILM_SECONDS);
     }
   });
 

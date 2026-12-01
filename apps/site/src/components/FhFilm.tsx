@@ -3,7 +3,7 @@
 import { Play, Volume2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 // Relative, not '@/': the component is also loaded by Vitest, which has no path aliases.
-import { type Cut, PORTRAIT_QUERY, adFiles, pickCut } from '../lib/adVideo';
+import { type Cut, PORTRAIT_QUERY, filmFiles, pickCut } from '../lib/fhFilm';
 
 interface Labels { label: string; captions: string; fallback: string; download: string; sound: string }
 
@@ -23,7 +23,7 @@ const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
  * media are ever requested; the other cut is never downloaded. Turning the phone swaps the cut until
  * the visitor turns the sound on, so someone listening is never restarted.
  */
-export function AdVideo({ lang, labels, initialCut = null, initialStill = false }: { lang: 'en' | 'fr'; labels: Labels; initialCut?: Cut | null; initialStill?: boolean }) {
+export function FhFilm({ lang, labels, initialCut = null, initialStill = false }: { lang: 'en' | 'fr'; labels: Labels; initialCut?: Cut | null; initialStill?: boolean }) {
   const [cut, setCut] = useState<Cut | null>(initialCut);
   // still: reduced motion asked for, so nothing plays until the visitor presses play.
   const [still, setStill] = useState(initialStill);
@@ -80,9 +80,9 @@ export function AdVideo({ lang, labels, initialCut = null, initialStill = false 
     void v.play()?.catch(() => undefined);
   };
 
-  const frame = 'ad-frame relative overflow-hidden rounded-2xl border border-line bg-surface shadow-lift';
-  if (!cut) return <div className={frame} data-testid="ad-placeholder" aria-hidden="true" />;
-  const f = adFiles(lang, cut);
+  const frame = 'fh-film relative overflow-hidden rounded-2xl border border-line bg-surface shadow-lift';
+  if (!cut) return <div className={frame} data-testid="fh-film-placeholder" aria-hidden="true" />;
+  const f = filmFiles(lang, cut);
   const banner = !still && !sound;
   return (
     <div className={frame} data-cut={cut}>

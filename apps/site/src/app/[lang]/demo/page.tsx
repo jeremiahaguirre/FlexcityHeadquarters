@@ -1,7 +1,7 @@
 import { pageMeta } from '@/lib/seo';
 import { ArrowRight, ArrowUpRight } from 'lucide-react';
-import { AdVideo } from '@/components/AdVideo';
-import { adVideoLd } from '@/lib/adVideo';
+import { FhFilm } from '@/components/FhFilm';
+import { filmLd } from '@/lib/fhFilm';
 import { LeadForm } from '@/components/LeadForm';
 import { reveal } from '@/lib/reveal';
 import { Section, SectionHead } from '@/components/Section';
@@ -31,13 +31,13 @@ export default async function Demo(props: { params: Promise<{ lang: Lang }> }) {
   const sc = captions(params.lang);
   const roleTitle = (id: string) => c.roles.find((r) => r.id === id)?.title ?? id;
   // Structured data for the video, in this page's language: the landscape cut, both posters and its length.
-  const ld = adVideoLd(params.lang, SITE_URL, c.ad);
+  const ld = filmLd(params.lang, SITE_URL, c.film);
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, '\\u003c') }} />
       {/* The banner: the 20-second ad beside the title (16:9), or under it on a phone held upright (9:16).
           It plays muted with captions, and the visitor can play it with sound; reduced motion gets the poster. */}
-      <PageHero eyebrow={all.nav.demo} title={c.title} lead={c.lead} overlap aside={<AdVideo lang={params.lang} labels={c.ad} />}>
+      <PageHero eyebrow={all.nav.demo} title={c.title} lead={c.lead} overlap aside={<FhFilm lang={params.lang} labels={c.film} />}>
         {/* Beside a wide video only: on a phone the role cards right under the video are the way in. */}
         <div className="hidden lg:block">
           {/* The motto in its three beats, each kept on one line ("Every shift." / "Every site." / "One HQ."). */}

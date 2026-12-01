@@ -22,6 +22,8 @@
   "overrides": {
     "postcss": "8.5.33",
     "superagent": "10.4.1",
-    "effect": "3.22.4"
+    "effect": "3.22.4",
+    "tldts-core": "7.5.4",
+    "tldts-experimental": "7.5.4"
   }
 }
