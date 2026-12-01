@@ -141,7 +141,7 @@ Every asset in this folder, and where it came from:
 **Not included:** no stock footage, stock photos, third-party music or third-party fonts are in the
 kit. The Flow route in `PROMPT.md` would add Veo-generated clips; none are committed here.
 
-**Size:** the kit is about 52 MB. The largest file is a 7.6 MB master; nothing is over 20 MB.
+**Size:** the kit is about 55 MB (52 MiB, 114 files). The largest file is a 7.6 MB master; nothing is over 20 MB.
 
 ## How to use it, in 5 steps
 
