@@ -6,15 +6,14 @@ process.env.VAPID_PUBLIC_KEY = 'BB-0ItfoI9mjTOzZl7pubSkT6T7GEo5yuL6q6VoFbnzS72ht
 process.env.VAPID_PRIVATE_KEY = '-mDBL3w-m4zwmJSW6O1hpEgwAJBxxO7F98ocPKC9edI';
 
 const sent = vi.hoisted(() => ({ calls: [] as Array<{ endpoint: string; payload: Record<string, unknown> }>, fail: new Map<string, number>() }));
+// web-push 4 has named exports only, so the mock has the same shape.
 vi.mock('web-push', () => ({
-  default: {
-    setVapidDetails: () => undefined,
-    sendNotification: async (sub: { endpoint: string }, body: string) => {
-      const status = sent.fail.get(sub.endpoint);
-      if (status) throw Object.assign(new Error('push failed'), { statusCode: status });
-      sent.calls.push({ endpoint: sub.endpoint, payload: JSON.parse(body) });
-      return { statusCode: 201 };
-    },
+  setVapidDetails: () => undefined,
+  sendNotification: async (sub: { endpoint: string }, body: string) => {
+    const status = sent.fail.get(sub.endpoint);
+    if (status) throw Object.assign(new Error('push failed'), { statusCode: status });
+    sent.calls.push({ endpoint: sub.endpoint, payload: JSON.parse(body) });
+    return { statusCode: 201 };
   },
 }));
 

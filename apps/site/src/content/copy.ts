@@ -191,7 +191,7 @@ const en = {
       pause: 'Pause the clips',
       play: 'Play the clips',
       clips: [
-        { key: 'board', title: 'Pick up a shift', body: 'Staff see only the open shifts they’re qualified and available for, and claim one in a tap.' },
+        { key: 'board', title: 'Pick up a shift', body: 'Staff see the open shifts in the positions they hold and claim one in a tap; the claim checks their certificates, availability and hours first.' },
         { key: 'count', title: 'Count bathers on rotation', body: 'A tap counter against the pool’s capacity tells the guard when to call for help.' },
         { key: 'clock', title: 'Slide to clock out', body: 'One slide to clock in or out, checked on site, then straight to payroll.' },
       ],
@@ -788,7 +788,7 @@ const fr: DeepString<Copy> = {
       pause: 'Mettre les extraits en pause',
       play: 'Lire les extraits',
       clips: [
-        { key: 'board', title: 'Prendre un quart', body: 'Le personnel ne voit que les quarts offerts pour lesquels il est qualifié et disponible, et en prend un d’un toucher.' },
+        { key: 'board', title: 'Prendre un quart', body: 'Le personnel voit les quarts offerts dans les postes qu’il occupe et en prend un d’un toucher; la demande vérifie d’abord ses certificats, sa disponibilité et ses heures.' },
         { key: 'count', title: 'Compter les baigneurs en rotation', body: 'Un compteur tactile, selon la capacité du bassin, indique au sauveteur quand demander de l’aide.' },
         { key: 'clock', title: 'Glisser pour pointer la sortie', body: 'Un glissement pour pointer l’arrivée ou la sortie, vérifié sur place, puis direction la paie.' },
       ],

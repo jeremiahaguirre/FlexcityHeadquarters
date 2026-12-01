@@ -20,17 +20,37 @@ export interface PublicTenant {
   defaultLocale: string;
 }
 
-const cache = new Map<string, { at: number; tenant: PublicTenant | null }>();
+/**
+ * Organizations found by subdomain, for a minute. Only ones that exist are kept, so anonymous
+ * requests for made-up host names can't grow it (SEC-16); the cap is a backstop.
+ */
+const cache = new Map<string, { at: number; tenant: PublicTenant }>();
 const TTL_MS = 60_000;
+const MAX_CACHED = 5_000;
+
+/** A subdomain worth looking up: one DNS label, at most 63 lowercase letters, digits or hyphens. */
+const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+export const isSubdomainLabel = (s: string) => LABEL.test(s);
 
 export async function lookupTenant(subdomain: string): Promise<PublicTenant | null> {
+  if (!isSubdomainLabel(subdomain)) return null;
   const hit = cache.get(subdomain);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.tenant;
   const rows = await db().$queryRaw<PublicTenant[]>`SELECT * FROM public_tenant_by_subdomain(${subdomain})`;
   const tenant = rows[0] ?? null;
+  if (!tenant) {
+    cache.delete(subdomain);
+    return null;
+  }
+  // The oldest entry goes first once the cap is reached (a Map keeps insertion order).
+  cache.delete(subdomain);
+  if (cache.size >= MAX_CACHED) cache.delete(cache.keys().next().value!);
   cache.set(subdomain, { at: Date.now(), tenant });
   return tenant;
 }
+
+/** How many lookups are kept (tests). */
+export const tenantLookupSize = () => cache.size;
 
 /** Branding changed (e.g. from the Dev console): look it up again next time. */
 export const forgetTenantLookup = sharedForget('tenantLookup', () => cache.clear());
@@ -38,12 +58,13 @@ export const forgetTenantLookup = sharedForget('tenantLookup', () => cache.clear
 /** Resolves the tenant from the Host subdomain (kelowna.flexcity.ca → "kelowna"). */
 export function subdomainOf(req: Request): string | null {
   const devHeader = config().NODE_ENV !== 'production' ? req.header('x-tenant-subdomain') : undefined;
-  if (devHeader) return devHeader;
+  if (devHeader) return isSubdomainLabel(devHeader) ? devHeader : null;
   const host = (req.hostname || '').toLowerCase();
   const root = config().ROOT_DOMAIN.toLowerCase();
   if (!host.endsWith(`.${root}`)) return null;
   const sub = host.slice(0, -(root.length + 1));
-  return sub.includes('.') ? null : sub;
+  // One DNS label only: anything else can't be an organization's subdomain (SEC-16).
+  return isSubdomainLabel(sub) ? sub : null;
 }
 
 /**

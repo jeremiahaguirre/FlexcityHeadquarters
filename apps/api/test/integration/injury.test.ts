@@ -63,4 +63,18 @@ describe('injury reports to the board', () => {
     const guard = await signAccessToken({ sub: t.users[0]!.id, tid: t.tenant.id, roles: ['STAFF'], aat: Math.floor(Date.now() / 1000) });
     expect((await call(guard).get('/api/injury-claims')).status).toBe(403);
   });
+
+  it('links the related incident report, but only one in this organization', async () => {
+    const blob = { ciphertext: Buffer.from('x'), iv: Buffer.from('x'), authTag: Buffer.from('x'), wrappedDataKey: Buffer.from('x'), kekId: 'test' };
+    const mine = await owner.incidentReport.create({ data: { tenantId: t.tenant.id, facilityId: t.facility.id, reportedById: t.users[0]!.id, occurredAt: new Date(Date.now() - 3_600_000), category: 'FIRST_AID', ...blob } });
+    const elsewhere = await seedTenant('injuryother', 1);
+    const theirs = await owner.incidentReport.create({ data: { tenantId: elsewhere.tenant.id, facilityId: elsewhere.facility.id, reportedById: elsewhere.users[0]!.id, occurredAt: new Date(Date.now() - 3_600_000), category: 'FIRST_AID', ...blob } });
+    const body = { userId: t.users[0]!.id, facilityId: t.facility.id, occurredAt: new Date(Date.now() - 3_600_000), learnedAt: new Date(), lostTime: false, healthCare: true, description: 'Scraped knee during a rescue drill' };
+    const ok = await call(hr).post('/api/injury-claims', { ...body, incidentId: mine.id });
+    expect(ok.status).toBe(201);
+    expect(ok.body.incidentId).toBe(mine.id);
+    // Another organization's report can't be linked (it isn't there for this organization).
+    const refused = await call(hr).post('/api/injury-claims', { ...body, incidentId: theirs.id });
+    expect(refused.status).toBe(404);
+  });
 });
