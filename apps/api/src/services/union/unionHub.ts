@@ -9,7 +9,7 @@
  * Not a guarantee of legal privilege; see db/union_hub.sql.
  */
 import pg from 'pg';
-import { conflict, forbidden } from '../../lib/errors.js';
+import { conflict, forbidden, notFound } from '../../lib/errors.js';
 import { type KeyProvider, open, seal } from '../crypto/envelope.js';
 
 export class UnionHub {
@@ -67,6 +67,7 @@ export class UnionHub {
       // The flag is checked for someone new to the local; a current member can still be made a steward.
       const already = await c.query('SELECT 1 FROM union_hub.member_access WHERE local_id = $1 AND user_id = $2', [localId, userId]);
       if (!already.rowCount && !person.rows[0]!.union_member) throw conflict('NOT_UNION_MEMBER', 'HR hasn’t marked this person as a union member on their staff record.');
+      if (!isSteward) await keepAStewardWithout(c, localId, userId);
       await c.query(
         `INSERT INTO union_hub.member_access (local_id, user_id, is_steward) VALUES ($1, $2, $3)
          ON CONFLICT (local_id, user_id) DO UPDATE SET is_steward = EXCLUDED.is_steward`,
@@ -75,19 +76,38 @@ export class UnionHub {
     }, tenantId);
   }
 
+  /**
+   * Stewards remove a member: someone added by mistake, who left the bargaining unit, or who now
+   * manages staff (SEC-23). Their access ends at once. The local always keeps one steward, so it
+   * never needs the operator to get back in.
+   */
+  async removeMember(tenantId: string, localId: string, stewardId: string, userId: string) {
+    return this.withLocal(localId, stewardId, async function removeMember(c) {
+      const me = await c.query('SELECT is_steward FROM union_hub.member_access WHERE local_id = $1 AND user_id = $2', [localId, stewardId]);
+      if (!me.rows[0]?.is_steward) throw forbidden('Only stewards can remove members.');
+      await keepAStewardWithout(c, localId, userId);
+      const gone = await c.query('DELETE FROM union_hub.member_access WHERE local_id = $1 AND user_id = $2', [localId, userId]);
+      if (!gone.rowCount) throw notFound('Member');
+      // The removal is logged against the person removed, as well as the steward's own action.
+      await c.query('INSERT INTO union_hub.access_log (local_id, user_id, action) VALUES ($1, $2, $3)', [localId, userId, 'removedFromLocal']);
+    }, tenantId);
+  }
+
   /** Stewards pick people to add from their organization's staff HR marked as union members, plus everyone already in the local. */
   async directory(tenantId: string, localId: string, stewardId: string) {
     return this.withLocal(localId, stewardId, async function directory(c) {
       const me = await c.query('SELECT is_steward FROM union_hub.member_access WHERE local_id = $1 AND user_id = $2', [localId, stewardId]);
       if (!me.rows[0]?.is_steward) throw forbidden('Only stewards can see the staff directory.');
-      const r = await c.query<{ id: string; first_name: string; last_name: string; member: boolean; is_steward: boolean | null }>(
-        `SELECT d.id, d.first_name, d.last_name, m.user_id IS NOT NULL AS member, m.is_steward
+      const r = await c.query<{ id: string; first_name: string; last_name: string; member: boolean; is_steward: boolean | null; manages: boolean }>(
+        `SELECT d.id, d.first_name, d.last_name, m.user_id IS NOT NULL AS member, m.is_steward, d.manages
            FROM union_hub.staff_directory d LEFT JOIN union_hub.member_access m ON m.user_id = d.id AND m.local_id = $1
           WHERE d.union_member OR m.user_id IS NOT NULL
           ORDER BY d.last_name, d.first_name`,
         [localId],
       );
-      return r.rows.map((x) => ({ id: x.id, name: `${x.first_name} ${x.last_name}`, member: x.member, isSteward: !!x.is_steward }));
+      // `managesStaff`: the person holds a supervisor or HR role in the employer's app, so stewards can
+      // see who to remove (SEC-23).
+      return r.rows.map((x) => ({ id: x.id, name: `${x.first_name} ${x.last_name}`, member: x.member, isSteward: !!x.is_steward, managesStaff: x.manages }));
     }, tenantId);
   }
 
@@ -105,9 +125,13 @@ export class UnionHub {
       if (!row) throw forbidden('Unknown union local');
       // A local belongs to one employer tenant; never serve it to another organization's users.
       if (callerTenantId && row.tenant_id !== callerTenantId) throw forbidden('Unknown union local');
-      const member = await c.query('SELECT 1 FROM union_hub.member_access WHERE local_id = $1 AND user_id = $2', [localId, userId]);
-      if (member.rowCount === 0) throw forbidden('Not a member of this local');
       await c.query(`SELECT set_config('app.tenant_id', $1, true)`, [row.tenant_id]);
+      // A member who is no longer on the organization's staff (ended or anonymized) is refused (SEC-23).
+      const member = await c.query(
+        'SELECT 1 FROM union_hub.member_access m JOIN union_hub.staff_directory d ON d.id = m.user_id WHERE m.local_id = $1 AND m.user_id = $2',
+        [localId, userId],
+      );
+      if (member.rowCount === 0) throw forbidden('Not a member of this local');
       const result = await fn(c, row);
       await c.query('INSERT INTO union_hub.access_log (local_id, user_id, action) VALUES ($1, $2, $3)', [localId, userId, fn.name || 'access']);
       await c.query('COMMIT');
@@ -185,4 +209,10 @@ export class UnionHub {
   async close(): Promise<void> {
     await this.pool.end();
   }
+}
+
+/** Refuses a change that would leave the local with no steward other than `userId`. */
+async function keepAStewardWithout(c: pg.PoolClient, localId: string, userId: string) {
+  const others = await c.query('SELECT 1 FROM union_hub.member_access WHERE local_id = $1 AND is_steward AND user_id <> $2 FOR UPDATE', [localId, userId]);
+  if (!others.rowCount) throw conflict('LAST_STEWARD', 'The local needs at least one other steward first.');
 }

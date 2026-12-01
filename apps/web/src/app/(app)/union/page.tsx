@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, Lock, MessagesSquare, Plus, Send, UserPlus } from 'lucide-react';
+import { ArrowLeft, Lock, MessagesSquare, Plus, Send, UserMinus, UserPlus } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Avatar } from '@/components/ui/Avatar';
@@ -24,7 +24,7 @@ interface Local { id: string; name: string; isSteward: boolean }
 interface Thread { id: string; title: string; createdAt: string; messages: number; lastMessageAt: string | null }
 interface Message { id: string; authorUserId: string; authorName: string | null; createdAt: string; body: string }
 interface RosterRow { id: string; first_name: string; last_name: string; employment_status: string; seniority_date: string | null; seniority_hours: string }
-interface Person { id: string; name: string; member: boolean; isSteward: boolean }
+interface Person { id: string; name: string; member: boolean; isSteward: boolean; managesStaff?: boolean }
 
 type Tab = 'threads' | 'seniority' | 'members';
 
@@ -263,6 +263,12 @@ function Members({ local: l }: { local: Local }) {
   const people = useQuery<Person[]>(`/api/union/locals/${l.id}/directory`);
   const { run, busy } = useAction();
   const [q, setQ] = useState('');
+  const [leaving, setLeaving] = useState<Person | null>(null);
+  const remove = async (p: Person) => {
+    await run(`remove-${p.id}`, () => api(`/api/union/locals/${l.id}/members/${p.id}`, { method: 'DELETE' }), t('union.removed', { name: p.name }));
+    setLeaving(null);
+    await people.reload();
+  };
   const set = async (p: Person, isSteward: boolean, msg: string) => {
     await run(p.id, () => api(`/api/union/locals/${l.id}/members`, { method: 'POST', body: { userId: p.id, isSteward } }), msg);
     await people.reload();
@@ -283,6 +289,7 @@ function Members({ local: l }: { local: Local }) {
               <Avatar name={p.name} size="sm" />
               <span className="min-w-0 flex-1 text-body-strong">{p.name}</span>
               {p.isSteward ? <StatusPill tone="brand">{t('roles.UNION_STEWARD')}</StatusPill> : p.member ? <StatusPill tone="ok">{t('union.member')}</StatusPill> : null}
+              {p.member && p.managesStaff ? <StatusPill tone="warn">{t('union.managesStaff')}</StatusPill> : null}
               {!p.member ? (
                 <Button size="sm" variant="secondary" loading={busy === p.id} icon={<UserPlus className="h-4 w-4" aria-hidden="true" />} onClick={() => void set(p, false, t('union.added', { name: p.name }))}>
                   {t('union.add')}
@@ -292,10 +299,32 @@ function Members({ local: l }: { local: Local }) {
                   {t('union.makeSteward')}
                 </Button>
               ) : null}
+              {p.member ? (
+                <Button size="sm" variant="ghost" icon={<UserMinus className="h-4 w-4" aria-hidden="true" />} onClick={() => setLeaving(p)}>
+                  {t('union.remove')}
+                </Button>
+              ) : null}
             </div>
           ))}
         </Card>
       )}
+      <Dialog
+        open={!!leaving}
+        onClose={() => setLeaving(null)}
+        title={leaving ? t('union.removeTitle', { name: leaving.name }) : ''}
+        description={t('union.removeHelp')}
+        closeLabel={t('common.close')}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setLeaving(null)}>
+              {t('common.cancel')}
+            </Button>
+            <Button variant="danger" loading={!!leaving && busy === `remove-${leaving.id}`} onClick={() => leaving && void remove(leaving)}>
+              {t('union.remove')}
+            </Button>
+          </>
+        }
+      />
     </div>
   );
 }

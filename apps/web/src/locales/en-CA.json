@@ -457,6 +457,7 @@
     "emptyBody": "Shifts appear here once a supervisor publishes the schedule."
   },
   "errors": {
+    "LAST_STEWARD": "The local needs at least one other steward first. Make someone else a steward, then try again.",
     "RUN_CHANGED": "Pay, hours or deductions changed since this pay run was prepared. Ask the person who prepared it to recalculate it, then review it again.",
     "SELF_PAY_CHANGE": "Someone else has to change your own pay: pay runs need two people.",
     "VOID_AFTER_FILE": "This pay run’s deposit file was already created or sent, so it can’t be voided. Mark it paid and correct it in the next run.",
@@ -2285,6 +2286,11 @@
     "guardianConsent": "My parent or guardian has read this posting and consents to my applying, and to my information being used to consider my application."
   },
   "union": {
+    "remove": "Remove",
+    "removed": "{{name}} no longer has access to this local",
+    "removeTitle": "Remove {{name}} from the local?",
+    "removeHelp": "They lose access to the hub at once, including every thread. Their messages stay. You can add them again later.",
+    "managesStaff": "Supervisor or HR",
     "title": "Union hub",
     "description": "Your union local",
     "privacy": "Run by your union local, not your employer. Managers and HR can’t open it, and messages are encrypted with the local’s own key. It isn’t legal privilege: a tribunal can still order records produced.",

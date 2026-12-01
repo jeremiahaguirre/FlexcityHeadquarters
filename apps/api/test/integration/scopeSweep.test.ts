@@ -136,6 +136,7 @@ const UNREACHED: Array<{ route: string; why: string }> = [
   { route: 'DELETE /api/messages/:id', why: 'needs a conversation or message the sweep doesn’t seed (the rule of two is tested in messagingSecurity.test.ts)' },
   { route: 'DELETE /api/messages/conversations/:id/members/:userId', why: 'needs a conversation or message the sweep doesn’t seed (the rule of two is tested in messagingSecurity.test.ts)' },
   { route: 'DELETE /api/reports/saved/:id', why: 'needs a saved report the sweep doesn’t seed; the caller’s own (reports.test.ts)' },
+  { route: 'DELETE /api/union/locals/:local/members/:user', why: 'the Union Hub isn’t configured in tests (no UNION_DATABASE_URL); membership, not employer roles, decides access' },
   { route: 'GET /api/applications/:id/resume', why: 'needs a job posting or application the sweep doesn’t seed (applications.test.ts, jobs.test.ts)' },
   { route: 'GET /api/bids/rounds/:id', why: 'needs a bid round the sweep doesn’t seed (bidding.test.ts)' },
   { route: 'PATCH /api/settings/leave-types/:id', why: 'needs one of the organization’s kinds of leave, which the sweep doesn’t seed; a department-limited role is refused first (leaveTypes.test.ts)' },

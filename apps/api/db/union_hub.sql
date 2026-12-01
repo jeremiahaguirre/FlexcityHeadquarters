@@ -74,13 +74,17 @@ CREATE TABLE IF NOT EXISTS union_hub.access_log (
 GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA union_hub TO flexcity_union;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA union_hub TO flexcity_union;
 GRANT UPDATE ON union_hub.member_access TO flexcity_union;
+-- Stewards remove members (SEC-23). The log and the messages stay append-only.
+GRANT DELETE ON union_hub.member_access TO flexcity_union;
 
 -- The union role needs to resolve who is who, and read the seniority roster and
 -- published schedules (view-only, per the CBA). Nothing else in public.
 CREATE OR REPLACE VIEW union_hub.staff_directory AS
   SELECT u.id, u."tenantId" AS tenant_id, u."firstName" AS first_name, u."lastName" AS last_name,
          u."unionMember" AS union_member, u."seniorityDate" AS seniority_date,
-         u."seniorityHours" AS seniority_hours, u."employmentStatus" AS employment_status
+         u."seniorityHours" AS seniority_hours, u."employmentStatus" AS employment_status,
+         -- Holds a supervisor or HR role in the employer's app: shown to stewards (SEC-23).
+         u.roles && ARRAY['HR_ADMIN', 'AQUATIC_SUPERVISOR']::"AccessRole"[] AS manages
   FROM public."User" u
   WHERE u.status <> 'TERMINATED' AND u."anonymizedAt" IS NULL
     AND u."tenantId" = nullif(current_setting('app.tenant_id', true), '')::uuid;

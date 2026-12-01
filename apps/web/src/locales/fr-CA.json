@@ -457,6 +457,7 @@
     "emptyBody": "Vos quarts s’afficheront ici dès qu’un superviseur publiera l’horaire."
   },
   "errors": {
+    "LAST_STEWARD": "La section locale doit d’abord avoir au moins un autre délégué. Nommez une autre personne déléguée, puis réessayez.",
     "RUN_CHANGED": "La paie, les heures ou les retenues ont changé depuis la préparation de cette paie. Demandez à la personne qui l’a préparée de la recalculer, puis vérifiez-la de nouveau.",
     "SELF_PAY_CHANGE": "Une autre personne doit modifier votre propre rémunération : les paies exigent deux personnes.",
     "VOID_AFTER_FILE": "Le fichier de dépôt de cette paie a déjà été créé ou envoyé : elle ne peut pas être annulée. Marquez-la comme payée et corrigez-la dans la prochaine paie.",
@@ -2285,6 +2286,11 @@
     "guardianConsent": "Mon parent ou tuteur a lu cette offre et consent à ce que je pose ma candidature et à ce que mes renseignements servent à l’étudier."
   },
   "union": {
+    "remove": "Retirer",
+    "removed": "{{name}} n’a plus accès à cette section locale",
+    "removeTitle": "Retirer {{name}} de la section locale?",
+    "removeHelp": "La personne perd aussitôt l’accès à l’espace, y compris à toutes les discussions. Ses messages restent. Vous pourrez l’ajouter de nouveau plus tard.",
+    "managesStaff": "Superviseur ou RH",
     "title": "Espace syndical",
     "description": "Votre section locale",
     "privacy": "Géré par votre section locale, pas par votre employeur. La direction et les RH n’y ont pas accès, et les messages sont chiffrés avec la clé propre à la section. Ce n’est pas un privilège juridique : un tribunal peut tout de même exiger la production des dossiers.",
