@@ -69,6 +69,13 @@ export async function applyRetention(tx: Tx, now = new Date()): Promise<number> 
   // Sign-in codes are useless once expired; kept 30 days only so a wrong-try lockout can be looked into.
   const mc = await tx.mfaCode.deleteMany({ where: { expiresAt: { lt: old } } });
   const g = await tx.loneWorkSession.updateMany({ where: { status: { not: 'ACTIVE' }, lastCheckInAt: { lt: old }, OR: [{ latitude: { not: null } }, { longitude: { not: null } }] }, data: { latitude: null, longitude: null } });
+  // A position is kept only while the worker shares it (SEC-22). Here, in the organization's own
+  // context, rather than in a migration that row-level security would hide every row from: positions
+  // left on ended sessions or with sharing off, and open sessions of people who no longer work here.
+  const leftOpen = await tx.loneWorkSession.findMany({ where: { status: { not: 'ENDED' } }, select: { userId: true } });
+  const leavers = await tx.user.findMany({ where: { id: { in: [...new Set(leftOpen.map((x) => x.userId))] }, status: { not: 'ACTIVE' } }, select: { id: true } });
+  if (leavers.length) await tx.loneWorkSession.updateMany({ where: { userId: { in: leavers.map((u) => u.id) }, status: { not: 'ENDED' } }, data: { status: 'ENDED', endedAt: now, shareLocation: false } });
+  await tx.loneWorkSession.updateMany({ where: { OR: [{ status: 'ENDED' }, { shareLocation: false }], AND: [{ OR: [{ latitude: { not: null } }, { longitude: { not: null } }, { locationAt: { not: null } }] }] }, data: { latitude: null, longitude: null, locationAt: null } });
   const b = await tx.bookingRequest.updateMany({ where: { endsAt: { lt: ago(now, r.bookingsDays) }, NOT: { name: 'Former requester' } }, data: { name: 'Former requester', email: '', phone: '', organization: null, notes: null } });
   // Job applicants: kept a year after the last change (public bodies must keep personal information
   // used for a decision at least a year); then removed, or for people hired, the résumé wiped.
