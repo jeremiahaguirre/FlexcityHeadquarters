@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import { authOf, requireAuth, requireRecentAuth } from '../auth/middleware.js';
+import { authOf, requireRecentAuth } from '../auth/middleware.js';
 import { allow } from '../auth/rateLimit.js';
 import { epochSeconds, markReauthenticated, revokeOtherSessions, signAccessToken } from '../auth/tokens.js';
 import { withTenant } from '../lib/db.js';
@@ -36,11 +36,11 @@ passkeyResetRouter.post(
  * the refresh cookie comes along (its path) and the session is marked, and so it works while the
  * organization is suspended for billing, like signing in. Their passkeys go, every other session
  * ends (the lost passkey may be in someone else's hands), and this one may set up a new passkey.
+ * Mounted on the signed-in API right after requireAuth, before consent (routes/features.ts).
  */
 export const passkeyResetUseRouter = Router();
 passkeyResetUseRouter.post(
   '/auth/passkey-reset',
-  requireAuth,
   h(async (req, res) => {
     const a = authOf(req);
     const { token } = z.object({ token: z.string().min(20).max(100) }).parse(req.body);

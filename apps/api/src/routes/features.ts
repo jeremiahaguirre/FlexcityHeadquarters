@@ -84,7 +84,7 @@ import { lessonsRouter } from './lessons.js';
 import { unionCheck, unionRouter } from './union.js';
 import { jobsRouter } from './jobs.js';
 import { myPasskeysRouter } from './passkeys.js';
-import { passkeyResetRouter } from './passkeyReset.js';
+import { passkeyResetRouter, passkeyResetUseRouter } from './passkeyReset.js';
 import { rolesRouter } from './roles.js';
 import { departmentsRouter } from './departments.js';
 import { reportingRouter } from './reporting.js';
@@ -104,6 +104,8 @@ import { readSettings } from '../services/payroll/payRuns.js';
 
 export const api = Router();
 api.use(requireAuth);
+// Using a passkey reset link: signed in, before anything else (routes/passkeyReset.ts).
+api.use(passkeyResetUseRouter);
 /**
  * A lead whose role is limited to a department can't open anyone outside it,
  * on any /users/:id/… or onboarding route; the person reads as not found.
