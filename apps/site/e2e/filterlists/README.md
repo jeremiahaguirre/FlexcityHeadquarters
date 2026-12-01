@@ -16,9 +16,20 @@ by the site, never bundled. Gzipped to keep the repository small; the test reads
 `b963b7652915cf25a54072167fb7120b8fa12c969d3bbc672b70a4b03be0a0f5`). The package is 88 MB, so it is
 not a dependency; only these four lists are kept.
 
-Licences: EasyList, EasyPrivacy and Liste FR are dual-licensed GPL-3.0 or CC BY-SA 3.0 (by The
-EasyList authors, https://easylist.to/); uBlock Origin's filters are GPL-3.0 (by Raymond Hill and the
-uAssets contributors). They are redistributed here unchanged (only gzipped) under those terms.
+Licences (each list also keeps its own header, with its licence line):
+
+- **EasyList and EasyPrivacy** (The EasyList authors): dual-licensed GNU GPL v3 or Creative Commons
+  Attribution-ShareAlike 3.0. See https://easylist.to/pages/licence.html,
+  https://www.gnu.org/licenses/gpl-3.0.html and https://creativecommons.org/licenses/by-sa/3.0/.
+- **Liste FR**: Creative Commons Attribution-ShareAlike 3.0 only, as its header states
+  (https://creativecommons.org/licenses/by-sa/3.0/).
+- **uBlock Origin's filters** (Raymond Hill and the uAssets contributors): GNU GPL v3
+  (https://github.com/uBlockOrigin/uAssets/blob/master/LICENSE, https://www.gnu.org/licenses/gpl-3.0.html).
+
+The lists are redistributed under those terms, unchanged apart from gzip compression. `ublock.txt.gz`
+is also a concatenation of the files named in the table, each preceded by one added
+`! ---- uBlockOrigin/uAssets <commit> filters/<file>` comment line. They are test fixtures only:
+never in `out/`, never deployed.
 
 To refresh: take lists at least 14 days old from the same sources, replace the files, update this
 table, and run the test. A rule that starts hiding the film is a finding about our names (see the

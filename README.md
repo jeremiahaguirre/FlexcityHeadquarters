@@ -122,7 +122,7 @@ CI runs typecheck, unit tests (including a guard that fails on SQL built from va
 
 `apps/site` is the public website: home, why FH, private sector, plans, demo, help centre, FAQ, contact and legal pages, in English and French, with a sitemap, canonical and hreflang links and structured data. Run it with `npm run dev --workspace apps/site` (http://localhost:3100).
 
-Vercel builds it with **Root Directory** `apps/site` (the settings are in `apps/site/vercel.json`). Environment variables:
+Vercel builds it with **Root Directory** `apps/site` (the settings are in `apps/site/vercel.json`). To save the daily deployment quota, `merge/stack-*` branches create no deployment (`git.deploymentEnabled`). Other builds go ahead only when `apps/site` or the root `package.json` or `package-lock.json` changed: production compares with the last production deploy, and previews with the branch's merge base with main (`apps/site/scripts/vercel-ignore.sh`). A skipped build still counts as a deployment. Environment variables:
 
 | Variable | Value |
 | --- | --- |
@@ -137,7 +137,7 @@ The site uses Vercel Web Analytics (`@vercel/analytics`, in both root layouts): 
 
 Screenshots on the site come from the demo (`apps/site/public/screens`). Retake them after visible app changes.
 
-**Naming rule for media and page elements.** Ad blockers hide elements and block requests by name, on every site. They match classes, ids and URL paths containing words like `ad-`, `ads`, `advert`, `banner` or `sponsor`. Don't use those words in class names, ids or file names on the site. The demo page's film is `fh-film` (`apps/site/src/lib/fhFilm.ts`, files in `apps/site/public/clips/fh-film-*`), and `apps/site/e2e/demo-film.e2e.ts` loads the demo page with EasyList's rules and checks it stays visible.
+**Naming rule for media and page elements.** Ad blockers hide elements and block requests by name, on every site. They match classes, ids and URL paths containing words like `ad-`, `ads`, `advert`, `banner` or `sponsor`. Don't use those words in class names, ids or file names on the site. The demo page's film is `fh-film` (`apps/site/src/lib/fhFilm.ts`, files in `apps/site/public/clips/fh-film-*`), and `apps/site/e2e/demo-film-blockers.e2e.ts` loads the demo page with EasyList's rules and checks it stays visible.
 
 **Crawlers and AI bots.** Search engines may index the site; AI training crawlers and AI assistants are asked to stay out (robots.txt from `apps/site/src/lib/crawlers.ts`, `/.well-known/tdmrep.json`, and `noai` / `tdm-reservation` headers in `vercel.json`). robots.txt is only a request, and a static export can't run middleware, so enforce it in the Vercel dashboard (once, by the project owner; names may differ slightly as Vercel changes its interface):
 1. Project → **Firewall** → managed rules (or **Bot Management**): turn on the **AI Bots** ruleset and set it to **Block**. If you later allow AI search engines (`ALLOW_AI_ASSISTANTS`), check that the ruleset can still let them through, or leave it on Log.
