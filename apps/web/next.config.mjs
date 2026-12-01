@@ -39,6 +39,12 @@ const FH_VERSION = process.env.NEXT_PUBLIC_FH_VERSION || (RELEASE ? `${new Date(
 // the minifier folds: in a live build every demo-only branch, string and import drops out.
 const env = { NEXT_PUBLIC_FH_VERSION: FH_VERSION, NEXT_PUBLIC_DEMO: DEMO ? '1' : '' };
 
+// `next build` type-checks with the TypeScript CLI (TypeScript 7 has no compiler API) against
+// tsconfig.build.json: tsconfig.json without the *.test.* files, which Next 15's check skipped too. The web
+// image's build (Dockerfile) has only the app, not the API code the tests import. `npm run typecheck`
+// still checks the tests in CI.
+const typescript = { tsconfigPath: 'tsconfig.build.json' };
+
 const nextConfig = DEMO
   ? {
       env,
@@ -47,6 +53,7 @@ const nextConfig = DEMO
       trailingSlash: true, // board/index.html, which static hosts serve at /board/
       // The demo previews staff imports with the API's own validation (apps/api/src/services/platform).
       experimental: { externalDir: true },
+      typescript,
       // That API code is Node ESM: it imports its own .ts files as "./x.js" (staffImport.ts → src/auth/importRoles.ts).
       webpack(config) {
         config.resolve.extensionAlias = { ...config.resolve.extensionAlias, '.js': ['.ts', '.js'] };
@@ -61,6 +68,7 @@ const nextConfig = DEMO
       env,
       // A separate build folder for a second local build beside the shared one (e.g. NEXT_DIST_DIR=.next-mine).
       ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
+      typescript,
       reactStrictMode: true,
       poweredByHeader: false,
       // "*.live.tsx" pages and middleware.live.ts need a server: only live builds include them.

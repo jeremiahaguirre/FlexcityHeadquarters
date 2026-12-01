@@ -35,7 +35,8 @@ for (const lang of ['en', 'fr'] as const) {
     const cut = isMobile ? '9x16' : '16x9';
     const video = page.getByLabel(LABEL[lang]);
     // In the banner, once only, and on screen without scrolling.
-    const hero = page.locator('section', { has: page.locator('h1') });
+    // Within <main>: the hidden old-browser notice outside it is a section with an h1 too.
+    const hero = page.locator('main section', { has: page.locator('h1') });
     await expect(hero.locator('video')).toHaveCount(1);
     await expect(video).toHaveCount(1);
     await expect(hero.getByLabel(LABEL[lang])).toBeVisible();
