@@ -76,7 +76,7 @@ COPY apps/web apps/web
 COPY apps/api/src/services/platform/staffImport.ts apps/api/src/services/platform/staffImport.ts
 COPY apps/api/src/services/people/customFieldValues.ts apps/api/src/services/people/customFieldValues.ts
 COPY apps/api/src/auth/importRoles.ts apps/api/src/auth/importRoles.ts
-RUN cd apps/web && npx next build
+RUN cd apps/web && npx next build --webpack
 
 FROM base AS web
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
