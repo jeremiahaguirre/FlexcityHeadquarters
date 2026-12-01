@@ -7,8 +7,8 @@ process.env.LOCAL_KEK_BASE64 ||= randomBytes(32).toString('base64');
 const { createApp } = await import('../../src/app.js');
 const { resetLimits } = await import('../../src/auth/rateLimit.js');
 const { hashPassword } = await import('../../src/auth/tokens.js');
-const { db, withTenant } = await import('../../src/lib/db.js');
-const { checkRls, runMonitors } = await import('../../src/services/trust/monitors.js');
+const { db, platformDb, platformDatabaseUrl, withTenant } = await import('../../src/lib/db.js');
+const { MONITORS, checkRls, runMonitors } = await import('../../src/services/trust/monitors.js');
 const { runReminders } = await import('../../src/services/trust/reminders.js');
 const { ensureTrustSeeded } = await import('../../src/services/trust/seed.js');
 const { trustGuards, trustRouter } = await import('../../src/routes/platform/trust.js');
@@ -32,7 +32,7 @@ async function admin(name: string, permissions?: string[], extra: object = {}) {
 let mgr: Awaited<ReturnType<typeof admin>>;
 beforeAll(async () => {
   mgr = await admin('manager');
-  await ensureTrustSeeded(db());
+  await ensureTrustSeeded(platformDb());
 });
 afterAll(async () => {
   await owner.$executeRawUnsafe('DROP SCHEMA IF EXISTS trust_rls_probe CASCADE');
@@ -103,6 +103,58 @@ describe('Trust: monitors', () => {
     const r = await checkRls(db(), 'trust_rls_probe');
     expect(r.status).toBe('FAIL');
     expect(r.details!.problems).toEqual(expect.arrayContaining(['Leaky: row-level security off', 'NoPolicy: no policy']));
+  });
+
+  it('the RLS check watches the platform and global tables too (review of #61)', async () => {
+    // Inside a transaction that is rolled back: the real tables, briefly not forced.
+    const seen = await owner
+      .$transaction(async (tx) => {
+        await tx.$executeRawUnsafe('ALTER TABLE "PlatformAdmin" NO FORCE ROW LEVEL SECURITY');
+        await tx.$executeRawUnsafe('ALTER TABLE "PayrollTaxTable" DISABLE ROW LEVEL SECURITY');
+        const r = await checkRls(tx as never);
+        throw Object.assign(new Error('rollback'), { r });
+      })
+      .catch((e: { r?: Awaited<ReturnType<typeof checkRls>> }) => e.r);
+    expect(seen!.status).toBe('FAIL');
+    expect(seen!.details!.problems).toEqual(expect.arrayContaining(['PlatformAdmin: not forced', 'PayrollTaxTable: row-level security off']));
+    expect((await checkRls(db())).status).toBe('PASS');
+  });
+
+  it('the worker’s hourly posture snapshot is taken as FH’s role: posture reads the platform tables (review of #61)', async () => {
+    const { hourlySnapshot, snapshot } = await import('../../src/services/trust/posture.js');
+    // The app role can't read PlatformAdmin (policy acknowledgements), so as the app the snapshot fails.
+    await expect(snapshot(db(), new Date(), true)).rejects.toThrow(/permission denied/);
+    // The worker's call, as the worker makes it (worker.ts), stores one.
+    const before = await owner.trustScoreSnapshot.count();
+    await expect(hourlySnapshot(new Date(), true)).resolves.toBe(true);
+    expect(await owner.trustScoreSnapshot.count()).toBe(before + 1);
+  });
+
+  it('the least-privilege check covers the platform role too (review of #61)', async () => {
+    const x = await MONITORS.find((m) => m.key === 'db_role')!.run({ db: platformDb(), now: new Date() });
+    expect(x.status).toBe('PASS');
+    expect(x.details).toMatchObject({ role: 'flexcity_app', platformRole: 'flexcity_platform' });
+  });
+
+  it('flags a platform role that owns the tables, or that the app role is a member of (review of #61)', async () => {
+    const { runtimeRoleProblems } = await import('../../src/lib/dbRole.js');
+    const appUrl = process.env.APP_DATABASE_URL!;
+    expect((await runtimeRoleProblems(appUrl, platformDatabaseUrl())).problems).toEqual([]);
+    // The owner as PLATFORM_DATABASE_URL (it isn't held by row-level security).
+    expect((await runtimeRoleProblems(appUrl, process.env.DATABASE_URL!)).problems).toEqual(expect.arrayContaining([expect.stringMatching(/^PLATFORM_DATABASE_URL: .*owns/)]));
+    // The app's own role as PLATFORM_DATABASE_URL.
+    expect((await runtimeRoleProblems(appUrl, appUrl)).problems).toEqual([expect.stringMatching(/^PLATFORM_DATABASE_URL uses the app’s own role/)]);
+    // An app role that is a member of the platform role, with two throwaway login roles.
+    const [a, p] = [`trust_probe_app_${tag}`, `trust_probe_platform_${tag}`];
+    const as = (role: string) => Object.assign(new URL(appUrl), { username: role, password: 'probe-only' }).toString();
+    try {
+      for (const role of [a, p]) await owner.$executeRawUnsafe(`CREATE ROLE "${role}" LOGIN PASSWORD 'probe-only' NOSUPERUSER NOBYPASSRLS`);
+      expect((await runtimeRoleProblems(as(a), as(p))).problems).toEqual([]);
+      await owner.$executeRawUnsafe(`GRANT "${p}" TO "${a}"`);
+      expect((await runtimeRoleProblems(as(a), as(p))).problems).toEqual([`${a} (APP_DATABASE_URL) is a member of the platform role ${p}`]);
+    } finally {
+      for (const role of [a, p]) await owner.$executeRawUnsafe(`DROP ROLE IF EXISTS "${role}"`);
+    }
   });
 
   it('the MFA check fails while passkeys aren’t enforced, and names admins without one', async () => {
@@ -209,13 +261,13 @@ describe('Trust: reminders', () => {
     expect(v.status).toBe(201);
     expect(v.body.score).toBe(100);
     expect(v.body.questionnaire).not.toHaveProperty('bogus');
-    await runReminders(db(), now);
+    await runReminders(platformDb(), now);
     const alerts = await db().trustAlert.findMany({ where: { title: { contains: `Mail Co ${tag}: SOC 2 report expires` } } });
     expect(alerts).toHaveLength(1);
     expect(alerts[0]!.title).toContain('due in 6 days');
-    await runReminders(db(), now);
+    await runReminders(platformDb(), now);
     expect(await db().trustAlert.count({ where: { title: { contains: `Mail Co ${tag}: SOC 2` } } })).toBe(1);
-    await runReminders(db(), new Date(now.getTime() + 5 * DAY + 3_600_000));
+    await runReminders(platformDb(), new Date(now.getTime() + 5 * DAY + 3_600_000));
     expect(await db().trustAlert.count({ where: { title: { contains: `Mail Co ${tag}: SOC 2` } } })).toBe(2);
   });
 
@@ -225,13 +277,13 @@ describe('Trust: reminders', () => {
     const c = await mgr.as('post', '/trust/commitments').send({ tenantId: tenant.id, customer: tenant.name, kind: 'REPORT_DELIVERY', title: `Annual security report ${tag}`, dueAt: due.toISOString(), recurrence: 'YEARLY' });
     expect(c.status).toBe(201);
     const at = (d: number) => new Date(due.getTime() - d * DAY);
-    for (const d of [40, 30, 20, 7, 1, -2, -3]) await runReminders(db(), at(d));
+    for (const d of [40, 30, 20, 7, 1, -2, -3]) await runReminders(platformDb(), at(d));
     const titles = (await db().trustAlert.findMany({ where: { title: { contains: `Annual security report ${tag}` } }, orderBy: { createdAt: 'asc' } })).map((a) => a.title);
     expect(titles.map((x) => /\((due in \d+ days|due tomorrow|overdue)/.exec(x)![1])).toEqual(['due in 30 days', 'due in 7 days', 'due tomorrow', 'overdue']);
     const f = await mgr.as('post', `/trust/commitments/${c.body.id}/fulfil`).send({ note: 'Sent the PDF to the city’s privacy office' });
     expect(f.status).toBe(200);
     expect(f.body).toMatchObject({ status: 'OPEN', dueAt: '2028-03-15T12:00:00.000Z' });
-    await runReminders(db(), new Date(Date.UTC(2028, 1, 14, 12)));
+    await runReminders(platformDb(), new Date(Date.UTC(2028, 1, 14, 12)));
     expect(await db().trustAlert.count({ where: { title: { contains: `Annual security report ${tag}` } } })).toBe(5);
     expect(await db().trustCommitmentFulfilment.count({ where: { commitmentId: c.body.id } })).toBe(1);
     expect((await mgr.as('post', '/trust/commitments').send({ tenantId: '00000000-0000-4000-8000-000000000000', customer: 'X', kind: 'CUSTOM', title: 'x' })).status).toBe(400);
@@ -287,8 +339,8 @@ describe('Trust: posture summary for customers', () => {
     const { auditorBundle } = await import('../../src/services/trust/exports.js');
     await runMonitors({ keys: ['data_residency'], force: true, trigger: 'manual' });
     const files = (z: Uint8Array) => Object.fromEntries(Object.entries(unzipSync(z)).map(([k, v]) => [k, strFromU8(v)]));
-    const en = files((await auditorBundle(db(), 'soc2')).zip);
-    const fr = files((await auditorBundle(db(), 'soc2', new Date(), true)).zip);
+    const en = files((await auditorBundle(platformDb(), 'soc2')).zip);
+    const fr = files((await auditorBundle(platformDb(), 'soc2', new Date(), true)).zip);
     expect(en['requirements.csv']).toContain('Requirement,Group,Title');
     expect(fr['requirements.csv']).toContain('Exigence,Groupe,Titre');
     expect(fr['requirements.csv']).toContain('CC6 Accès logique et physique');

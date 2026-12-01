@@ -479,6 +479,37 @@ describe('Union Hub deployment settings', () => {
   });
 });
 
+describe('FH platform role settings (SEC-35, review of #61)', () => {
+  it('production refuses to start without PLATFORM_DATABASE_URL, or with one that doesn’t verify the database’s certificate', async () => {
+    const { vi } = await import('vitest');
+    const keys = ['APP_DATABASE_URL', 'PLATFORM_DATABASE_URL', 'JWT_SECRET', 'FLEXCITY_SERVICE', 'NODE_ENV', 'KMS_KEY_ARN', 'AWS_REGION', 'UNION_HUB_MODE', 'UNION_DATABASE_URL', 'API_URL'] as const;
+    const tls = '?sslmode=verify-full&sslrootcert=/etc/ssl/rds/global-bundle.pem';
+    const run = async (env: Partial<Record<(typeof keys)[number], string>>) => {
+      const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+      for (const k of keys) delete process.env[k];
+      Object.assign(process.env, { NODE_ENV: 'production', AWS_REGION: 'ca-central-1', KMS_KEY_ARN: 'arn:aws:kms:ca-central-1:111122223333:key/x', APP_DATABASE_URL: `postgresql://flexcity_app@db/x${tls}`, JWT_SECRET: 'x'.repeat(40), ...env });
+      for (const k of keys) if (env[k] === undefined && k in env) delete process.env[k];
+      try {
+        vi.resetModules();
+        const m = await import('../../src/config.js');
+        return m.config();
+      } finally {
+        for (const k of keys) {
+          if (saved[k] === undefined) delete process.env[k];
+          else process.env[k] = saved[k];
+        }
+      }
+    };
+    // The API and worker: required, and over verified TLS like every database URL.
+    await expect(run({})).rejects.toThrow(/PLATFORM_DATABASE_URL is required in production/);
+    await expect(run({ PLATFORM_DATABASE_URL: 'postgresql://flexcity_platform@db/x?sslmode=require' })).rejects.toThrow(/PLATFORM_DATABASE_URL must verify the database's certificate/);
+    await expect(run({ PLATFORM_DATABASE_URL: `postgresql://flexcity_platform@db/x${tls}` })).resolves.toMatchObject({ PLATFORM_DATABASE_URL: `postgresql://flexcity_platform@db/x${tls}` });
+    // The separate Union Hub holds no role but its own, so it starts without one.
+    await expect(run({ FLEXCITY_SERVICE: 'union', APP_DATABASE_URL: undefined, JWT_SECRET: undefined, UNION_HUB_MODE: 'separate', UNION_DATABASE_URL: `postgresql://flexcity_union@db/x${tls}`, API_URL: 'http://api.fh-production.internal:4000' })).resolves.toBeTruthy();
+    vi.resetModules();
+  });
+});
+
 describe('bonus method for one-time payments', async () => {
   const { withBonusMethod } = await import('../../src/services/payroll/lumpSum.js');
   // A flat 20% tax above $500 a period, and 5% CPP, to see the method's arithmetic.

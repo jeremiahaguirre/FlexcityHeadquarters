@@ -12,6 +12,7 @@ export const DETAIL_KINDS: Record<string, Kind> = {
   problems: 'list', tablesChecked: 'count', rlsSqlRead: 'bool',
   enforced: 'bool', admins: 'count', missingPasskeys: 'list', organizations: 'list', without: 'list',
   role: 'text', superuser: 'bool', bypassRls: 'bool', canCreate: 'bool', ownsTables: 'bool',
+  platformRole: 'text', platformSuperuser: 'bool', platformBypassRls: 'bool', platformCanCreate: 'bool', platformOwnsTables: 'bool',
   provider: 'value', region: 'text', production: 'bool', length: 'count', distinctCharacters: 'count', source: 'value', missing: 'list', hsts: 'bool', sslmode: 'text',
   database: 'value', worker: 'value', workerAgeS: 'seconds', oldestAgeS: 'seconds', oldestSafetyS: 'seconds', configured: 'bool',
   at: 'date', manual: 'bool', lastOkAt: 'date', lastErrorAt: 'date', appendOnly: 'bool', editableTables: 'list', newest: 'date', lastAt: 'date',

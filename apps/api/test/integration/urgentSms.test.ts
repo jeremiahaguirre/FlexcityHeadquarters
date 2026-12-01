@@ -228,6 +228,10 @@ describe('urgent texts and calls', () => {
     const { kickUrgent } = await import('../../src/services/notifications/urgent.js');
     kickUrgent(t.tenant.id);
     await within(2_000, () => sender.sent.length === 1);
+    // The text goes out inside the delivery's transaction, before it marks the row sent and
+    // commits: wait for that run to finish before reading the row.
+    await stop();
+    stop = null;
     expect((await deliverSmsTenant(t.tenant.id, sender, { prisma: appDb })).sent).toBe(0);
     expect(sender.sent.map((m) => m.to)).toEqual(['+12505550111']);
     expect((await owner.smsOutbox.findUniqueOrThrow({ where: { id: mine.id } })).sentAt).not.toBeNull();

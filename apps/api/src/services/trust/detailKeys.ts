@@ -24,6 +24,12 @@ export const MONITOR_DETAILS = {
   bypassRls: 'bool',
   canCreate: 'bool',
   ownsTables: 'bool',
+  // FH's platform role (PLATFORM_DATABASE_URL), checked the same way (review of #61)
+  platformRole: 'text',
+  platformSuperuser: 'bool',
+  platformBypassRls: 'bool',
+  platformCanCreate: 'bool',
+  platformOwnsTables: 'bool',
   // Keys, secrets, TLS, headers
   provider: 'value',
   region: 'text',
