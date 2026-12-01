@@ -4,11 +4,10 @@ import { AdVideo } from '@/components/AdVideo';
 import { adVideoLd } from '@/lib/adVideo';
 import { LeadForm } from '@/components/LeadForm';
 import { reveal } from '@/lib/reveal';
-import { Kicker, Section, SectionHead } from '@/components/Section';
+import { Section, SectionHead } from '@/components/Section';
 import { Icon } from '@/components/Icon';
 import { PageHero } from '@/components/PageHero';
-import { PhoneClip } from '@/components/PhoneClip';
-import { DeviceDuo, Laptop, Phone } from '@/components/Device';
+import { Laptop, Phone } from '@/components/Device';
 import { captions } from '@/content/screens';
 import { type Lang, copy } from '@/content/copy';
 import { btnPrimary } from '@/lib/buttons';
@@ -36,7 +35,26 @@ export default async function Demo(props: { params: Promise<{ lang: Lang }> }) {
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, '\\u003c') }} />
-      <PageHero eyebrow={all.nav.demo} title={c.title} lead={c.lead} overlap aside={<DeviceDuo laptop="laptop-hr" lang={params.lang} priority className="hidden lg:block" phoneNode={<PhoneClip clip="clock" lang={params.lang} label={all.home.see.clips[2]!.title} />} />} />
+      {/* The banner: the 20-second ad beside the title (16:9), or under it on a phone held upright (9:16).
+          It plays muted with captions, and the visitor can play it with sound; reduced motion gets the poster. */}
+      <PageHero eyebrow={all.nav.demo} title={c.title} lead={c.lead} overlap aside={<AdVideo lang={params.lang} labels={c.ad} />}>
+        {/* Beside a wide video only: on a phone the role cards right under the video are the way in. */}
+        <div className="hidden lg:block">
+          {/* The motto in its three beats, each kept on one line ("Every shift." / "Every site." / "One HQ."). */}
+          <p className="mt-6 text-heading font-bold [text-wrap:balance]">
+            {all.home.motto.split(/(?<=\.) /).map((beat, i) => (
+              <span key={beat}>
+                {i ? ' ' : null}
+                <span className="whitespace-nowrap">{beat}</span>
+              </span>
+            ))}
+          </p>
+          <a href={demoLink('STAFF', params.lang)} className={`${btnPrimary} mt-6`}>
+            {all.home.ctaDemo}
+            <ArrowRight className="nudge h-4 w-4" aria-hidden="true" />
+          </a>
+        </div>
+      </PageHero>
       <section className="relative">
         <div className="mx-auto -mt-28 grid max-w-7xl gap-4 px-4 pb-16 sm:grid-cols-2 md:-mt-36 md:px-6 lg:grid-cols-3">
           {c.roles.map((r, i) => (
@@ -52,31 +70,6 @@ export default async function Demo(props: { params: Promise<{ lang: Lang }> }) {
           ))}
         </div>
       </section>
-      {/* The 20-second video ad, in this page's language with its captions; it plays only when asked. */}
-      <Section id="video" tone="panel">
-        <div className="grid items-center gap-10 lg:grid-cols-[1fr_1.55fr] lg:gap-14">
-          <div {...reveal()}>
-            <Kicker>{c.ad.kicker}</Kicker>
-            {/* The motto in its three beats, each kept on one line ("Every shift." / "Every site." / "One HQ."). */}
-            <h2 className="text-title [text-wrap:balance]">
-              {all.home.motto.split(/(?<=\.) /).map((beat, i) => (
-                <span key={beat}>
-                  {i ? ' ' : null}
-                  <span className="whitespace-nowrap">{beat}</span>
-                </span>
-              ))}
-            </h2>
-            <p className="mt-4 max-w-xl text-[1.0625rem] leading-7 text-muted">{c.ad.lead}</p>
-            <a href={demoLink('STAFF', params.lang)} className={`${btnPrimary} mt-8`}>
-              {all.home.ctaDemo}
-              <ArrowRight className="nudge h-4 w-4" aria-hidden="true" />
-            </a>
-          </div>
-          <div {...reveal(1)}>
-            <AdVideo lang={params.lang} labels={c.ad} />
-          </div>
-        </div>
-      </Section>
       {/* What two of the roles open on: real screens from the demo */}
       <Section className="overflow-hidden">
         <SectionHead title={sc.demoTitle} />

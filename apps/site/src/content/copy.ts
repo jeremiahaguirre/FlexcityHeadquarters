@@ -426,12 +426,11 @@ const en = {
       { id: 'UNION_STEWARD', title: 'Union steward', body: 'Discussions and the seniority list.' },
     ],
     open: 'Open the demo',
-    /** The 20-second video ad under the role cards; its headline is the brand motto (home.motto). */
+    /** The 20-second video ad in the page's banner (beside the motto, home.motto, on wide screens). */
     ad: {
-      kicker: 'In 20 seconds',
-      lead: 'A 20-second welcome to FlexcityHeadquarters. Then see it for yourself in the live demo: no sign-up, just pick a role and click around a sample city.',
       label: 'FlexcityHeadquarters in 20 seconds: video with sound and captions',
       captions: 'English',
+      sound: 'Play with sound',
       fallback: 'Your browser can’t play this video.',
       download: 'Download the video (MP4)',
       name: 'FlexcityHeadquarters in 20 seconds',
@@ -1025,10 +1024,9 @@ const fr: DeepString<Copy> = {
     ],
     open: 'Ouvrir la démo',
     ad: {
-      kicker: 'En 20 secondes',
-      lead: 'Vingt secondes pour faire connaissance avec FlexcityHeadquarters. Puis voyez par vous-même dans la démo en direct : sans inscription, choisissez un rôle et explorez une ville fictive.',
       label: 'FlexcityHeadquarters en 20 secondes : vidéo avec son et sous-titres',
       captions: 'Français',
+      sound: 'Lire avec le son',
       fallback: 'Votre navigateur ne peut pas lire cette vidéo.',
       download: 'Télécharger la vidéo (MP4)',
       name: 'FlexcityHeadquarters en 20 secondes',
