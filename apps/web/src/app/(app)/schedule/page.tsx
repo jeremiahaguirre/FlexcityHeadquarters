@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeftRight, CalendarDays, CalendarPlus, Gift, PhoneCall } from 'lucide-react';
+import { ArrowLeftRight, CalendarDays, CalendarPlus, Gift, PhoneCall, Undo2 } from 'lucide-react';
 import { MyTrades, TradeDialog } from '@/components/shiftboard/Trades';
 import Link from 'next/link';
 import { useState } from 'react';
@@ -51,6 +51,9 @@ export default function SchedulePage() {
 
   const giveAway = (s: Shift) =>
     run(`give-${s.id}`, () => api(`/api/shifts/${s.id}/offer`, { method: 'POST' }), t('schedule.posted')).then(() => mine.reload());
+  // Changed their mind: the give-away comes off the board and the shift stays theirs.
+  const takeBack = (offerId: string) =>
+    run(`back-${offerId}`, () => api(`/api/offers/${offerId}`, { method: 'DELETE' }), t('schedule.takenBack')).then(() => mine.reload());
 
   return (
     // A readable column on wide screens: shift cards and trades don't need the full width.
@@ -113,7 +116,11 @@ export default function SchedulePage() {
                         ) : null
                       }
                       footer={
-                        view === 'mine' && !s.offer && can('shiftboard.post') ? (
+                        view === 'mine' && s.offer?.status === 'OPEN' && can('shiftboard.post') ? (
+                          <Button variant="ghost" size="sm" icon={<Undo2 className="h-4 w-4" aria-hidden="true" />} loading={busy === `back-${s.offer.id}`} onClick={() => void takeBack(s.offer!.id)}>
+                            {t('schedule.takeBack')}
+                          </Button>
+                        ) : view === 'mine' && !s.offer && can('shiftboard.post') ? (
                           <div className="flex flex-wrap gap-2">
                             <Button variant="secondary" size="sm" icon={<Gift className="h-4 w-4" aria-hidden="true" />} loading={busy === `give-${s.id}`} onClick={() => void giveAway(s)}>
                               {t('schedule.giveAway')}
