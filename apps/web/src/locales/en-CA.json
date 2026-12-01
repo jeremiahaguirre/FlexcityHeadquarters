@@ -457,6 +457,7 @@
     "emptyBody": "Shifts appear here once a supervisor publishes the schedule."
   },
   "errors": {
+    "EXPORT_RUNNING": "An export is already being prepared. Try again in a few minutes.",
     "RUN_CHANGED": "Pay, hours or deductions changed since this pay run was prepared. Ask the person who prepared it to recalculate it, then review it again.",
     "SELF_PAY_CHANGE": "Someone else has to change your own pay: pay runs need two people.",
     "VOID_AFTER_FILE": "This pay run’s deposit file was already created or sent, so it can’t be voided. Mark it paid and correct it in the next run.",

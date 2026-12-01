@@ -457,6 +457,7 @@
     "emptyBody": "Vos quarts s’afficheront ici dès qu’un superviseur publiera l’horaire."
   },
   "errors": {
+    "EXPORT_RUNNING": "Une exportation est déjà en préparation. Réessayez dans quelques minutes.",
     "RUN_CHANGED": "La paie, les heures ou les retenues ont changé depuis la préparation de cette paie. Demandez à la personne qui l’a préparée de la recalculer, puis vérifiez-la de nouveau.",
     "SELF_PAY_CHANGE": "Une autre personne doit modifier votre propre rémunération : les paies exigent deux personnes.",
     "VOID_AFTER_FILE": "Le fichier de dépôt de cette paie a déjà été créé ou envoyé : elle ne peut pas être annulée. Marquez-la comme payée et corrigez-la dans la prochaine paie.",

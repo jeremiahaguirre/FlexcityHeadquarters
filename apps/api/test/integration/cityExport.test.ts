@@ -104,6 +104,33 @@ describe('the organization’s full data export', () => {
   });
 });
 
+describe('the export can’t take an API process down (SEC-18)', () => {
+  it('runs one at a time per organization: a second download meanwhile is told to wait', async () => {
+    // Another process is part-way through this organization's export (it holds the lock).
+    await owner.$transaction(async (x) => {
+      await x.$queryRaw`SELECT 1 AS held FROM pg_advisory_xact_lock(hashtext('city-export'), hashtext(${t.tenant.id}))`;
+      const busy = await call(tok.hr).get('/api/data-export/download');
+      expect([busy.status, busy.body.code]).toEqual([409, 'EXPORT_RUNNING']);
+    }, { timeout: 20_000 });
+    // Once it ends, the next one goes ahead.
+    expect((await binary(call(tok.hr).get('/api/data-export/download'))).status).toBe(200);
+  });
+
+  it('reads documents a page at a time, and every one still arrives whole', async () => {
+    for (let i = 0; i < 25; i++) {
+      const r = await call(tok.hr).post(`/api/users/${t.users[1]!.id}/documents`, { kind: 'OTHER', title: `Page test ${i}`, fileName: `p${i}.pdf`, data: `data:application/pdf;base64,${PDF.toString('base64')}` });
+      expect(r.status).toBe(201);
+    }
+    const r = await binary(call(tok.hr).get('/api/data-export/download'));
+    expect(r.status).toBe(200);
+    const zip = unzipSync(new Uint8Array(r.body as Buffer));
+    const docs = Object.keys(zip).filter((k) => k.startsWith('flexcity-export/files/documents/'));
+    expect(docs.length).toBe(26);
+    for (const d of docs) expect(Buffer.from(zip[d]!).equals(PDF)).toBe(true);
+    expect(JSON.parse(strFromU8(zip['flexcity-export/README.json']!)).problems).toEqual([]);
+  });
+});
+
 describe('after offboarding', () => {
   const closeWith = async (exportUntil: Date | null) => {
     await owner.tenant.update({ where: { id: t.tenant.id }, data: { disabledAt: new Date(), disabledReason: 'Contract ended', offboardedAt: new Date(), deleteAfter: new Date(Date.now() + 30 * 86_400_000), exportUntil } });
