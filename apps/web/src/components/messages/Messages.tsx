@@ -18,7 +18,7 @@ import { useToast } from '@/components/ui/Toast';
 import { api, apiDownload, saveBlob } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { formatClock, formatDate, formatInstant, formatSpan, formatTimeRange, localDateKey } from '@/lib/format';
-import { type ConversationDetail, type ConversationSummary, type Directory, MAX_FILE_BYTES, MAX_TEXT, conversationTitle, readFile, seenBy, startsGroup } from '@/lib/messages';
+import { type ChatMessage, type ConversationDetail, type ConversationSummary, type Directory, MAX_FILE_BYTES, MAX_TEXT, conversationTitle, applyLatestPage, mergeMessages, readFile, seenBy, startsGroup } from '@/lib/messages';
 import { useSession } from '@/lib/session';
 import { useLiveChange } from '@/lib/useLiveChange';
 import { useAction, useQuery } from '@/lib/useQuery';
@@ -143,6 +143,56 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack: () => void; onC
   const fileRef = useRef<HTMLInputElement>(null);
   const c = q.data;
   const lastId = c?.messages.at(-1)?.id;
+  // Every message shown so far in this conversation, by id: the latest page refreshes into it in place,
+  // and messages it no longer holds (pushed off by new ones, or loaded with "Load earlier") stay.
+  const [kept, setKept] = useState<{ id: string; messages: ChatMessage[]; more: boolean | null }>({ id, messages: [], more: null });
+  const mine = kept.id === id ? kept : { id, messages: [], more: null };
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const keepFromBottom = useRef<number | null>(null);
+  // Earlier pages (and a re-read around an edit) merge in.
+  const keep = (fresh: ChatMessage[], more?: boolean) =>
+    setKept((k) => (k.id === id ? { id, messages: mergeMessages(k.messages, fresh), more: more ?? k.more } : { id, messages: mergeMessages([], fresh), more: more ?? null }));
+  // The latest page: merged in, or started over from if it no longer meets what is kept.
+  useEffect(() => {
+    if (c) setKept((k) => ({ id, ...applyLatestPage(k.id === id ? k : { messages: [], more: null }, c) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [c]);
+  const view = c ? applyLatestPage(mine, c) : { messages: mine.messages, more: mine.more ?? false };
+  const shown = view.messages;
+  const moreAbove = view.more;
+  async function loadOlder() {
+    const first = shown[0];
+    if (!first || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const page = await api<ConversationDetail>(`/api/messages/conversations/${id}?before=${encodeURIComponent(first.createdAt)}`);
+      const el = scroller.current;
+      keepFromBottom.current = el ? el.scrollHeight - el.scrollTop : null;
+      keep(page.messages, page.more);
+    } catch {
+      toast(t('common.error'), 'warn');
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+  /** After editing or removing a message that is on an earlier page, read that page again. */
+  async function refreshAround(m: ChatMessage | undefined) {
+    if (!m || c?.messages.some((x) => x.id === m.id)) return;
+    try {
+      const page = await api<ConversationDetail>(`/api/messages/conversations/${id}?before=${encodeURIComponent(new Date(Date.parse(m.createdAt) + 1).toISOString())}`);
+      keep(page.messages);
+    } catch {
+      /* the latest page still refreshed */
+    }
+  }
+  // After earlier messages are added above, keep the reader where they were.
+  useEffect(() => {
+    const el = scroller.current;
+    if (el && keepFromBottom.current !== null) {
+      el.scrollTop = el.scrollHeight - keepFromBottom.current;
+      keepFromBottom.current = null;
+    }
+  }, [kept]);
 
   useLiveChange('messages', () => void q.reload());
   // Someone read it: the "seen by" line (the API sends this topic, not 'messages', for read receipts).
@@ -173,11 +223,13 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack: () => void; onC
       ? await run('send', () => api(`/api/messages/${editing}`, { method: 'PATCH', body: { text: body } }))
       : await run('send', () => api(`/api/messages/conversations/${id}/messages`, { method: 'POST', body: { text: body, attachment } }));
     if (r !== undefined) {
+      const edited = editing ? shown.find((m) => m.id === editing) : undefined;
       setText('');
       setFile(null);
       setEditing(null);
       if (fileRef.current) fileRef.current.value = '';
       await q.reload();
+      await refreshAround(edited);
       onChanged();
     }
   }
@@ -192,7 +244,7 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack: () => void; onC
     if (r.ok) saveBlob(r.blob, fileName);
     else toast(t('common.error'), 'warn');
   }
-  const lastMine = [...c.messages].reverse().find((m) => m.mine && !m.removed);
+  const lastMine = [...shown].reverse().find((m) => m.mine && !m.removed);
 
   return (
     <div className="flex h-[calc(100dvh-23rem)] min-h-[22rem] flex-col overflow-hidden rounded-xl2 border border-line bg-panel shadow-card md:h-[calc(100dvh-17rem)] md:min-h-[26rem]">
@@ -213,17 +265,21 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack: () => void; onC
         <p role="status" className="flex gap-2 border-b border-line bg-warn-bg px-4 py-2 text-small text-ink"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-warn" aria-hidden="true" />{t('messages.investigating', { reason: c.investigation.reason, until: formatInstant(c.investigation.expiresAt, lng) })}</p>
       ) : null}
       <div ref={scroller} className="fh-scroll-fade flex-1 overflow-y-auto px-3 py-4 sm:px-5" aria-live="polite" aria-relevant="additions">
-        {c.more ? <p className="mb-3 text-center text-caption text-muted">{t('messages.older')}</p> : null}
-        {!c.messages.length ? <p className="mt-10 text-center text-small text-muted">{t('messages.firstMessage')}</p> : null}
+        {moreAbove ? (
+          <div className="mb-3 flex justify-center">
+            <Button variant="ghost" size="sm" loading={loadingOlder} onClick={() => void loadOlder()}>{t('messages.loadEarlier')}</Button>
+          </div>
+        ) : null}
+        {!shown.length ? <p className="mt-10 text-center text-small text-muted">{t('messages.firstMessage')}</p> : null}
         <ol className="grid gap-1">
-          {c.messages.map((m, i) => {
-            const first = startsGroup(c.messages[i - 1], m);
+          {shown.map((m, i) => {
+            const first = startsGroup(shown[i - 1], m);
             const seen = m.id === lastMine?.id ? seenBy(m, c.members) : [];
             return (
               <li key={m.id} className={cn('group flex flex-col', m.mine ? 'items-end' : 'items-start', first ? 'mt-3' : '')}>
                 {first ? <p className="mb-1 px-1 text-caption text-muted">{m.mine ? t('messages.you') : m.author ?? t('messages.formerMember')} · {formatClock(m.createdAt, lng)}</p> : null}
                 <div className="flex max-w-[min(85%,36rem)] items-end gap-1">
-                  {m.mine && !readOnly && !m.removed ? <MessageMenu open={menu === m.id} onToggle={() => setMenu(menu === m.id ? null : m.id)} canEdit={m.canEdit} onEdit={() => { setEditing(m.id); setText(m.text ?? ''); setMenu(null); }} onRemove={() => { setMenu(null); void run('rm', () => api(`/api/messages/${m.id}`, { method: 'DELETE' }), t('messages.removedOk')).then(() => q.reload()); }} /> : null}
+                  {m.mine && !readOnly && !m.removed ? <MessageMenu open={menu === m.id} onToggle={() => setMenu(menu === m.id ? null : m.id)} canEdit={m.canEdit} onEdit={() => { setEditing(m.id); setText(m.text ?? ''); setMenu(null); }} onRemove={() => { setMenu(null); void run('rm', () => api(`/api/messages/${m.id}`, { method: 'DELETE' }), t('messages.removedOk')).then(async () => { await q.reload(); await refreshAround(m); }); }} /> : null}
                   <div className={cn('min-w-0 rounded-2xl px-3.5 py-2 text-body', m.removed ? 'border border-dashed border-line bg-transparent italic text-muted' : m.mine ? 'bg-brand text-brand-contrast' : 'bg-surface text-ink')}>
                     {m.removed && !m.text ? t('messages.removed') : (
                       <>

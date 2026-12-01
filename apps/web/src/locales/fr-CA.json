@@ -8465,7 +8465,6 @@
     },
     "investigating": "Ouverte pour une enquête : {{reason}} (jusqu’au {{until}}). Cette lecture est consignée au journal d’audit.",
     "investigationReadOnly": "Vous lisez cette conversation pour une enquête. Vous ne pouvez pas y écrire.",
-    "older": "Les messages plus anciens sont conservés, mais pas affichés ici.",
     "firstMessage": "Aucun message pour l’instant. Dites bonjour.",
     "you": "Vous",
     "youName": "{{name}} (vous)",
@@ -8531,7 +8530,8 @@
     "myShifts": "Mes quarts cette semaine",
     "shiftHelp": "Toutes les personnes qui travaillent avec vous pendant le quart. Elle se ferme quelques heures après la fin du quart.",
     "noShifts": "Aucun quart dans la prochaine semaine.",
-    "someUnavailable": "Vous ne trouvez pas quelqu’un? Certaines conversations individuelles ne sont pas offertes — demandez à un superviseur de créer un groupe."
+    "someUnavailable": "Vous ne trouvez pas quelqu’un? Certaines conversations individuelles ne sont pas offertes — demandez à un superviseur de créer un groupe.",
+    "loadEarlier": "Afficher les messages précédents"
   },
   "messageReports": {
     "title": "Messages signalés",

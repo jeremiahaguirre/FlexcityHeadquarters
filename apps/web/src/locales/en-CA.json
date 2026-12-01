@@ -8465,7 +8465,6 @@
     },
     "investigating": "Opened for an investigation: {{reason}} (until {{until}}). This reading is recorded in the audit log.",
     "investigationReadOnly": "You’re reading this for an investigation. You can’t write in it.",
-    "older": "Earlier messages are kept but not shown here.",
     "firstMessage": "No messages yet. Say hello.",
     "you": "You",
     "youName": "{{name}} (you)",
@@ -8531,7 +8530,8 @@
     "myShifts": "My shifts this week",
     "shiftHelp": "Everyone working with you on the shift. It closes some hours after the shift ends.",
     "noShifts": "No shifts in the next week.",
-    "someUnavailable": "Don’t see someone? Some one-to-one conversations aren’t available — ask a supervisor to start a group."
+    "someUnavailable": "Don’t see someone? Some one-to-one conversations aren’t available — ask a supervisor to start a group.",
+    "loadEarlier": "Load earlier messages"
   },
   "messageReports": {
     "title": "Reported messages",
