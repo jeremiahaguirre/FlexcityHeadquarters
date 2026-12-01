@@ -83,8 +83,13 @@ CREATE OR REPLACE VIEW union_hub.staff_directory AS
   SELECT u.id, u."tenantId" AS tenant_id, u."firstName" AS first_name, u."lastName" AS last_name,
          u."unionMember" AS union_member, u."seniorityDate" AS seniority_date,
          u."seniorityHours" AS seniority_hours, u."employmentStatus" AS employment_status,
-         -- Holds a supervisor or HR role in the employer's app: shown to stewards (SEC-23).
-         u.roles && ARRAY['HR_ADMIN', 'AQUATIC_SUPERVISOR']::"AccessRole"[] AS manages
+         -- Who manages staff in the employer's app, shown to stewards (SEC-23): the HR and supervisor
+         -- roles, managing a department, and the permissions of their custom roles (unionHub.ts decides
+         -- which of those act on other people, from the app's own list).
+         u.roles && ARRAY['HR_ADMIN', 'AQUATIC_SUPERVISOR']::"AccessRole"[] AS manages,
+         EXISTS (SELECT 1 FROM public."DepartmentManager" dm WHERE dm."userId" = u.id) AS department_manager,
+         ARRAY(SELECT DISTINCT p FROM public."UserCustomRole" ucr JOIN public."CustomRole" cr ON cr.id = ucr."customRoleId",
+                 unnest(cr.permissions) AS p WHERE ucr."userId" = u.id) AS custom_permissions
   FROM public."User" u
   WHERE u.status <> 'TERMINATED' AND u."anonymizedAt" IS NULL
     AND u."tenantId" = nullif(current_setting('app.tenant_id', true), '')::uuid;

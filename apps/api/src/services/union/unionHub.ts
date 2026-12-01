@@ -11,6 +11,7 @@
 import pg from 'pg';
 import { conflict, forbidden, notFound } from '../../lib/errors.js';
 import { type KeyProvider, open, seal } from '../crypto/envelope.js';
+import { SUPERVISORY } from '../people/customRoles.js';
 
 export class UnionHub {
   constructor(
@@ -98,16 +99,17 @@ export class UnionHub {
     return this.withLocal(localId, stewardId, async function directory(c) {
       const me = await c.query('SELECT is_steward FROM union_hub.member_access WHERE local_id = $1 AND user_id = $2', [localId, stewardId]);
       if (!me.rows[0]?.is_steward) throw forbidden('Only stewards can see the staff directory.');
-      const r = await c.query<{ id: string; first_name: string; last_name: string; member: boolean; is_steward: boolean | null; manages: boolean }>(
-        `SELECT d.id, d.first_name, d.last_name, m.user_id IS NOT NULL AS member, m.is_steward, d.manages
+      const r = await c.query<{ id: string; first_name: string; last_name: string; member: boolean; is_steward: boolean | null; manages: boolean; department_manager: boolean; custom_permissions: string[] }>(
+        `SELECT d.id, d.first_name, d.last_name, m.user_id IS NOT NULL AS member, m.is_steward, d.manages, d.department_manager, d.custom_permissions
            FROM union_hub.staff_directory d LEFT JOIN union_hub.member_access m ON m.user_id = d.id AND m.local_id = $1
           WHERE d.union_member OR m.user_id IS NOT NULL
           ORDER BY d.last_name, d.first_name`,
         [localId],
       );
-      // `managesStaff`: the person holds a supervisor or HR role in the employer's app, so stewards can
-      // see who to remove (SEC-23).
-      return r.rows.map((x) => ({ id: x.id, name: `${x.first_name} ${x.last_name}`, member: x.member, isSteward: !!x.is_steward, managesStaff: x.manages }));
+      // `managesStaff`: the person manages staff in the employer's app (an HR or supervisor role, a
+      // department, or a custom role that acts on other people), so stewards can see who to remove (SEC-23).
+      const manages = (x: (typeof r.rows)[number]) => x.manages || x.department_manager || x.custom_permissions.some((p) => SUPERVISORY.has(p as never));
+      return r.rows.map((x) => ({ id: x.id, name: `${x.first_name} ${x.last_name}`, member: x.member, isSteward: !!x.is_steward, managesStaff: manages(x) }));
     }, tenantId);
   }
 
@@ -211,8 +213,17 @@ export class UnionHub {
   }
 }
 
-/** Refuses a change that would leave the local with no steward other than `userId`. */
+/**
+ * Refuses a change that would leave the local with no working steward other than `userId`: one still
+ * on the staff, since withLocal refuses anyone who isn't. Changes to a local's stewards take turns
+ * (one lock per local, taken first), so two stewards removing each other get a 409, not a deadlock.
+ */
 async function keepAStewardWithout(c: pg.PoolClient, localId: string, userId: string) {
-  const others = await c.query('SELECT 1 FROM union_hub.member_access WHERE local_id = $1 AND is_steward AND user_id <> $2 FOR UPDATE', [localId, userId]);
+  await c.query('SELECT 1 FROM pg_advisory_xact_lock(hashtext($1))', [`union-stewards:${localId}`]);
+  const others = await c.query(
+    `SELECT 1 FROM union_hub.member_access m JOIN union_hub.staff_directory d ON d.id = m.user_id
+      WHERE m.local_id = $1 AND m.is_steward AND m.user_id <> $2 FOR UPDATE OF m`,
+    [localId, userId],
+  );
   if (!others.rowCount) throw conflict('LAST_STEWARD', 'The local needs at least one other steward first.');
 }

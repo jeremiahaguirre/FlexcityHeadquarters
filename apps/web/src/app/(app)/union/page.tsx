@@ -298,7 +298,11 @@ function Members({ local: l }: { local: Local }) {
                 <Button size="sm" variant="ghost" loading={busy === p.id} onClick={() => void set(p, true, t('union.madeSteward', { name: p.name }))}>
                   {t('union.makeSteward')}
                 </Button>
-              ) : null}
+              ) : (
+                <Button size="sm" variant="ghost" loading={busy === p.id} onClick={() => void set(p, false, t('union.madeMember', { name: p.name }))}>
+                  {t('union.makeMember')}
+                </Button>
+              )}
               {p.member ? (
                 <Button size="sm" variant="ghost" icon={<UserMinus className="h-4 w-4" aria-hidden="true" />} onClick={() => setLeaving(p)}>
                   {t('union.remove')}
