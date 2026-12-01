@@ -4,6 +4,8 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { signAccessToken } from '../../src/auth/tokens.js';
+import { withTenant } from '../../src/lib/db.js';
+import { applyRetention } from '../../src/services/privacy/retention.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
 const server = createApp();
@@ -197,7 +199,8 @@ describe('a child already registered: a request to add a guardian, never a secon
   it('the family on file is told, and can add them by the emailed link, once', async () => {
     const notice = await owner.emailOutbox.findFirstOrThrow({ where: { tenantId: t2.tenant.id, toEmail: 'marie@example.ca', template: 'signup_guardian_request' } });
     const token = new URL(String((notice.params as { link: string }).link)).searchParams.get('token')!;
-    expect((await pub2.get(`/api/public/guardian-requests/${token}`)).body).toMatchObject({ requester: 'Sam Stranger', participant: 'Léa Tremblay', set: 'Preschool 3' });
+    expect(notice.params).toMatchObject({ requesterEmail: 'stranger@example.net', requesterPhone: '250-555-0100' });
+    expect((await pub2.get(`/api/public/guardian-requests/${token}`)).body).toMatchObject({ requester: 'Sam Stranger', email: 'stranger@example.net', phone: '250-555-0100', participant: 'Léa Tremblay', set: 'Preschool 3' });
     const before = await spots();
     expect((await pub2.post(`/api/public/guardian-requests/${token}`, { approve: true })).status).toBe(200);
     const family = await owner.member.findMany({ where: { tenantId: t2.tenant.id, email: { in: ['marie@example.ca', 'stranger@example.net'] } }, select: { householdId: true, role: true, email: true } });
@@ -214,12 +217,37 @@ describe('a child already registered: a request to add a guardian, never a secon
     await pub2.post('/api/public/registrations', asStranger('stranger3@example.net', 'Léa'));
     const list = (await staff2.get('/api/guardian-requests')).body as Array<{ id: string; requester: string; participant: string }>;
     expect(list).toEqual([expect.objectContaining({ requester: 'Sam Stranger', participant: 'Léa Tremblay' })]);
+    const held = await spots();
     expect((await staff2.post(`/api/guardian-requests/${list[0]!.id}/reject`)).status).toBe(200);
+    expect(await spots()).toBe(held + 1);
     expect((await staff2.post(`/api/guardian-requests/${list[0]!.id}/approve`)).body.code).toBe('ALREADY_DECIDED');
     expect((await staff2.get('/api/guardian-requests')).body).toEqual([]);
     expect(await mail('stranger3@example.net')).toEqual(['signup_confirmation']);
     expect(await owner.member.count({ where: { tenantId: t2.tenant.id, email: 'stranger3@example.net' } })).toBe(0);
     expect(await owner.auditLog.count({ where: { tenantId: t2.tenant.id, action: { in: ['registration.guardian_request', 'registration.guardian_approved', 'registration.guardian_rejected'] } } })).toBe(4);
+  });
+
+  it('another child who shares the name (another birth date) is registered as usual (review of #171)', async () => {
+    const before = await owner.guardianRequest.count({ where: { tenantId: t2.tenant.id } });
+    const r = await pub2.post('/api/public/registrations', form({ setId: set2, guardian: { firstName: 'Kim', lastName: 'Other', email: 'kim@example.org', phone: '250-555-0177' }, participant: { firstName: 'Léa', lastName: 'Tremblay', dateOfBirth: yearsAgo(5.5) } }));
+    expect(r.status).toBe(201);
+    expect(await lea()).toBe(2);
+    expect(await owner.guardianRequest.count({ where: { tenantId: t2.tenant.id } })).toBe(before);
+    expect(await mail('kim@example.org')).toEqual(['signup_confirmation']);
+  });
+
+  it('the spot stays held after the link’s 14 days, as a registration’s would, until the program ends; then the request is purged', async () => {
+    const before = await spots();
+    await pub2.post('/api/public/registrations', asStranger('stranger4@example.net', 'Léa'));
+    expect(await spots()).toBe(before - 1);
+    // The family's link has expired: the spot is still held.
+    await owner.guardianRequest.updateMany({ where: { tenantId: t2.tenant.id, email: 'stranger4@example.net' }, data: { expiresAt: new Date(Date.now() - 86_400_000) } });
+    expect(await spots()).toBe(before - 1);
+    // The program ended more than 30 days ago: the hold is over, and the retention run deletes it.
+    await owner.guardianRequest.updateMany({ where: { tenantId: t2.tenant.id, email: 'stranger4@example.net' }, data: { holdUntil: new Date(Date.now() - 40 * 86_400_000) } });
+    expect(await spots()).toBe(before);
+    await withTenant(t2.tenant.id, (tx) => applyRetention(tx), { prisma: appDb });
+    expect(await owner.guardianRequest.count({ where: { tenantId: t2.tenant.id, email: 'stranger4@example.net' } })).toBe(0);
   });
 });
 

@@ -16,6 +16,7 @@ CREATE TABLE "GuardianRequest" (
     "phone" TEXT NOT NULL,
     "locale" TEXT NOT NULL DEFAULT 'en-CA',
     "holdsSpot" BOOLEAN NOT NULL,
+    "holdUntil" TIMESTAMPTZ(3) NOT NULL,
     "status" "GuardianRequestStatus" NOT NULL DEFAULT 'PENDING',
     "tokenHash" TEXT NOT NULL,
     "expiresAt" TIMESTAMPTZ(3) NOT NULL,
@@ -33,7 +34,7 @@ CREATE UNIQUE INDEX "GuardianRequest_reference_key" ON "GuardianRequest"("refere
 CREATE UNIQUE INDEX "GuardianRequest_tokenHash_key" ON "GuardianRequest"("tokenHash");
 
 -- CreateIndex
-CREATE INDEX "GuardianRequest_tenantId_classId_expiresAt_idx" ON "GuardianRequest"("tenantId", "classId", "expiresAt");
+CREATE INDEX "GuardianRequest_tenantId_classId_holdUntil_idx" ON "GuardianRequest"("tenantId", "classId", "holdUntil");
 
 -- CreateIndex
 CREATE INDEX "GuardianRequest_tenantId_status_idx" ON "GuardianRequest"("tenantId", "status");

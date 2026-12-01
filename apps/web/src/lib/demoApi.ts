@@ -135,6 +135,11 @@ async function answer<T>(path: string, init: { method?: string; body?: unknown }
   if (slots) return (((await fixtures('public')).get('slots') as Record<string, unknown[]> | undefined)?.[slots[1]!] ?? []) as T;
   if (path === '/api/public/registrations' && method === 'POST') return { reference: 'R-DEMO42', status: 'ENROLLED', priceCents: 9500 } as T;
   if (path === '/api/public/bookings' && method === 'POST') return { reference: 'B-DEMO42' } as T;
+  // A request to add a guardian (SEC-27), as the family on file sees it from their emailed link.
+  if (path.startsWith('/api/public/guardian-requests/')) {
+    if (method === 'POST') return { ok: true } as T;
+    return { requester: 'Alex Martin', email: 'alex.martin@example.ca', phone: '250-555-0142', participant: 'Léa Tremblay', set: 'Preschool 2', expiresAt: new Date(Date.now() + 13 * 86_400_000).toISOString() } as T;
+  }
 
   if (path === '/api/auth/login' && method === 'POST') {
     const { email, password } = (init.body ?? {}) as { email?: string; password?: string };
@@ -164,6 +169,10 @@ async function answer<T>(path: string, init: { method?: string; body?: unknown }
   const updates = demoWhatsNew(path, method);
   if (updates !== undefined) return updates as T;
 
+  // Member services' requests to add a guardian (SEC-27): one sample; deciding goes through the generic write below.
+  if (path === '/api/guardian-requests' && method === 'GET') {
+    return [{ id: 'demo-guardian-request', reference: 'R-DEMO77', requester: 'Alex Martin', email: 'alex.martin@example.ca', phone: '250-555-0142', participant: 'Léa Tremblay', set: 'Preschool 2', householdId: 'demo-household', createdAt: new Date(Date.now() - 86_400_000).toISOString(), expiresAt: new Date(Date.now() + 13 * 86_400_000).toISOString() }] as T;
+  }
   if (path === '/api/shiftboard/offers') {
     return SHIFTS.filter((s) => !state.claimed.includes(s.offerId)).map((s) => toOffer(s, state)) as T;
   }

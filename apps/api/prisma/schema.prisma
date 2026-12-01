@@ -1741,8 +1741,11 @@ model GuardianRequest {
   email        String
   phone        String
   locale       String                @default("en-CA")
-  /// A new sign-up would have taken a spot (not the waitlist): counted as taken until expiresAt.
+  /// A new sign-up would have taken a spot (not the waitlist): counted as taken until holdUntil.
   holdsSpot    Boolean
+  /// As long as a registration would keep its spot: the program's end, or now if member services
+  /// reject the request (as cancelling a registration would free it).
+  holdUntil    DateTime              @db.Timestamptz(3)
   status       GuardianRequestStatus @default(PENDING)
   /// SHA-256 of the family's one-time link; the link works until expiresAt and once.
   tokenHash    String                @unique
@@ -1752,7 +1755,7 @@ model GuardianRequest {
   decidedById  String?               @db.Uuid
   createdAt    DateTime              @default(now()) @db.Timestamptz(3)
 
-  @@index([tenantId, classId, expiresAt])
+  @@index([tenantId, classId, holdUntil])
   @@index([tenantId, status])
 }
 

@@ -4390,6 +4390,7 @@
     "scheduleLocked": "Des personnes sont inscrites : les jours et les dates restent tels quels, car leur présence et ce qu’elles ont payé en dépendent. Ajoutez un nouveau groupe pour un nouvel horaire."
   },
   "guardianRequest": {
+    "contact": "Cette personne a donné {{email}} et {{phone}}. Ne l’ajoutez que si vous reconnaissez les deux : n’importe qui peut taper un nom.",
     "title": "Ajouter {{name}} comme tuteur?",
     "body": "{{name}} a inscrit {{participant}} à {{set}}, avec une adresse courriel qui ne figure pas au dossier de votre famille. {{participant}} est déjà inscrit : rien n’a été ajouté.",
     "help": "Si {{name}} est un parent ou un tuteur, ajoutez cette personne à votre famille. Si vous ne la connaissez pas, refusez la demande. Le service aux membres la voit aussi.",

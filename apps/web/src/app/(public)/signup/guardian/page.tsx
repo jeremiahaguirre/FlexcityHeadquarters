@@ -10,7 +10,7 @@ import { ListSkeleton } from '@/components/ui/Skeleton';
 import { api } from '@/lib/api';
 import { errorText } from '@/lib/apiError';
 
-interface Asked { requester: string; participant: string; set: string; expiresAt: string }
+interface Asked { requester: string; email: string; phone: string; participant: string; set: string; expiresAt: string }
 
 /**
  * The family on file answers a request to add a guardian (SEC-27), from the link emailed to them.
@@ -60,6 +60,7 @@ export default function GuardianRequestPage() {
       <CardBody className="grid gap-4">
         <h1 className="text-title">{t('guardianRequest.title', { name: asked.requester })}</h1>
         <p className="text-body">{t('guardianRequest.body', { name: asked.requester, participant: asked.participant, set: asked.set })}</p>
+        <p className="rounded-xl bg-warn-bg px-4 py-3 text-small text-warn">{t('guardianRequest.contact', { email: asked.email, phone: asked.phone })}</p>
         <p className="text-small text-muted">{t('guardianRequest.help', { name: asked.requester })}</p>
         {error ? <p role="alert" className="text-small text-danger">{error}</p> : null}
         <div className="flex flex-wrap gap-2">

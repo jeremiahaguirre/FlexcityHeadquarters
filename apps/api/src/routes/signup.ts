@@ -53,19 +53,20 @@ async function rate(req: { ip?: string; tenantId?: string }, what: string, limit
   if (!(await allow(`public-${what}:${addressKey(req.ip)}:${req.tenantId}`, limit, 60 * 60_000))) throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'Too many sign-ups from here. Please call the facility.');
 }
 
-/** How long a request to add a guardian holds its spot, and its family link works (SEC-27). */
+/** How long the family's link to answer a request to add a guardian works (SEC-27). */
 const GUARDIAN_REQUEST_DAYS = 14;
 const tokenHash = (t: string) => createHash('sha256').update(t).digest('hex');
 
 /**
  * Spots taken in a program: confirmed registrations, plus requests to add a guardian that would
- * have taken a spot, for their 14 days whatever was decided. The sign-up page then moves exactly
- * as it would for a new registration, so it never shows whether a named child was already there.
+ * have taken a spot, held as long as a registration keeps one (until the program ends, or member
+ * services reject it, as cancelling would free it). The sign-up page then moves exactly as it would
+ * for a new registration, so it never shows whether a named child was already there.
  */
 async function spotsTaken(tx: Tx, classIds: string[]): Promise<Map<string, number>> {
   const [enrolled, held] = await Promise.all([
     tx.lessonEnrollment.groupBy({ by: ['classId'], where: { classId: { in: classIds }, status: 'ENROLLED' }, _count: true }),
-    tx.guardianRequest.groupBy({ by: ['classId'], where: { classId: { in: classIds }, holdsSpot: true, expiresAt: { gt: new Date() } }, _count: true }),
+    tx.guardianRequest.groupBy({ by: ['classId'], where: { classId: { in: classIds }, holdsSpot: true, holdUntil: { gt: new Date() } }, _count: true }),
   ]);
   const out = new Map<string, number>();
   for (const r of [...enrolled, ...held]) out.set(r.classId, (out.get(r.classId) ?? 0) + r._count);
@@ -200,7 +201,13 @@ publicSignupRouter.post(
       // The same person in the same program twice (a double click, a second parent).
       const swimmerName = `${b.participant.firstName} ${b.participant.lastName}`;
       const email = b.guardian.email.toLowerCase();
-      const dups = await tx.lessonEnrollment.findMany({ where: { classId: set.id, swimmerName: { equals: swimmerName, mode: 'insensitive' }, status: { not: 'CANCELLED' }, source: 'ONLINE' }, orderBy: { createdAt: 'asc' } });
+      const sameName = await tx.lessonEnrollment.findMany({ where: { classId: set.id, swimmerName: { equals: swimmerName, mode: 'insensitive' }, status: { not: 'CANCELLED' }, source: 'ONLINE' }, orderBy: { createdAt: 'asc' } });
+      // The same child: the same name AND birth date. Another child who shares a name is a new registration.
+      const born = await tx.member.findMany({ where: { id: { in: sameName.map((d) => d.memberId).filter((x): x is string => !!x) } }, select: { id: true, dateOfBirth: true } });
+      const dups = sameName.filter((d) => {
+        const m = born.find((x) => x.id === d.memberId);
+        return !!m?.dateOfBirth && iso(m.dateOfBirth) === b.participant.dateOfBirth;
+      });
       // Only a family already on file is told the person is registered: the form must never confirm
       // to a stranger that a named child is in a given class (SEC-27). "On file" means a member of the
       // household of ANY enrolment with that name, so a stranger's own earlier try answers the same
@@ -230,13 +237,13 @@ publicSignupRouter.post(
         const token = randomBytes(32).toString('base64url');
         const ref = reference('R');
         const request = await tx.guardianRequest.create({
-          data: { tenantId: req.tenantId!, enrollmentId: dup.id, householdId: dup.householdId!, classId: set.id, reference: ref, firstName: b.guardian.firstName, lastName: b.guardian.lastName, email, phone: b.guardian.phone, locale: b.locale, holdsSpot, tokenHash: tokenHash(token), expiresAt: new Date(now.getTime() + GUARDIAN_REQUEST_DAYS * 86_400_000) },
+          data: { tenantId: req.tenantId!, enrollmentId: dup.id, householdId: dup.householdId!, classId: set.id, reference: ref, firstName: b.guardian.firstName, lastName: b.guardian.lastName, email, phone: b.guardian.phone, locale: b.locale, holdsSpot, holdUntil: new Date(set.endsOn.getTime() + 86_400_000), tokenHash: tokenHash(token), expiresAt: new Date(now.getTime() + GUARDIAN_REQUEST_DAYS * 86_400_000) },
         });
         await tx.emailOutbox.create({ data: { tenantId: req.tenantId!, toEmail: email, template: 'signup_confirmation', locale: b.locale, params: { organization: s.name, reference: ref, participant: swimmerName, set: set.name, campaign, when, price, payment, status } } });
         const sub = (await tx.tenant.findFirstOrThrow({ select: { subdomain: true } })).subdomain;
         const family = await tx.member.findMany({ where: { householdId: dup.householdId!, email: { not: null } }, select: { email: true } });
         for (const f of new Map(family.map((m) => [m.email!.toLowerCase(), m])).keys()) {
-          await tx.emailOutbox.create({ data: { tenantId: req.tenantId!, toEmail: f, template: 'signup_guardian_request', locale: s.locale, params: { organization: s.name, participant: swimmerName, set: set.name, requester: `${b.guardian.firstName} ${b.guardian.lastName}`, link: appUrl(sub, `/signup/guardian?token=${token}`), days: String(GUARDIAN_REQUEST_DAYS) } } });
+          await tx.emailOutbox.create({ data: { tenantId: req.tenantId!, toEmail: f, template: 'signup_guardian_request', locale: s.locale, params: { organization: s.name, participant: swimmerName, set: set.name, requester: `${b.guardian.firstName} ${b.guardian.lastName}`, requesterEmail: email, requesterPhone: b.guardian.phone, link: appUrl(sub, `/signup/guardian?token=${token}`), days: String(GUARDIAN_REQUEST_DAYS) } } });
         }
         await audit(tx, { tenantId: req.tenantId!, actorId: null, action: 'registration.guardian_request', entity: 'GuardianRequest', entityId: request.id, after: { setId: set.id, enrollmentId: dup.id, holdsSpot } });
         return { reference: ref, status, priceCents: set.priceCents ?? 0 };
@@ -556,7 +563,9 @@ signupRouter.post(
 async function decideGuardianRequest(tx: Tx, tenantId: string, id: string, approve: boolean, by: string | null) {
   const r = await tx.guardianRequest.findUnique({ where: { id } });
   if (!r) throw notFound('Request');
-  const done = await tx.guardianRequest.updateMany({ where: { id, status: 'PENDING' }, data: { status: approve ? 'APPROVED' : 'REJECTED', decidedAt: new Date(), decidedById: by } });
+  // Member services rejecting it frees its spot, as cancelling a registration would; the family's
+  // answer alone doesn't (a stranger can't see it, but they can see a spot come back).
+  const done = await tx.guardianRequest.updateMany({ where: { id, status: 'PENDING' }, data: { status: approve ? 'APPROVED' : 'REJECTED', decidedAt: new Date(), decidedById: by, ...(!approve && by ? { holdUntil: new Date() } : {}) } });
   if (!done.count) throw conflict('ALREADY_DECIDED', 'This request was already decided.');
   if (approve && !(await tx.member.findFirst({ where: { householdId: r.householdId, email: { equals: r.email, mode: 'insensitive' } } }))) {
     await tx.member.create({ data: { tenantId, householdId: r.householdId, role: 'GUARDIAN', firstName: r.firstName, lastName: r.lastName, email: r.email, phone: r.phone } });
@@ -585,7 +594,8 @@ publicSignupRouter.get(
     const out = await withTenant(req.tenantId!, async (tx) => {
       const r = await requestByToken(tx, token);
       const e = await tx.lessonEnrollment.findUnique({ where: { id: r.enrollmentId }, include: { lessonClass: true } });
-      return { requester: `${r.firstName} ${r.lastName}`, participant: e?.swimmerName ?? '', set: e?.lessonClass.name ?? '', expiresAt: r.expiresAt };
+      // The address and phone that would join the family: the name alone is whatever was typed.
+      return { requester: `${r.firstName} ${r.lastName}`, email: r.email, phone: r.phone, participant: e?.swimmerName ?? '', set: e?.lessonClass.name ?? '', expiresAt: r.expiresAt };
     });
     res.setHeader('Cache-Control', 'no-store');
     res.json(out);
