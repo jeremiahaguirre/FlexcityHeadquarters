@@ -21,7 +21,9 @@
 import { qualified } from '../../lib/sqlIdent.js';
 import { createHash } from 'node:crypto';
 import { Zip, ZipDeflate } from 'fflate';
-import { audit, db, withTenant } from '../../lib/db.js';
+import pg from 'pg';
+import { config } from '../../config.js';
+import { audit, withTenant } from '../../lib/db.js';
 import { HttpError } from '../../lib/errors.js';
 import { keys } from '../../routes/context.js';
 import { open } from '../crypto/envelope.js';
@@ -114,25 +116,40 @@ const FILE_PAGE = 20;
 let running = 0;
 const MAX_RUNNING = 2;
 
+/** The download went away (closed, or stopped reading for too long): the export stops. */
+export class ExportClosed extends Error {
+  constructor(why = 'The export download was closed.') {
+    super(why);
+    this.name = 'ExportClosed';
+  }
+}
+
 /**
  * Runs `fn` as the organization's only export (SEC-18): a second download, from any API process,
  * gets EXPORT_RUNNING until the first ends, and each process builds at most MAX_RUNNING at once.
- * The lock is a Postgres advisory lock held on its own connection for the length of the export.
+ * The lock is a session-level Postgres advisory lock on a connection of its own, outside any
+ * transaction: an idle transaction would be ended by the role's idle-in-transaction timeout (3
+ * minutes, db/rls.sql) part-way through a long export, and the lock with it. It uses the LISTEN
+ * connection's address, which reaches Postgres directly or through a session-mode pool.
  */
 export async function oneExportAtATime<T>(tenantId: string, fn: () => Promise<T>): Promise<T> {
   if (running >= MAX_RUNNING) throw new HttpError(409, 'EXPORT_RUNNING', 'An export is already being prepared. Try again in a few minutes.');
   running++;
+  const cfg = config();
+  const lock = new pg.Client({ connectionString: cfg.LISTEN_DATABASE_URL ?? cfg.APP_DATABASE_URL, application_name: 'fh-city-export' });
+  lock.on('error', () => undefined); // a dropped connection releases the lock; the export itself carries on
   try {
-    return await db().$transaction(
-      async (tx) => {
-        const [got] = await tx.$queryRaw<Array<{ ok: boolean }>>`SELECT pg_try_advisory_xact_lock(hashtext('city-export'), hashtext(${tenantId})) AS ok`;
-        if (!got?.ok) throw new HttpError(409, 'EXPORT_RUNNING', 'An export is already being prepared. Try again in a few minutes.');
-        return fn();
-      },
-      { timeout: 30 * 60_000, maxWait: 10_000 },
-    );
+    await lock.connect();
+    const got = await lock.query<{ ok: boolean }>("SELECT pg_try_advisory_lock(hashtext('city-export'), hashtext($1)) AS ok", [tenantId]);
+    if (!got.rows[0]?.ok) throw new HttpError(409, 'EXPORT_RUNNING', 'An export is already being prepared. Try again in a few minutes.');
+    try {
+      return await fn();
+    } finally {
+      await lock.query("SELECT pg_advisory_unlock(hashtext('city-export'), hashtext($1))", [tenantId]).catch(() => undefined);
+    }
   } finally {
     running--;
+    await lock.end().catch(() => undefined);
   }
 }
 
@@ -262,7 +279,9 @@ export async function writeCityExport(tenantId: string, by: { userId: string; na
             await drained();
             if (createHash('sha256').update(bytes).digest('hex') !== r.sha256) problems.push(`${path}: doesn't match the fingerprint taken when it was uploaded.`);
           }
-        } catch {
+        } catch (e) {
+          // The download went away: stop here, not after reading and opening every remaining file.
+          if (e instanceof ExportClosed) throw e;
           problems.push(`${table} ${String(r.id ?? '')}: a sealed value couldn't be opened.`);
         }
         for (const [k, v] of Object.entries(r)) {

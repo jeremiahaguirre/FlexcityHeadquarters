@@ -115,6 +115,13 @@ export function securityHeaders(_req: Request, res: Response, next: NextFunction
  */
 export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
   const requestId = req.id;
+  // A streamed answer (the data export) that fails part-way: no JSON can follow what was sent. Close
+  // a response that hasn't ended; never cut one that has (its last bytes may still be going out).
+  if (res.headersSent) {
+    if (!res.destroyed) report(err, req);
+    if (!res.writableEnded) res.destroy();
+    return;
+  }
   if (err instanceof HttpError) {
     if (err.status >= 500) report(err, req);
     res.status(err.status).json({ code: err.code, message: err.message, details: err.details, requestId });

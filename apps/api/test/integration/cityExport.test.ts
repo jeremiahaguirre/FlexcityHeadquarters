@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { strFromU8, unzipSync } from 'fflate';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -6,6 +6,9 @@ import { createApp } from '../../src/app.js';
 import { hashPassword, signAccessToken } from '../../src/auth/tokens.js';
 import { forgetTenantLookup } from '../../src/routes/context.js';
 import { forgetFeatures } from '../../src/services/platform/features.js';
+import { ExportClosed, oneExportAtATime, writeCityExport } from '../../src/services/platform/cityExport.js';
+import { pacedDownload } from '../../src/routes/dataExport.js';
+import { EventEmitter } from 'node:events';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
 process.env.LOCAL_KEK_BASE64 ||= randomBytes(32).toString('base64');
@@ -128,6 +131,49 @@ describe('the export can’t take an API process down (SEC-18)', () => {
     expect(docs.length).toBe(26);
     for (const d of docs) expect(Buffer.from(zip[d]!).equals(PDF)).toBe(true);
     expect(JSON.parse(strFromU8(zip['flexcity-export/README.json']!)).problems).toEqual([]);
+  });
+
+  // Review of #150.
+  it('holds the lock on a connection that is idle, not idle in a transaction (which Postgres ends after 3 minutes)', async () => {
+    const states = await oneExportAtATime(t.tenant.id, async () =>
+      owner.$queryRaw<Array<{ state: string }>>`
+        SELECT a.state FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+         WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 2
+           AND l.classid::bigint = (hashtext('city-export')::bigint & 4294967295)
+           AND l.objid::bigint = (hashtext(${t.tenant.id})::bigint & 4294967295)`,
+    );
+    expect(states.map((x) => x.state)).toEqual(['idle']);
+    // Released afterwards: another process can take it.
+    const [free] = await owner.$queryRaw<Array<{ ok: boolean }>>`SELECT pg_try_advisory_xact_lock(hashtext('city-export'), hashtext(${t.tenant.id})) AS ok`;
+    expect(free?.ok).toBe(true);
+  });
+
+  it('a reader that stops reading is cut off, and its export slot is free again', async () => {
+    const stuck = () => Object.assign(new EventEmitter(), { destroyed: false, writableNeedDrain: true, writableFinished: false, destroy(this: { destroyed: boolean; emit: (e: string) => void }) { this.destroyed = true; this.emit('close'); } });
+    const a = stuck();
+    const b = stuck();
+    // Both of this process's slots are taken by downloads that never read.
+    const runs = [a, b].map((res, i) =>
+      oneExportAtATime(i ? t.tenant.id : randomUUID(), () => pacedDownload(res as never, { stallMs: 200, maxMs: 60_000 }).drained()),
+    );
+    for (const r of runs) await expect(r).rejects.toBeInstanceOf(ExportClosed);
+    expect([a.destroyed, b.destroyed]).toEqual([true, true]);
+    expect(await oneExportAtATime(t.tenant.id, async () => 'next')).toBe('next');
+  });
+
+  it('a closed download stops inside the documents, not after reading every one of them', async () => {
+    let closed = false;
+    let after = 0;
+    const write = (chunk: Uint8Array) => {
+      if (Buffer.from(chunk).includes('files/documents/')) closed = true;
+    };
+    const drained = async () => {
+      if (!closed) return;
+      after++;
+      throw new ExportClosed();
+    };
+    await expect(writeCityExport(t.tenant.id, { userId: hrId, name: 'HR' }, write, drained)).rejects.toBeInstanceOf(ExportClosed);
+    expect(after).toBe(1);
   });
 });
 
