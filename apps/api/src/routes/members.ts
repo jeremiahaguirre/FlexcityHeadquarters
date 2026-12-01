@@ -121,6 +121,12 @@ membersRouter.get(
         tx.sale.findMany({ where: { householdId: id, enrollmentId: { not: null }, refundedAt: null }, select: { enrollmentId: true } }),
       ]);
       const paidFor = new Set(paid.map((s) => s.enrollmentId));
+      // Attendance the instructors marked, per registration: a parent asking how many classes were missed.
+      const marks = await tx.lessonAttendance.findMany({ where: { enrollmentId: { in: enrollments.map((e) => e.id) } }, select: { enrollmentId: true, sessionDate: true, status: true }, orderBy: { sessionDate: 'asc' } });
+      const attendanceOf = (id: string) => {
+        const mine = marks.filter((m) => m.enrollmentId === id);
+        return { present: mine.filter((m) => m.status === 'PRESENT').length, absent: mine.filter((m) => m.status === 'ABSENT').length, excused: mine.filter((m) => m.status === 'EXCUSED').length, missed: mine.filter((m) => m.status === 'ABSENT').map((m) => iso(m.sessionDate)!) };
+      };
       const t = today();
       return {
         ...hh,
@@ -133,6 +139,7 @@ membersRouter.get(
           priceCents: e.priceCents,
           // A confirmed spot with no payment on file (moved off the waitlist, or signed up online): front desk takes it.
           paid: paidFor.has(e.id),
+          attendance: attendanceOf(e.id),
           set: { id: e.lessonClass.id, name: e.lessonClass.name, startsOn: iso(e.lessonClass.startsOn), endsOn: iso(e.lessonClass.endsOn), daysOfWeek: e.lessonClass.daysOfWeek.length ? e.lessonClass.daysOfWeek : [e.lessonClass.dayOfWeek], startMinute: e.lessonClass.startMinute },
         })),
         sales: sales.map((s) => ({ ...s, validFrom: iso(s.validFrom), validTo: iso(s.validTo) })),

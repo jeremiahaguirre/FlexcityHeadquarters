@@ -156,6 +156,16 @@ describe('planning and registration', () => {
     expect(list).toEqual([expect.objectContaining({ swimmerName: 'Noé Tremblay', status: 'ENROLLED' })]);
   });
 
+  it('the family view shows each swimmer’s attendance: classes attended and the dates missed', async () => {
+    const e = (await call(tok.desk).get(`/api/registrations?setId=${block}`)).body[0] as { id: string };
+    const by = t.users[0]!.id;
+    for (const [d, status] of [['2026-07-06', 'PRESENT'], ['2026-07-07', 'PRESENT'], ['2026-07-08', 'ABSENT'], ['2026-07-09', 'EXCUSED']] as const) {
+      await owner.lessonAttendance.create({ data: { tenantId: t.tenant.id, classId: block, enrollmentId: e.id, sessionDate: new Date(d), status, recordedById: by, recordedAt: new Date(), clientId: `fam-${d}` } });
+    }
+    const hh = (await call(tok.desk).get(`/api/households/${householdId}`)).body;
+    expect(hh.enrollments.find((x: { id: string }) => x.id === e.id).attendance).toEqual({ present: 2, absent: 1, excused: 1, missed: ['2026-07-08'] });
+  });
+
   it('memberships by year or month, drop-ins, and member prices on programs', async () => {
     const fee = async (b: object) => (await call(tok.head).post('/api/fees', b)).status;
     // Head guards don't set prices; supervisors and HR do.

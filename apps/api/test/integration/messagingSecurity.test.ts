@@ -286,6 +286,40 @@ describe('L7: HR’s lookup of someone’s conversations', () => {
   });
 });
 
+describe('SEC-30: leaving a department ends its conversation', () => {
+  it('someone transferred out, or no longer a manager, can’t read, post, open files or see it listed', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const mover = await owner.user.create({ data: { tenantId: t.tenant.id, roles: ['STAFF'], employmentStatus: 'PART_TIME', firstName: 'mover', lastName: 'Test', email: `mover@${SUB}.test`, dateOfBirth: yearsAgo(33) } });
+    await owner.userPosition.create({ data: { tenantId: t.tenant.id, userId: mover.id, positionId: t.position.id } });
+    const mgr = await owner.user.create({ data: { tenantId: t.tenant.id, roles: ['AQUATIC_SUPERVISOR'], employmentStatus: 'FULL_TIME', firstName: 'mgr', lastName: 'Test', email: `mgr@${SUB}.test`, dateOfBirth: yearsAgo(44) } });
+    await owner.departmentManager.create({ data: { tenantId: t.tenant.id, departmentId: id.dept!, userId: mgr.id } });
+    tok.mover = await signAccessToken({ sub: mover.id, tid: t.tenant.id, roles: ['STAFF'], aat: now, mfa: true });
+    tok.mgr = await signAccessToken({ sub: mgr.id, tid: t.tenant.id, roles: ['AQUATIC_SUPERVISOR'], aat: now, mfa: true });
+    forgetDepartments(t.tenant.id);
+    resetLimits();
+    for (const who of ['mover', 'mgr']) expect((await as(who).post('/api/messages/department', { departmentId: id.dept })).body.id).toBe(id.dc);
+    const file = await send('a1', id.dc!, 'rota attached', { attachment: { fileName: 'rota.png', data: `data:image/png;base64,${PNG.toString('base64')}` } });
+    expect((await as('mover').get(`/api/messages/${file.body.id}/file`)).status).toBe(200);
+
+    // The transfer and the manager change; nobody opens the department from the picker afterwards.
+    await owner.userPosition.deleteMany({ where: { userId: mover.id } });
+    await owner.departmentManager.deleteMany({ where: { userId: mgr.id } });
+    forgetDepartments(t.tenant.id);
+    expect((await send('a1', id.dc!, 'after they left')).status).toBe(201);
+
+    for (const who of ['mover', 'mgr']) {
+      expect((await as(who).get(`/api/messages/conversations/${id.dc}`)).status).toBe(404);
+      expect((await send(who, id.dc!, 'still here?')).status).toBe(404);
+      expect((await as(who).get(`/api/messages/${file.body.id}/file`)).status).toBe(404);
+      expect((await as(who).post(`/api/messages/conversations/${id.dc}/read`)).status).toBe(404);
+      expect((await as(who).get('/api/messages/conversations')).body.some((c: { id: string }) => c.id === id.dc)).toBe(false);
+    }
+    expect(await owner.conversationMember.count({ where: { conversationId: id.dc!, userId: { in: [mover.id, mgr.id] } } })).toBe(0);
+    // Everyone still in the department keeps it.
+    expect((await as('a2').get(`/api/messages/conversations/${id.dc}`)).status).toBe(200);
+  });
+});
+
 describe('H1: the organization export and messages', () => {
   const zipOf = async () => {
     const r = await binary(as('hr').get('/api/data-export/download'));

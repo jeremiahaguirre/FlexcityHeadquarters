@@ -58,7 +58,7 @@
     "pendingApproval": "Ce quart ajouterait {{hours}} h d’heures supplémentaires; il a donc été envoyé à un superviseur pour approbation.",
     "alreadyClaimed": "Une autre personne a pris ce quart avant vous.",
     "notEligible": "Vous ne pouvez pas prendre ce quart :",
-    "description": "Quarts ouverts et quarts cédés par des collègues. Vous ne voyez que ceux pour lesquels vous êtes qualifié·e et disponible.",
+    "description": "Quarts ouverts et quarts cédés par des collègues, dans les postes que vous occupez. Quand vous en demandez un, vos certificats, votre disponibilité et vos heures sont vérifiés d’abord.",
     "emptyBody": "Dès qu’un quart que vous pouvez faire se libère, il s’affiche ici et vous recevez une notification.",
     "swap": "D’un collègue",
     "open": "Quart ouvert",
@@ -67,7 +67,9 @@
     "payOvertime": "dont {{h}} h supplémentaires",
     "payStat": "taux de jour férié",
     "payPremium": "avec prime",
-    "payHint": "Paie estimée pour ce quart, avant retenues, selon votre taux et vos heures de la semaine. La paie a le montant final."
+    "payHint": "Paie estimée pour ce quart, avant retenues, selon votre taux et vos heures de la semaine. La paie a le montant final.",
+    "remove": "Retirer du tableau",
+    "removed": "Retiré du tableau."
   },
   "status": {
     "title": "État des bassins",
@@ -454,13 +456,15 @@
     "giveAway": "Céder",
     "posted": "Affiché au tableau des quarts. Vous restez responsable jusqu’à ce que quelqu’un le prenne.",
     "emptyTitle": "Rien à l’horaire pour l’instant",
-    "emptyBody": "Vos quarts s’afficheront ici dès qu’un superviseur publiera l’horaire."
+    "emptyBody": "Vos quarts s’afficheront ici dès qu’un superviseur publiera l’horaire.",
+    "takeBack": "Reprendre",
+    "takenBack": "Repris : le quart est de nouveau à vous."
   },
   "errors": {
     "SELF_REFUND": "Une autre personne doit rembourser une vente que vous avez enregistrée.",
     "COMP_NEEDS_SUPERVISOR": "Une vente gratuite ou portée au compte exige une personne qui gère la liste de prix.",
     "USE_CANCEL": "Annulez l’inscription pour rembourser un programme : la place est libérée avec le remboursement.",
-    "RUN_CHANGED": "La paie, les heures ou les retenues ont changé depuis la préparation de cette paie. Demandez à la personne qui l’a préparée de la recalculer, puis vérifiez-la de nouveau.",
+    "RUN_CHANGED": "Cette paie a changé pendant que vous l’annuliez. Ouvrez-la de nouveau.",
     "SELF_PAY_CHANGE": "Une autre personne doit modifier votre propre rémunération : les paies exigent deux personnes.",
     "VOID_AFTER_FILE": "Le fichier de dépôt de cette paie a déjà été créé ou envoyé : elle ne peut pas être annulée. Marquez-la comme payée et corrigez-la dans la prochaine paie.",
     "SHIFT_ALREADY_CLAIMED": "Quelqu’un d’autre a pris ce quart avant vous.",
@@ -872,7 +876,6 @@
     "RATE_AFTER_END": "Le début doit être au plus tard le dernier jour de ce taux.",
     "RATE_ORDER": "Cette date de début chevaucherait un autre taux pour ce poste.",
     "RATE_BELOW_MINIMUM": "Ce taux est inférieur à tout salaire minimum au Canada. Vérifiez le montant.",
-    "RUN_CHANGED": "Cette paie a changé pendant que vous l’annuliez. Ouvrez-la de nouveau.",
     "RUN_SENT_TO_BANK": "Le fichier de dépôt de cette paie a été envoyé à la banque; elle ne peut donc pas être annulée. Corrigez-la à la prochaine paie.",
     "PERIOD_PAID": "Ceci est dans une période de paie déjà approuvée ou payée. Corrigez-le avec un élément ponctuel sur la prochaine paie.",
     "END_REQUIRED": "Choisissez le nouveau dernier jour.",
@@ -1016,7 +1019,15 @@
       "PRESENT": "Présent",
       "ABSENT": "Absent",
       "EXCUSED": "Motivé"
-    }
+    },
+    "viewLabel": "Quelles séances",
+    "view": {
+      "mine": "Les miennes",
+      "all": "Tous les cours"
+    },
+    "from": "Deux semaines à partir du",
+    "emptyAllTitle": "Aucune séance pendant ces deux semaines",
+    "emptyAllBody": "Les cours publiés s’affichent ici avec leurs nageurs et les présences."
   },
   "ops": {
     "title": "Chimie de l’eau",
@@ -4474,7 +4485,9 @@
     "opensOn": "Inscription à partir du {{date}}",
     "earlyTitle": "Inscrire en avance?",
     "earlyHelp": "L’inscription ouvre le {{date}}. Inscrire maintenant à {{set}}, avant le public, par exemple pendant la semaine prioritaire des nageurs de retour.",
-    "registerEarly": "Inscrire en avance"
+    "registerEarly": "Inscrire en avance",
+    "attendance": "Présent {{present}} fois, absent {{absent}}, motivé {{excused}}",
+    "missedOn": "absent le {{dates}}"
   },
   "fees": {
     "title": "Tarifs",
@@ -4848,7 +4861,10 @@
     "updateFor": "Mettre à jour la déclaration de lésion de {{name}}",
     "updateHelp": "Indiquez une perte de temps ou des soins de santé constatés après l’enregistrement. Si l’un ou l’autre s’applique, la déclaration à l’organisme devient due.",
     "updated": "Enregistré.",
-    "nowDue": "Enregistré. La déclaration à {{board}} est maintenant due : elle figure dans la liste à envoyer."
+    "nowDue": "Enregistré. La déclaration à {{board}} est maintenant due : elle figure dans la liste à envoyer.",
+    "incident": "Rapport d’incident lié",
+    "incidentHint": "Facultatif. Rapports des 30 derniers jours.",
+    "noIncident": "Aucun"
   },
   "departments": {
     "tabs": "Service",

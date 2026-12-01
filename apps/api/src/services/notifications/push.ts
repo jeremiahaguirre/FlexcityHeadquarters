@@ -7,7 +7,8 @@
  * banking, documents) only "You have a new message", never details.
  */
 import { Prisma, type Notification, type PushSubscription } from '../../generated/prisma/client.js';
-import webpush from 'web-push';
+// web-push 4 is ESM with named exports only (no default export).
+import * as webpush from 'web-push';
 import { config } from '../../config.js';
 import type { Tx } from '../../lib/db.js';
 import { logError } from '../../lib/log.js';

@@ -25,7 +25,7 @@ interface Member { id: string; role: 'GUARDIAN' | 'CHILD' | 'ADULT'; firstName: 
 interface Family {
   id: string; name: string; address: string | null; emergencyName: string | null; emergencyPhone: string | null; memberUntil: string | null;
   members: Member[];
-  enrollments: Array<{ id: string; memberId: string | null; swimmerName: string; status: 'ENROLLED' | 'WAITLISTED' | 'CANCELLED'; priceCents: number | null; paid?: boolean; set: { name: string; startsOn: string; endsOn: string; daysOfWeek: number[]; startMinute: number } }>;
+  enrollments: Array<{ id: string; memberId: string | null; swimmerName: string; status: 'ENROLLED' | 'WAITLISTED' | 'CANCELLED'; priceCents: number | null; paid?: boolean; attendance?: { present: number; absent: number; excused: number; missed: string[] }; set: { name: string; startsOn: string; endsOn: string; daysOfWeek: number[]; startMinute: number } }>;
   sales: Array<{ id: string; description: string; priceCents: number; validFrom: string | null; validTo: string | null; paymentMethod: string; refundedAt: string | null; createdAt: string; feeId: string | null }>;
 }
 interface Offering { id: string; name: string; kind: string; registrationOpen: boolean; registrationOpensAt: string | null; sets: LessonSet[] }
@@ -312,7 +312,14 @@ function FamilyView({ id }: { id: string }) {
               {m.safetyNote ? <p className="flex items-center gap-1.5 rounded-lg bg-warn-bg px-2 py-1 text-caption text-warn"><ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />{m.safetyNote}</p> : null}
               {h.enrollments.filter((e) => e.memberId === m.id && e.status !== 'CANCELLED').map((e) => (
                 <div key={e.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface px-2 py-1.5 text-caption">
-                  <span><span className="font-semibold">{e.set.name}</span> · {e.set.daysOfWeek.map(dow).join(' ')} {hhmm(e.set.startMinute)} · {date(e.set.startsOn)}</span>
+                  <span><span className="font-semibold">{e.set.name}</span> · {e.set.daysOfWeek.map(dow).join(' ')} {hhmm(e.set.startMinute)} · {date(e.set.startsOn)}
+                    {e.attendance && e.attendance.present + e.attendance.absent + e.attendance.excused > 0 ? (
+                      <span className="block text-muted">
+                        {t('members.attendance', { present: e.attendance.present, absent: e.attendance.absent, excused: e.attendance.excused })}
+                        {e.attendance.missed.length ? ` · ${t('members.missedOn', { dates: e.attendance.missed.map((d) => date(d)).join(', ') })}` : ''}
+                      </span>
+                    ) : null}
+                  </span>
                   <span className="flex items-center gap-2">
                     {e.status === 'WAITLISTED' ? <StatusPill tone="warn">{t('programs.waitlisted')}</StatusPill> : null}
                     {e.status === 'ENROLLED' && e.paid === false ? <button type="button" className="font-semibold text-brand-text hover:underline" onClick={() => setPaying(e)}>{t('members.takePaymentFor', { price: money(e.priceCents, lng) })}</button> : null}
