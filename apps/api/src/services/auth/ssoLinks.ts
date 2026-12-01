@@ -10,32 +10,46 @@
  * single sign-on under the current rule. Each removal is audited, and the person and the HR
  * administrators are told. Links the rule allows are kept and stamped, so each runs once.
  *
- * Which links predate the rule isn't recorded, so every link not yet checked counts: an account
- * linked under the rule since then links again the same way, from its own session.
+ * A link counts as made before the rule when the person's first single sign-on (the audit log's first
+ * `auth.sso`, which is when it was linked) came before the rule took effect here (sso_link_rule_since,
+ * db/rls.sql), or isn't on record. Clearing a link also ends every session and unused sign-in link
+ * the person has, as a password reset does: a session the link opened mustn't outlive it.
  */
 import type { AccessRole } from '../../generated/prisma/client.js';
 import { ADMIN_LEVEL, accessOf, isAdminLevel } from '../../auth/middleware.js';
 import { permissionsFor } from '../../auth/permissions.js';
+import { lockSessions } from '../../auth/tokens.js';
 import { audit, type Tx } from '../../lib/db.js';
 import { notify, usersWithPermission } from '../notifications/notifier.js';
+import { forgetSessions } from '../people/customRoles.js';
 import { mustLinkFirst } from './sso.js';
 
 export async function clearPreRuleSsoLinks(tx: Tx, tenantId: string, now = new Date()): Promise<number> {
-  const linked = await tx.user.findMany({ where: { ssoSubject: { not: null }, ssoLinkCheckedAt: null, status: 'ACTIVE' }, select: { id: true, roles: true, firstName: true, lastName: true } });
+  const linked = await tx.user.findMany({ where: { ssoSubject: { not: null }, ssoLinkCheckedAt: null }, select: { id: true, roles: true, firstName: true, lastName: true } });
+  if (!linked.length) return 0;
+  const since = (await tx.$queryRaw<Array<{ since: Date | null }>>`SELECT sso_link_rule_since() AS since`)[0]?.since ?? null;
   let cleared = 0;
   for (const u of linked) {
     const why = mustLinkFirst(u.roles) ? 'keeps_password' : (await customAdmin(tenantId, u.id, u.roles)) ? 'custom_admin' : null;
-    if (!why) {
+    // Linked at their first single sign-on: after the rule took effect, the rule made it.
+    const first = why && since ? await tx.auditLog.findFirst({ where: { actorId: u.id, action: 'auth.sso' }, orderBy: { at: 'asc' }, select: { at: true } }) : null;
+    if (!why || (since && first && first.at >= since)) {
       await tx.user.updateMany({ where: { id: u.id, ssoLinkCheckedAt: null }, data: { ssoLinkCheckedAt: now } });
       continue;
     }
-    const done = await tx.user.updateMany({ where: { id: u.id, ssoLinkCheckedAt: null, ssoSubject: { not: null } }, data: { ssoSubject: null } });
+    await lockSessions(tx, u.id, 'end');
+    const done = await tx.user.updateMany({ where: { id: u.id, ssoLinkCheckedAt: null, ssoSubject: { not: null } }, data: { ssoSubject: null, sessionsVersion: { increment: 1 } } });
     if (!done.count) continue;
     cleared++;
+    // Every session ends (refreshes in progress too, under the lock; access tokens through the version), and unused links.
+    await tx.refreshToken.updateMany({ where: { userId: u.id, revokedAt: null }, data: { revokedAt: new Date() } });
+    await tx.authToken.updateMany({ where: { userId: u.id, usedAt: null }, data: { usedAt: new Date() } });
+    await forgetSessions(u.id, tx);
     await audit(tx, { tenantId, actorId: null, action: 'auth.sso.link_cleared', entity: 'User', entityId: u.id, after: { reason: why } });
     const hr = await usersWithPermission(tx, tenantId, 'users.write', [u.id]);
     await notify(tx, tenantId, [
-      { userId: u.id, type: 'sso_link_cleared', link: '/profile' },
+      // A custom-role administrator links again at their next single sign-on; the others from their own session.
+      { userId: u.id, type: why === 'custom_admin' ? 'sso_link_cleared_relink' : 'sso_link_cleared', link: '/profile' },
       ...hr.map((userId) => ({ userId, type: 'staff_sso_link_cleared', params: { name: `${u.firstName} ${u.lastName}` }, link: `/manage/staff/person?id=${u.id}` })),
     ]);
   }

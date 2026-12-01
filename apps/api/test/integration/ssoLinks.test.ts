@@ -3,6 +3,7 @@
  * accounts that rule protects and for custom-role administrators; everyone else's are kept.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { issueRefreshToken, rotateRefreshToken } from '../../src/auth/tokens.js';
 import { withTenant } from '../../src/lib/db.js';
 import { applyRetention } from '../../src/services/privacy/retention.js';
 import { clearPreRuleSsoLinks } from '../../src/services/auth/ssoLinks.js';
@@ -10,6 +11,7 @@ import { app as appDb, owner, seedTenant } from './fixtures.js';
 
 let t: Awaited<ReturnType<typeof seedTenant>>;
 const id: Record<string, string> = {};
+let hrSession = '';
 
 beforeAll(async () => {
   t = await seedTenant('ssolinks', 0);
@@ -23,6 +25,14 @@ beforeAll(async () => {
   await mk('sup', ['AQUATIC_SUPERVISOR'], { subject: 'idp|sup' });
   await mk('staff', ['STAFF'], { subject: 'idp|staff' });
   await mk('relinked', ['HR_ADMIN'], { subject: 'idp|relinked', checked: new Date() });
+  // Linked under the rule: their first single sign-on came after it took effect here (review of #169).
+  await mk('underRule', ['HR_ADMIN'], { subject: 'idp|underRule' });
+  await owner.auditLog.create({ data: { tenantId: t.tenant.id, actorId: id.underRule!, action: 'auth.sso', entity: 'SsoConnection', entityId: t.tenant.id } });
+  // Deactivated, with a link from before the rule: checked too.
+  await mk('away', ['HR_ADMIN'], { subject: 'idp|away' });
+  await owner.user.update({ where: { id: id.away! }, data: { status: 'INACTIVE' } });
+  // A session the pre-rule link may have opened.
+  hrSession = await issueRefreshToken(owner as never, t.tenant.id, id.hr!, undefined, new Date(), new Date(), 'weak');
   const role = await owner.customRole.create({ data: { tenantId: t.tenant.id, name: 'City admin', permissions: ['users.read', 'users.write'] } });
   await owner.userCustomRole.create({ data: { tenantId: t.tenant.id, userId: id.admin!, customRoleId: role.id } });
 });
@@ -40,18 +50,28 @@ describe('single sign-on links made before the linking rule (SEC-06 follow-up)',
     expect((await subject('admin')).ssoSubject).toBeNull();
     // Everyone else keeps theirs, checked once.
     for (const name of ['sup', 'staff']) expect(await subject(name)).toMatchObject({ ssoSubject: `idp|${name}`, ssoLinkCheckedAt: expect.any(Date) });
-    // A link made under the rule is left alone.
+    // A link made under the rule is left alone; so is one whose first single sign-on came after the rule.
     expect((await subject('relinked')).ssoSubject).toBe('idp|relinked');
+    expect(await subject('underRule')).toMatchObject({ ssoSubject: 'idp|underRule', ssoLinkCheckedAt: expect.any(Date) });
+    // A deactivated account's link from before the rule goes too.
+    expect((await subject('away')).ssoSubject).toBeNull();
+  });
+
+  it('ends the sessions the cleared link may have opened (review of #169)', async () => {
+    expect(await withTenant(t.tenant.id, (tx) => rotateRefreshToken(tx, hrSession), { prisma: appDb })).toBeNull();
+    expect((await owner.user.findUniqueOrThrow({ where: { id: id.hr! }, select: { sessionsVersion: true } })).sessionsVersion).toBeGreaterThan(0);
   });
 
   it('audits each removal and tells the person and the HR administrators', async () => {
     const rows = await owner.auditLog.findMany({ where: { tenantId: t.tenant.id, action: 'auth.sso.link_cleared' }, select: { entityId: true, after: true } });
-    expect(rows.map((r) => [r.entityId, (r.after as { reason: string }).reason]).sort()).toEqual([[id.admin, 'custom_admin'], [id.hr, 'keeps_password']].sort());
-    const notes = await owner.notification.findMany({ where: { tenantId: t.tenant.id, type: { in: ['sso_link_cleared', 'staff_sso_link_cleared'] } }, select: { userId: true, type: true } });
-    expect(notes.filter((n) => n.type === 'sso_link_cleared').map((n) => n.userId).sort()).toEqual([id.admin, id.hr].sort());
-    // HR administrators: the other two, for each removal (never told about themselves).
+    expect(rows.map((r) => [r.entityId, (r.after as { reason: string }).reason]).sort()).toEqual([[id.admin, 'custom_admin'], [id.away, 'keeps_password'], [id.hr, 'keeps_password']].sort());
+    const notes = await owner.notification.findMany({ where: { tenantId: t.tenant.id, type: { in: ['sso_link_cleared', 'sso_link_cleared_relink', 'staff_sso_link_cleared'] } }, select: { userId: true, type: true } });
+    expect(notes.filter((n) => n.type === 'sso_link_cleared').map((n) => n.userId).sort()).toEqual([id.away, id.hr].sort());
+    // A custom-role administrator links again at their next single sign-on: told so.
+    expect(notes.filter((n) => n.type === 'sso_link_cleared_relink').map((n) => n.userId)).toEqual([id.admin]);
+    // HR administrators: the others, for each removal (never told about themselves).
     const told = notes.filter((n) => n.type === 'staff_sso_link_cleared').map((n) => n.userId);
-    expect(told.filter((u) => u === id.hr2)).toHaveLength(2);
+    expect(told.filter((u) => u === id.hr2)).toHaveLength(3);
     expect(told.includes(id.hr!)).toBe(true);
   });
 
@@ -59,6 +79,6 @@ describe('single sign-on links made before the linking rule (SEC-06 follow-up)',
     await owner.user.update({ where: { id: id.hr! }, data: { ssoSubject: 'idp|hr', ssoLinkCheckedAt: new Date() } });
     expect(await withTenant(t.tenant.id, (tx) => clearPreRuleSsoLinks(tx, t.tenant.id), { prisma: appDb })).toBe(0);
     expect((await subject('hr')).ssoSubject).toBe('idp|hr');
-    expect(await owner.auditLog.count({ where: { tenantId: t.tenant.id, action: 'auth.sso.link_cleared' } })).toBe(2);
+    expect(await owner.auditLog.count({ where: { tenantId: t.tenant.id, action: 'auth.sso.link_cleared' } })).toBe(3);
   });
 });

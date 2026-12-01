@@ -302,6 +302,14 @@ describe('OpenID Connect (Microsoft Entra ID)', () => {
     // and from then on single sign-on works for them as for anyone, but only as that directory account.
     expect(reason((await oidcRound({ email: hrEmail, sub: 'hr-directory-id' })).location)).toBe('signed-in');
     expect(reason((await oidcRound({ email: hrEmail, sub: 'whoever-the-provider-says' })).location)).toBe('SSO_SUBJECT_CHANGED');
+    // The link made under the rule is stamped as checked, so the daily clean-up of older links keeps it.
+    const linked = await owner.user.findUniqueOrThrow({ where: { id: hrId }, select: { ssoSubject: true, ssoLinkCheckedAt: true } });
+    expect(linked.ssoLinkCheckedAt).not.toBeNull();
+    // A link from before the rule, not yet checked, doesn't count: the provider's word alone is refused, at once (review of #169).
+    await owner.user.update({ where: { id: hrId }, data: { ssoLinkCheckedAt: null } });
+    expect(reason((await oidcRound({ email: hrEmail, sub: 'hr-directory-id' })).location)).toBe('SSO_LINK_FIRST');
+    expect(reason((await oidcRound({ email: hrEmail, sub: 'hr-directory-id' }, { session: await session(hrId, { mfa: true }) })).location)).toBe('signed-in');
+    expect((await owner.user.findUniqueOrThrow({ where: { id: hrId } })).ssoLinkCheckedAt).not.toBeNull();
     resetLimits(); // these rounds count toward the sign-in limit the SAML tests also use
   });
 });
