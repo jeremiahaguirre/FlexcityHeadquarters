@@ -32,6 +32,13 @@ CREATE TABLE IF NOT EXISTS union_hub.member_access (
   PRIMARY KEY (local_id, user_id)
 );
 
+-- A member who comes to manage staff in the employer's app is suspended (Jeremiah's decision on
+-- SEC-23): no hub access until a steward reinstates them, which they can only do once the person no
+-- longer manages staff. Set by the triggers below when the role changes, and by the hub service on
+-- each request (services/union/unionHub.ts) for anyone it finds managing staff.
+ALTER TABLE union_hub.member_access ADD COLUMN IF NOT EXISTS suspended_at timestamptz;
+ALTER TABLE union_hub.member_access ADD COLUMN IF NOT EXISTS suspended_reason text;
+
 CREATE TABLE IF NOT EXISTS union_hub.thread (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   local_id    uuid NOT NULL REFERENCES union_hub.local(id),
@@ -105,3 +112,115 @@ CREATE OR REPLACE VIEW union_hub.published_schedule AS
 -- the union service sets app.tenant_id from the local's tenant before querying.
 --, so flexcity_union reads them without any grant on public.
 GRANT SELECT ON union_hub.staff_directory, union_hub.published_schedule TO flexcity_union;
+
+-- ---------------------------------------------------------------------------------------------
+-- Suspension at the moment someone comes to manage staff (SEC-23). The employer's app never
+-- reaches this schema: these triggers run on its tables as the owner (SECURITY DEFINER), so a role,
+-- department-manager or custom-role change suspends the person's membership in the same
+-- transaction, without giving the app's role any right here.
+--
+-- The permissions that act on other people: the app's own SUPERVISORY list
+-- (services/people/customRoles.ts); test/unit/unionSupervisory.test.ts keeps the two the same.
+CREATE OR REPLACE FUNCTION union_hub.supervisory_permissions() RETURNS text[]
+  LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS
+$$ SELECT ARRAY[
+    'accommodation.manage',
+    'accounting.manage',
+    'announcements.post',
+    'audit.read',
+    'benefits.manage',
+    'bidding.manage',
+    'billing.manage',
+    'care.manage',
+    'certs.verify',
+    'compliance.report',
+    'coverage.manage',
+    'discipline.read',
+    'discipline.write',
+    'documents.manage',
+    'expenses.approve',
+    'fleet.manage',
+    'grievances.manage',
+    'incidents.read',
+    'injury.manage',
+    'jobs.manage',
+    'leave.manage',
+    'lonework.monitor',
+    'onboarding.configure',
+    'onboarding.hr',
+    'onboarding.lead',
+    'overtime.manage',
+    'payroll.approve',
+    'payroll.export',
+    'performance.manage',
+    'policies.manage',
+    'positions.manage',
+    'reliability.read',
+    'reliability.write',
+    'roles.manage',
+    'schedule.assist',
+    'schedule.templates',
+    'schedule.write',
+    'shiftboard.approve',
+    'shiftboard.assign_emergency',
+    'tenant.configure',
+    'timeclock.review',
+    'timeoff.approve',
+    'training.manage',
+    'users.privacy',
+    'users.read',
+    'users.scheduling',
+    'users.write',
+    'winter.callout',
+    'winter.manage',
+    'winter.records'
+  ]::text[] $$;
+
+CREATE OR REPLACE FUNCTION union_hub.manages_staff(p_user uuid) RETURNS boolean
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS
+$$ SELECT EXISTS (
+     SELECT 1 FROM public."User" u
+      WHERE u.id = p_user
+        AND (u.roles && ARRAY['HR_ADMIN', 'AQUATIC_SUPERVISOR']::"AccessRole"[]
+             OR EXISTS (SELECT 1 FROM public."DepartmentManager" dm WHERE dm."userId" = u.id)
+             OR EXISTS (SELECT 1 FROM public."UserCustomRole" ucr JOIN public."CustomRole" cr ON cr.id = ucr."customRoleId"
+                         WHERE ucr."userId" = u.id AND cr.permissions && union_hub.supervisory_permissions()))) $$;
+REVOKE ALL ON FUNCTION union_hub.manages_staff(uuid) FROM PUBLIC;
+-- The hub service applies the same rule on each request (unionHub.ts).
+GRANT EXECUTE ON FUNCTION union_hub.manages_staff(uuid) TO flexcity_union;
+
+CREATE OR REPLACE FUNCTION union_hub.suspend_managers(p_users uuid[]) RETURNS void
+  LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public AS
+$$ WITH s AS (
+     UPDATE union_hub.member_access m SET suspended_at = now(), suspended_reason = 'manages_staff'
+      WHERE m.user_id = ANY (p_users) AND m.suspended_at IS NULL AND union_hub.manages_staff(m.user_id)
+      RETURNING m.local_id, m.user_id)
+   INSERT INTO union_hub.access_log (local_id, user_id, action) SELECT local_id, user_id, 'suspendedManagesStaff' FROM s $$;
+REVOKE ALL ON FUNCTION union_hub.suspend_managers(uuid[]) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION union_hub.on_staff_change() RETURNS trigger
+  LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS
+$$ BEGIN
+  IF TG_TABLE_NAME = 'User' THEN
+    PERFORM union_hub.suspend_managers(ARRAY[NEW.id]);
+  ELSIF TG_TABLE_NAME = 'CustomRole' THEN
+    PERFORM union_hub.suspend_managers(ARRAY(SELECT ucr."userId" FROM public."UserCustomRole" ucr WHERE ucr."customRoleId" = NEW.id));
+  ELSE
+    PERFORM union_hub.suspend_managers(ARRAY[NEW."userId"]);
+  END IF;
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION union_hub.on_staff_change() FROM PUBLIC;
+
+DROP TRIGGER IF EXISTS union_hub_suspend ON public."User";
+CREATE TRIGGER union_hub_suspend AFTER UPDATE OF roles ON public."User"
+  FOR EACH ROW WHEN (OLD.roles IS DISTINCT FROM NEW.roles) EXECUTE FUNCTION union_hub.on_staff_change();
+DROP TRIGGER IF EXISTS union_hub_suspend ON public."DepartmentManager";
+CREATE TRIGGER union_hub_suspend AFTER INSERT ON public."DepartmentManager"
+  FOR EACH ROW EXECUTE FUNCTION union_hub.on_staff_change();
+DROP TRIGGER IF EXISTS union_hub_suspend ON public."UserCustomRole";
+CREATE TRIGGER union_hub_suspend AFTER INSERT ON public."UserCustomRole"
+  FOR EACH ROW EXECUTE FUNCTION union_hub.on_staff_change();
+DROP TRIGGER IF EXISTS union_hub_suspend ON public."CustomRole";
+CREATE TRIGGER union_hub_suspend AFTER UPDATE OF permissions ON public."CustomRole"
+  FOR EACH ROW WHEN (OLD.permissions IS DISTINCT FROM NEW.permissions) EXECUTE FUNCTION union_hub.on_staff_change();

@@ -178,6 +178,9 @@ describe('stewards remove members (SEC-23)', () => {
   it('refuses a member who is no longer on the staff, whatever reaches the hub', async () => {
     const hub = UnionHub.fromUrl(process.env.UNION_DATABASE_URL!, {} as KeyProvider);
     try {
+      // The test above made them a supervisor, which suspends them: back to staff, and reinstated.
+      await owner.user.update({ where: { id: person }, data: { roles: ['STAFF'] } });
+      expect((await call(steward).post(`${members(local2)}/${person}/reinstate`, {})).status).toBe(204);
       await expect(hub.listThreads(t.tenant.id, local2, person)).resolves.toEqual([]);
       await owner.user.update({ where: { id: person }, data: { status: 'TERMINATED' } });
       await expect(hub.listThreads(t.tenant.id, local2, person)).rejects.toMatchObject({ status: 403 });
@@ -277,6 +280,90 @@ describe('stewards: who counts, taking turns, who is flagged (SEC-23, review of 
     const dir = (await call(steward).get(`/api/union/locals/${l}/directory`)).body as Array<{ id: string; managesStaff: boolean }>;
     const flag = (id: string) => dir.find((p) => p.id === id)?.managesStaff;
     expect([flag(manager.id), flag(lead.id), flag(plain.id)]).toEqual([true, true, false]);
+  });
+});
+
+describe('members who come to manage staff are suspended (SEC-23, Jeremiah’s decision)', () => {
+  const members = (l: string) => `/api/union/locals/${l}/members`;
+  const q = async (sql: string, params: unknown[] = []) => {
+    const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await db.connect();
+    try {
+      return (await db.query(sql, params)).rows;
+    } finally {
+      await db.end();
+    }
+  };
+  const newLocal = async (name: string) => {
+    const [l] = await q('INSERT INTO union_hub.local (tenant_id, name, kek_id) VALUES ($1, $2, $3) RETURNING id', [t.tenant.id, name, `local:${name}`]);
+    await q('INSERT INTO union_hub.member_access (local_id, user_id, is_steward) VALUES ($1, $2, true)', [l.id, t.users[0]!.id]);
+    return l.id as string;
+  };
+  const staffer = async (first: string, roles: string[] = ['STAFF']) => {
+    const u = await owner.user.create({ data: { tenantId: t.tenant.id, roles: roles as never, employmentStatus: 'FULL_TIME', firstName: first, lastName: 'xi', email: `${first.toLowerCase()}@xi.test`, unionMember: true } });
+    return { id: u.id, tok: await signAccessToken({ sub: u.id, tid: t.tenant.id, roles: roles as never }) };
+  };
+  const suspendedAt = async (l: string, u: string) => (await q('SELECT suspended_at FROM union_hub.member_access WHERE local_id = $1 AND user_id = $2', [l, u]))[0]?.suspended_at ?? null;
+  const logged = async (l: string, u: string, action: string) => (await q('SELECT 1 FROM union_hub.access_log WHERE local_id = $1 AND user_id = $2 AND action = $3', [l, u, action])).length;
+  let local = '';
+  let promoted: { id: string; tok: string };
+
+  it('at the moment the role changes: suspended, logged, and refused on the next request', async () => {
+    local = await newLocal('Local 900');
+    promoted = await staffer('Promotedmgr');
+    expect((await call(steward).post(members(local), { userId: promoted.id })).status).toBe(204);
+    expect((await call(promoted.tok).get(`/api/union/locals/${local}/threads`)).status).toBe(200);
+    // Any path that changes the role: the database itself suspends the membership in that transaction.
+    await owner.user.update({ where: { id: promoted.id }, data: { roles: ['AQUATIC_SUPERVISOR'] } });
+    expect(await suspendedAt(local, promoted.id)).not.toBeNull();
+    expect(await logged(local, promoted.id, 'suspendedManagesStaff')).toBe(1);
+    const r = await call(promoted.tok).get(`/api/union/locals/${local}/threads`);
+    expect([r.status, r.body.code]).toEqual([403, 'UNION_SUSPENDED']);
+    expect((await call(promoted.tok).get('/api/union/locals')).body.some((x: { id: string }) => x.id === local)).toBe(false);
+  });
+
+  it('becoming a department manager, or a custom role gaining a supervisory permission, suspends too', async () => {
+    const mgr = await staffer('Deptmgrsusp');
+    const lead = await staffer('Leadsusp');
+    for (const p of [mgr, lead]) expect((await call(steward).post(members(local), { userId: p.id })).status).toBe(204);
+    const dept = await owner.department.create({ data: { tenantId: t.tenant.id, name: 'Parks' } });
+    await owner.departmentManager.create({ data: { tenantId: t.tenant.id, departmentId: dept.id, userId: mgr.id } });
+    const role = await owner.customRole.create({ data: { tenantId: t.tenant.id, name: 'Guard plus', permissions: ['schedule.read'] } });
+    await owner.userCustomRole.create({ data: { tenantId: t.tenant.id, userId: lead.id, customRoleId: role.id } });
+    expect(await suspendedAt(local, mgr.id)).not.toBeNull();
+    expect(await suspendedAt(local, lead.id)).toBeNull();
+    await owner.customRole.update({ where: { id: role.id }, data: { permissions: ['schedule.read', 'schedule.write'] } });
+    expect(await suspendedAt(local, lead.id)).not.toBeNull();
+  });
+
+  it('someone who already managed staff is caught on their next request', async () => {
+    const holder = await staffer('Oldholder', ['AQUATIC_SUPERVISOR']);
+    // In the local from before the rule (the role came first, so no trigger saw it).
+    await q('INSERT INTO union_hub.member_access (local_id, user_id, is_steward) VALUES ($1, $2, false)', [local, holder.id]);
+    const r = await call(holder.tok).get(`/api/union/locals/${local}/threads`);
+    expect([r.status, r.body.code]).toEqual([403, 'UNION_SUSPENDED']);
+    expect(await suspendedAt(local, holder.id)).not.toBeNull();
+    expect(await logged(local, holder.id, 'suspendedManagesStaff')).toBe(1);
+  });
+
+  it('stewards see it, and reinstate only once the person no longer manages staff', async () => {
+    const dir = (await call(steward).get(`/api/union/locals/${local}/directory`)).body as Array<{ id: string; suspended: boolean; managesStaff: boolean }>;
+    expect(dir.find((p) => p.id === promoted.id)).toMatchObject({ suspended: true, managesStaff: true });
+    const early = await call(steward).post(`${members(local)}/${promoted.id}/reinstate`, {});
+    expect([early.status, early.body.code]).toEqual([409, 'STILL_MANAGES_STAFF']);
+    // Changing the role back doesn't lift it by itself.
+    await owner.user.update({ where: { id: promoted.id }, data: { roles: ['STAFF'] } });
+    expect((await call(promoted.tok).get(`/api/union/locals/${local}/threads`)).body.code).toBe('UNION_SUSPENDED');
+    expect((await call(member).post(`${members(local)}/${promoted.id}/reinstate`, {})).status).toBe(403);
+    expect((await call(steward).post(`${members(local)}/${promoted.id}/reinstate`, {})).status).toBe(204);
+    expect((await call(promoted.tok).get(`/api/union/locals/${local}/threads`)).status).toBe(200);
+    expect(await logged(local, promoted.id, 'reinstated')).toBe(1);
+  });
+
+  it('someone who manages staff isn’t added', async () => {
+    const sup = await staffer('Supnotadded', ['AQUATIC_SUPERVISOR']);
+    const r = await call(steward).post(members(local), { userId: sup.id });
+    expect([r.status, r.body.code]).toEqual([409, 'MANAGES_STAFF']);
   });
 });
 
