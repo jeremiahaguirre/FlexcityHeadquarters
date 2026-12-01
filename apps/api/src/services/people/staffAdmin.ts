@@ -18,6 +18,7 @@ import { forgetActive, setUserCustomRoles } from './customRoles.js';
 import { setManagers, setReportsOf } from './reporting.js';
 import { actorOf, assertUserInScope } from './scope.js';
 import { applyEmail, assertMayChangeIdentity, hasSignedIn, requestEmailChange } from './emailChange.js';
+import { endLoneWorkOf } from '../safety/loneWork.js';
 
 /**
  * Nobody gives out more than they hold: outside HR for the whole organization, every permission of
@@ -176,6 +177,8 @@ export async function updatePerson(tx: Tx, a: AuthContext, id: string, change: P
   if (body.status && body.status !== 'ACTIVE') {
     await tx.refreshToken.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
     forgetActive(id);
+    // They can no longer sign in to end a working-alone session or stop sharing: it ends here.
+    await endLoneWorkOf(tx, id);
   }
   // Ended without offboarding: their people move up to the leaver's own manager (or their department's).
   if (body.status === 'TERMINATED' && before.status !== 'TERMINATED') {
