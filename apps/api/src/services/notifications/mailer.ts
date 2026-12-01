@@ -96,6 +96,26 @@ const TEMPLATES: Record<string, { 'en-CA': Template; 'fr-CA': Template }> = {
       text: `Quelqu’un (probablement vous) vient d’essayer d’inscrire ${p.participant} à ${p.set} (${p.campaign}) auprès de ${p.organization} avec cette adresse courriel.\n\n${p.participant} a déjà une inscription à ce programme : rien n’a été ajouté et rien de plus n’est dû. Votre confirmation d’origine et sa référence restent valables.\n\nSi ce n’était pas vous, ou si quelque chose semble incorrect, communiquez avec l’installation.`,
     }),
   },
+  signup_guardian_request: {
+    'en-CA': (p) => ({
+      subject: `Someone asked to be added as a guardian: ${p.participant} in ${p.set}`,
+      text: `${p.requester} signed ${p.participant} up for ${p.set} with ${p.organization}, using an email address that isn't on your family's file. ${p.participant} is already registered, so nothing new was added.\n\nThey gave this email address and phone number: ${p.requesterEmail}, ${p.requesterPhone}. Only add them if you recognise both: a name can be typed by anyone.\n\nIf ${p.requester} is a parent or guardian, you can add them to your family. If you don't know them, say no; member services will also see the request.\n\n${p.link}\n\nThis link works once, for ${p.days} days. If you have concerns about this request, contact the facility.`,
+    }),
+    'fr-CA': (p) => ({
+      subject: `Une personne demande d’être ajoutée comme tuteur : ${p.participant}, ${p.set}`,
+      text: `${p.requester} a inscrit ${p.participant} à ${p.set} auprès de ${p.organization} avec une adresse courriel qui ne figure pas au dossier de votre famille. ${p.participant} est déjà inscrit : rien n’a été ajouté.\n\nCette personne a donné cette adresse courriel et ce numéro de téléphone : ${p.requesterEmail}, ${p.requesterPhone}. Ne l’ajoutez que si vous reconnaissez les deux : n’importe qui peut taper un nom.\n\nSi ${p.requester} est un parent ou un tuteur, vous pouvez l’ajouter à votre famille. Si vous ne connaissez pas cette personne, refusez; le service aux membres verra aussi la demande.\n\n${p.link}\n\nCe lien fonctionne une seule fois, pendant ${p.days} jours. Si cette demande vous inquiète, communiquez avec l’installation.`,
+    }),
+  },
+  signup_guardian_approved: {
+    'en-CA': (p) => ({
+      subject: `You’ve been added as a guardian: ${p.participant}`,
+      text: `You're now on file with ${p.organization} as a guardian of ${p.participant}, registered in ${p.set}. ${p.participant} was already registered, so there is no second registration and nothing more is owed.\n\nQuestions? Contact the facility.`,
+    }),
+    'fr-CA': (p) => ({
+      subject: `Vous avez été ajouté comme tuteur : ${p.participant}`,
+      text: `Vous figurez maintenant au dossier de ${p.organization} comme tuteur de ${p.participant}, inscrit à ${p.set}. ${p.participant} était déjà inscrit : il n’y a pas de deuxième inscription et rien de plus n’est dû.\n\nDes questions? Communiquez avec l’installation.`,
+    }),
+  },
   booking_received: {
     'en-CA': (p) => ({ subject: `Booking request received: ${p.service}`, text: `We received your request for ${p.service} on ${p.when}.\nReference: ${p.reference}\n\nThis is a request, not a confirmation. Staff will confirm or contact you shortly.` }),
     'fr-CA': (p) => ({ subject: `Demande de réservation reçue : ${p.service}`, text: `Nous avons reçu votre demande pour ${p.service} le ${p.when}.\nRéférence : ${p.reference}\n\nIl s’agit d’une demande, pas d’une confirmation. Le personnel la confirmera ou communiquera avec vous sous peu.` }),

@@ -4395,8 +4395,27 @@
     "levelAdded": "Level added",
     "scheduleLocked": "People are registered, so the days and dates stay as they are: their attendance and what they paid for follow them. Add a new set for a new schedule."
   },
+  "guardianRequest": {
+    "contact": "They gave {{email}} and {{phone}}. Only add them if you recognise both: anyone can type a name.",
+    "title": "Add {{name}} as a guardian?",
+    "body": "{{name}} signed {{participant}} up for {{set}}, with an email address that isn’t on your family’s file. {{participant}} is already registered, so nothing new was added.",
+    "help": "If {{name}} is a parent or guardian, add them to your family. If you don’t know them, reject the request. Member services see it too.",
+    "approve": "Add to my family",
+    "reject": "Reject",
+    "approved": "{{name}} was added to your family",
+    "rejected": "The request was rejected",
+    "gone": "This link no longer works",
+    "goneHelp": "It has been used or has expired. Contact the facility if you have questions."
+  },
   "members": {
-    "otherFamily": "Another family signed up this name: check with both before taking payment",
+    "guardianRequests_one": "{{count}} request to add a guardian",
+    "guardianRequests_other": "{{count}} requests to add a guardian",
+    "guardianRequestsHelp": "Someone signed up a child who is already registered, with an email not on the family’s file. No second registration was made. Check with the family on file before approving; they were emailed a link to answer too.",
+    "guardianFor": "{{name}} for {{participant}}",
+    "guardianApprove": "Add as guardian",
+    "guardianReject": "Reject",
+    "guardianApproved": "Added to the family as a guardian",
+    "guardianRejected": "Request rejected",
     "refundsToday_one": "{{count}} refund",
     "refundsToday_other": "{{count}} refunds",
     "byCashier": "Rung up by",

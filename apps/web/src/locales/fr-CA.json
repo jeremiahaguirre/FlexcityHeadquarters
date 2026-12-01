@@ -4395,8 +4395,27 @@
     "levelAdded": "Niveau ajouté",
     "scheduleLocked": "Des personnes sont inscrites : les jours et les dates restent tels quels, car leur présence et ce qu’elles ont payé en dépendent. Ajoutez un nouveau groupe pour un nouvel horaire."
   },
+  "guardianRequest": {
+    "contact": "Cette personne a donné {{email}} et {{phone}}. Ne l’ajoutez que si vous reconnaissez les deux : n’importe qui peut taper un nom.",
+    "title": "Ajouter {{name}} comme tuteur?",
+    "body": "{{name}} a inscrit {{participant}} à {{set}}, avec une adresse courriel qui ne figure pas au dossier de votre famille. {{participant}} est déjà inscrit : rien n’a été ajouté.",
+    "help": "Si {{name}} est un parent ou un tuteur, ajoutez cette personne à votre famille. Si vous ne la connaissez pas, refusez la demande. Le service aux membres la voit aussi.",
+    "approve": "Ajouter à ma famille",
+    "reject": "Refuser",
+    "approved": "{{name}} a été ajouté à votre famille",
+    "rejected": "La demande a été refusée",
+    "gone": "Ce lien ne fonctionne plus",
+    "goneHelp": "Il a déjà été utilisé ou est expiré. Communiquez avec l’installation si vous avez des questions."
+  },
   "members": {
-    "otherFamily": "Une autre famille a inscrit ce nom : vérifiez auprès des deux avant de prendre le paiement",
+    "guardianRequests_one": "{{count}} demande d’ajout de tuteur",
+    "guardianRequests_other": "{{count}} demandes d’ajout de tuteur",
+    "guardianRequestsHelp": "Une personne a inscrit un enfant déjà inscrit, avec un courriel qui ne figure pas au dossier de la famille. Aucune deuxième inscription n’a été faite. Vérifiez auprès de la famille au dossier avant d’approuver; elle a aussi reçu un lien par courriel pour répondre.",
+    "guardianFor": "{{name}} pour {{participant}}",
+    "guardianApprove": "Ajouter comme tuteur",
+    "guardianReject": "Refuser",
+    "guardianApproved": "Ajouté à la famille comme tuteur",
+    "guardianRejected": "Demande refusée",
     "refundsToday_one": "{{count}} remboursement",
     "refundsToday_other": "{{count}} remboursements",
     "byCashier": "Enregistré par",
