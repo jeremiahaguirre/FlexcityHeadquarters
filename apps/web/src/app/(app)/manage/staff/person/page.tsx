@@ -17,6 +17,7 @@ import { CaseFilePanel } from '@/components/people/CaseFilePanel';
 import { RecordText } from '@/components/people/RecordText';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StatusPill } from '@/components/ui/StatusPill';
+import { useVocabulary } from '@/lib/useVocabulary';
 import { api, apiDownload, saveBlob } from '@/lib/api';
 import { PayRateEditDialog, type RateRow } from '@/components/payroll/PayRateEdit';
 import { formatDate, formatMoney } from '@/lib/format';
@@ -27,6 +28,7 @@ import { useAction, useQuery } from '@/lib/useQuery';
 import { DocumentsCard } from '@/components/people/DocumentsCard';
 import { EmergencyContactsCard } from '@/components/people/EmergencyContacts';
 import { ReportingCard } from '@/components/people/Reporting';
+import { CustomFieldsCard } from '@/components/people/CustomFieldsCard';
 
 interface Detail {
   id: string;
@@ -68,6 +70,7 @@ function Section({ title, description, action, children }: { title: string; desc
 
 function Person() {
   const { t, i18n } = useTranslation();
+  const vocab = useVocabulary();
   const lng = i18n.language;
   const id = useSearchParams().get('id') ?? '';
   const { can, me } = useSession();
@@ -136,6 +139,7 @@ function Person() {
 
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <ReportingCard userId={p.id} name={name} />
+        <CustomFieldsCard userId={p.id} />
         {can('users.scheduling') ? (
           <Section title={t('staff.scheduling')} description={t('staff.schedulingHelp')}>
             <form onSubmit={(e) => void saveScheduling(e)} className="grid gap-4">
@@ -240,7 +244,7 @@ function Person() {
                   {ROLES.map((r) => (
                     <label key={r} className="flex items-center gap-2 text-small">
                       <input type="checkbox" name="roles" value={r} defaultChecked={p.roles.includes(r)} className="h-5 w-5 accent-[rgb(var(--brand))]" />
-                      {t(`roles.${r}`)}
+                      {vocab.role(r)}
                     </label>
                   ))}
                 </div>

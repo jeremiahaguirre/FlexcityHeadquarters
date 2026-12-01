@@ -15,6 +15,7 @@
  *   organization's own id. Validation errors are 422 with field errors.
  * - Writes have their own per-key rate limit, on top of the key's overall one.
  */
+import { hasOnlyBasicRoles } from '../auth/roles.js';
 import { type NextFunction, type Request, type Response, Router } from 'express';
 import { z } from 'zod';
 import type { EmploymentStatus, TimeOffType } from '../generated/prisma/client.js';
@@ -31,8 +32,10 @@ import { saveDepartment } from '../services/people/departmentAdmin.js';
 import { savePosition } from '../services/people/positionAdmin.js';
 import { OFFBOARD_REASONS, createPerson, startOffboarding, updatePerson } from '../services/people/staffAdmin.js';
 import { cancelTimeOff, decideTimeOff, requestTimeOff } from '../services/people/timeOff.js';
+import { fieldDefs, fieldValues, saveFieldValues } from '../services/people/customFields.js';
+import { typedValue } from '../services/people/customFieldValues.js';
 import { tenantSettings } from '../services/platform/features.js';
-import { DEPARTMENT_SELECT, type FieldError, PERSON_SELECT, POSITION_SELECT, TIME_OFF_SELECT, checkIfMatch, department, etagOf, invalid, need, person, position, sendProblem, timeOff, toProblem } from './publicApiShared.js';
+import { DEPARTMENT_SELECT, type FieldError, PERSON_SELECT, assertKeyOwnerSeesEveryone, POSITION_SELECT, TIME_OFF_SELECT, checkIfMatch, department, etagOf, invalid, need, person, position, sendProblem, timeOff, toProblem } from './publicApiShared.js';
 
 export const publicApiWriteRouter = Router();
 
@@ -257,8 +260,13 @@ async function addPerson(w: WriteCtx, req: Request, b: z.infer<typeof personCrea
 
 async function changePerson(w: WriteCtx, req: Request, tx: Tx, id: string, b: z.infer<typeof personPatch>) {
   await checkIfMatch(tx, req, 'User', id);
-  const u = await tx.user.findUnique({ where: { id }, select: { anonymizedAt: true, processingRestrictedAt: true } });
+  const u = await tx.user.findUnique({ where: { id }, select: { anonymizedAt: true, processingRestrictedAt: true, email: true, roles: true } });
   if (!u || u.anonymizedAt) throw notFound('Person');
+  // An integration key never redirects the sign-in of someone with more than everyday access (SEC-17):
+  // a leaked key would otherwise be an administrator takeover. HR changes those in the app.
+  if (b.email && b.email !== u.email && (!hasOnlyBasicRoles(u.roles) || (await tx.userCustomRole.count({ where: { userId: id } })) > 0)) {
+    throw new HttpError(403, 'KEY_CANNOT_CHANGE_EMAIL', 'An API key can’t change the sign-in email of someone with supervisory or administrator access. Change it in the app.');
+  }
   if (u.processingRestrictedAt) throw new HttpError(409, 'PROCESSING_RESTRICTED', 'This person asked for their information to be erased; their record can’t be changed.');
   await updatePerson(tx, w.actor, id, personChange(b));
   return personAnswer(200, await loadPerson(tx, id));
@@ -303,6 +311,28 @@ publicApiWriteRouter.put(
   }),
 );
 
+/**
+ * Sets some of a person's custom fields, by key (null clears). The app's own checks: type, choices,
+ * required fields, and the key maker's access to each field (they hold users.write, so HR's).
+ */
+publicApiWriteRouter.patch(
+  '/people/:id/custom-fields',
+  ...write(['customfields:write'], async (req, w) => {
+    const id = idParam(req, 'Person');
+    const b = body(req, z.record(z.string().max(40), z.union([z.string().max(1000), z.number(), z.boolean(), z.null()])));
+    atLeastOne(b);
+    await assertKeyOwnerSeesEveryone(req.apiKey!);
+    return w.tx(async (tx) => {
+      const u = await tx.user.findUnique({ where: { id }, select: { processingRestrictedAt: true, anonymizedAt: true } });
+      if (!u || u.processingRestrictedAt || u.anonymizedAt) throw notFound('Person');
+      const changed = await saveFieldValues(tx, w.actor, id, b);
+      const defs = await fieldDefs(tx);
+      const values = await fieldValues(tx, id, defs.map((d) => d.id));
+      return { status: 200, body: { changed, data: Object.fromEntries(defs.map((d) => [d.key, typedValue(d, values.get(d.id) ?? null)])) } };
+    });
+  }),
+);
+
 const terminateBody = z.object({ last_day: date, reason: z.enum(OFFBOARD_REASONS.map((r) => r.toLowerCase()) as [string, ...string[]]) }).strict();
 
 /** Ends someone's employment: their offboarding starts with the last day; HR finishes it in the app. Never deletes. */
@@ -327,14 +357,17 @@ const when = z.string().datetime({ offset: true });
 const timeOffCreate = z
   .object({
     person_id: uuid,
-    type: z.enum(TIME_OFF_TYPES),
+    /** A built-in type, or `leave_type_id` for one of the organization's own (GET /leave-types). */
+    type: z.enum(TIME_OFF_TYPES).optional(),
+    leave_type_id: uuid.optional(),
     starts_at: when,
     ends_at: when,
     note: z.string().trim().max(500).nullable().optional(),
     /** pending (default): their manager approves it in the app. approved: needs timeoff:approve. */
     status: z.enum(['pending', 'approved']).default('pending'),
   })
-  .strict();
+  .strict()
+  .refine((b) => !!b.type !== !!b.leave_type_id, { message: 'Send type or leave_type_id (one of them).', path: ['type'] });
 
 publicApiWriteRouter.post(
   '/time-off',
@@ -348,10 +381,10 @@ publicApiWriteRouter.post(
       const u = await tx.user.findUnique({ where: { id: b.person_id }, select: { status: true, anonymizedAt: true } });
       if (!u || u.anonymizedAt) throw notFound('Person');
       if (u.status === 'TERMINATED') throw new HttpError(409, 'PERSON_NOT_ACTIVE', 'This person no longer works here.', { field: 'person_id' });
-      const out = await requestTimeOff(tx, w.actor.tenantId, b.person_id, { type: b.type.toUpperCase() as TimeOffType, startsAt: new Date(b.starts_at), endsAt: new Date(b.ends_at), note: b.note ?? null });
-      await audit(tx, { tenantId: w.actor.tenantId, actorId: w.actor.userId, action: 'timeoff.request', entity: 'TimeOffRequest', entityId: out.request.id, after: { personId: b.person_id, type: b.type, startsAt: b.starts_at, endsAt: b.ends_at, status: b.status } });
+      const out = await requestTimeOff(tx, w.actor.tenantId, b.person_id, { type: b.type ? (b.type.toUpperCase() as TimeOffType) : null, leaveTypeId: b.leave_type_id ?? null, startsAt: new Date(b.starts_at), endsAt: new Date(b.ends_at), note: b.note ?? null });
+      await audit(tx, { tenantId: w.actor.tenantId, actorId: w.actor.userId, action: 'timeoff.request', entity: 'TimeOffRequest', entityId: out.request.id, after: { personId: b.person_id, type: b.type ?? null, leaveTypeId: b.leave_type_id ?? null, startsAt: b.starts_at, endsAt: b.ends_at, status: b.status } });
       // Already approved: approvers aren't asked; the person is told, and their shifts are released, as when a manager approves.
-      if (approve) await withEvents(tx, decideTimeOff(tx, { userId: w.actor.userId, tenantId: w.actor.tenantId }, out.request.id, 'APPROVE', null));
+      if (approve) await withEvents(tx, decideTimeOff(tx, { userId: w.actor.userId, tenantId: w.actor.tenantId }, out.request.id, 'APPROVE', null, { permissions: w.actor.permissions, allSteps: true }));
       else await withEvents(tx, out);
       const r = await tx.timeOffRequest.findUniqueOrThrow({ where: { id: out.request.id }, select: TIME_OFF_SELECT });
       return { status: 201, body: timeOff(r), etag: etagOf(r.updatedAt), location: `/api/v1/time-off/${r.id}` };
@@ -367,7 +400,7 @@ publicApiWriteRouter.post(
     return w.tx(async (tx) => {
       const r = await tx.timeOffRequest.findUnique({ where: { id }, select: { userId: true, status: true } });
       if (!r) throw notFound('Time-off request');
-      await cancelTimeOff(tx, r.userId, id);
+      await withEvents(tx, cancelTimeOff(tx, r.userId, id, { audit: false }));
       await audit(tx, { tenantId: w.actor.tenantId, actorId: w.actor.userId, action: 'timeoff.cancel', entity: 'TimeOffRequest', entityId: id, before: { status: r.status } });
       const after = await tx.timeOffRequest.findUniqueOrThrow({ where: { id }, select: TIME_OFF_SELECT });
       return { status: 200, body: timeOff(after), etag: etagOf(after.updatedAt) };

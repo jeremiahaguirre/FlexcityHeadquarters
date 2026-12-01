@@ -47,12 +47,28 @@ describe('the demo page video ad', () => {
     expect(html).not.toContain(`-${otherCut}.`);
   });
 
-  it('plays only when asked: controls, inline on phones, metadata only, never autoplay or muted', () => {
-    const html = render('en', '16x9');
-    expect(html).toMatch(/<video[^>]* controls=""/);
-    expect(html).toMatch(/<video[^>]* playsInline=""/i);
-    expect(html).toMatch(/<video[^>]* preload="metadata"/);
+  it('as a banner: muted, looping, inline, captions on, poster first, with a "play with sound" button', () => {
+    for (const lang of ['en', 'fr'] as const) {
+      const html = render(lang, '16x9');
+      expect(html).toMatch(/<video[^>]* controls=""/);
+      expect(html).toMatch(/<video[^>]* playsInline=""/i);
+      expect(html).toMatch(/<video[^>]* muted=""/);
+      expect(html).toMatch(/<video[^>]* loop=""/);
+      expect(html).toMatch(/<video[^>]* poster="\/clips\/ad-/);
+      expect(html).toMatch(/<track [^>]*default=""/);
+      // Started from script once reduced motion is known, never by the autoplay attribute.
+      expect(html).not.toMatch(/autoplay/i);
+      expect(html).toMatch(new RegExp(`<button type="button"[^>]*>.*${copy(lang).demo.ad.sound}</button>`));
+    }
+    expect(copy('en').demo.ad.sound).toBe('Play with sound');
+    expect(copy('fr').demo.ad.sound).toBe('Lire avec le son');
+  });
+
+  it('with reduced motion: nothing muted or looping to start, the poster and a play-with-sound button', () => {
+    const html = renderToStaticMarkup(createElement(AdVideo, { lang: 'en', labels: copy('en').demo.ad, initialCut: '16x9', initialStill: true }));
+    expect(html).toMatch(/<video[^>]* poster="\/clips\/ad-en-16x9\.jpg"/);
     expect(html).not.toMatch(/autoplay|muted|loop/i);
+    expect(html).toMatch(/<button type="button"[^>]*>.*Play with sound<\/button>/);
   });
 
   it('before the screen is known, renders an empty sized frame and no video at all', () => {
