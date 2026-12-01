@@ -156,7 +156,9 @@ describe('the export can’t take an API process down (SEC-18)', () => {
     const runs = [a, b].map((res, i) =>
       oneExportAtATime(i ? t.tenant.id : randomUUID(), () => pacedDownload(res as never, { stallMs: 200, maxMs: 60_000 }).drained()),
     );
-    for (const r of runs) await expect(r).rejects.toBeInstanceOf(ExportClosed);
+    // Both settle (one handler each, at once: the second can reject before the first is looked at).
+    const settled = await Promise.allSettled(runs);
+    expect(settled.map((x) => (x.status === 'rejected' ? (x.reason as Error).constructor : x.status))).toEqual([ExportClosed, ExportClosed]);
     expect([a.destroyed, b.destroyed]).toEqual([true, true]);
     expect(await oneExportAtATime(t.tenant.id, async () => 'next')).toBe('next');
   });
