@@ -501,6 +501,13 @@ The current targets don't say whether they cover development dependencies (D-37)
   Terraform (`.github/dependabot.yml`).
 - The lockfile pins every package by sha512 integrity. `package.json:16-21` lists the packages
   whose install scripts are allowed.
+- New versions wait at least 14 days after publication before they are adopted. Exceptions are
+  approved one at a time by the owner and listed here:
+  - cross-spawn 7.1.2 (published 2026-11-29), for critical GHSA-ghv9-86vm-4v8m (command injection
+    on Windows through batch files, 7.0.0 to 7.0.6). Approved 2026-12-01. It reaches the tree only
+    through the Prisma CLI's dev server (`prisma` → `@prisma/dev` → `foreground-child`). The
+    published tarball was diffed against 7.0.6 before adoption: the same runtime dependencies, no
+    install scripts, and only cmd.exe escaping and a file-descriptor fix changed.
 - The Docker base image is pinned by digest (`Dockerfile:13`) and the RDS certificate bundle by
   checksum (`Dockerfile:21`).
 - No SBOM is produced (gap; WP-45).
