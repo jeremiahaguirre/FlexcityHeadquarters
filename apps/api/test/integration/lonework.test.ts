@@ -1,9 +1,10 @@
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { signAccessToken } from '../../src/auth/tokens.js';
 import { withTenant } from '../../src/lib/db.js';
-import { loneWorkChecks } from '../../src/services/safety/loneWork.js';
+import { applyRetention } from '../../src/services/privacy/retention.js';
+import { keepPosition, loneWorkChecks } from '../../src/services/safety/loneWork.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
 const server = createApp();
@@ -87,5 +88,78 @@ describe('working alone', () => {
     const id = (await as(tok.sup).get('/api/lone-work')).body.find((s: { status: string }) => s.status === 'ACTIVE').id;
     expect((await as(tok.sup).post(`/api/lone-work/${id}/close`, { note: 'Called, home safe' })).status).toBe(200);
     expect((await as(tok.worker).get('/api/me/lone-work')).body).toBeNull();
+  });
+});
+
+describe('a position is kept only while the worker shares it (SEC-22)', () => {
+  const stored = () => owner.loneWorkSession.findFirstOrThrow({ where: { userId: worker }, orderBy: { startedAt: 'desc' }, select: { latitude: true, longitude: true, locationAt: true } });
+  const board = async () => (await as(tok.sup).get('/api/lone-work')).body.find((s: { person: string; status: string }) => s.person === 'pat X' && s.status !== 'ENDED');
+  const here = { latitude: 49.9, longitude: -119.4 };
+  // Each case starts with no open session, so one failing doesn't fail the next.
+  beforeEach(() => owner.loneWorkSession.updateMany({ where: { userId: worker, status: { not: 'ENDED' } }, data: { status: 'ENDED', endedAt: new Date() } }));
+
+  it('not sharing: start, check-in and help keep no position, and monitors see none', async () => {
+    expect((await as(tok.worker).post('/api/me/lone-work', { location: 'Reservoir', intervalMinutes: 30, shareLocation: false, ...here })).status).toBe(201);
+    expect((await as(tok.worker).post('/api/me/lone-work/check-in', here)).status).toBe(200);
+    expect((await as(tok.worker).post('/api/me/lone-work/help', { note: 'Need a hand', ...here })).status).toBe(200);
+    expect(await stored()).toEqual({ latitude: null, longitude: null, locationAt: null });
+    expect(await board()).toMatchObject({ latitude: null, longitude: null, locationAt: null });
+    expect((await as(tok.worker).post('/api/me/lone-work/end')).status).toBe(200);
+  });
+
+  it('sharing turned off mid-session: later check-ins keep no position', async () => {
+    expect((await as(tok.worker).post('/api/me/lone-work', { location: 'Reservoir', intervalMinutes: 30, shareLocation: true, ...here })).body).toMatchObject(here);
+    expect((await request(server).put('/api/me/lone-work/share-location').set('x-tenant-subdomain', SUB).auth(tok.worker, { type: 'bearer' }).send({ on: false })).status).toBe(200);
+    expect((await as(tok.worker).post('/api/me/lone-work/check-in', here)).status).toBe(200);
+    expect(await stored()).toEqual({ latitude: null, longitude: null, locationAt: null });
+    expect(await board()).toMatchObject({ latitude: null, longitude: null });
+    expect((await as(tok.worker).post('/api/me/lone-work/end')).status).toBe(200);
+  });
+
+  it('a shared position is removed when the session ends, by the worker or by a monitor', async () => {
+    await as(tok.worker).post('/api/me/lone-work', { location: 'Reservoir', intervalMinutes: 30, shareLocation: true, ...here });
+    expect((await stored()).latitude).not.toBeNull();
+    expect((await as(tok.worker).post('/api/me/lone-work/end')).status).toBe(200);
+    expect(await stored()).toEqual({ latitude: null, longitude: null, locationAt: null });
+
+    await as(tok.worker).post('/api/me/lone-work', { location: 'Reservoir', intervalMinutes: 30, shareLocation: true, ...here });
+    const id = (await board()).id;
+    expect((await as(tok.sup).post(`/api/lone-work/${id}/close`, { note: 'Called, all fine' })).status).toBe(200);
+    expect(await stored()).toEqual({ latitude: null, longitude: null, locationAt: null });
+  });
+
+  it('a position arriving after the session ended or sharing went off is not kept (review of #154)', async () => {
+    const r = await as(tok.worker).post('/api/me/lone-work', { location: 'Reservoir', intervalMinutes: 30, shareLocation: true });
+    // The device read the session while it was open; the end commits before its write.
+    expect((await as(tok.worker).post('/api/me/lone-work/end')).status).toBe(200);
+    expect(await withTenant(t.tenant.id, (tx) => keepPosition(tx, r.body.id, here.latitude, here.longitude))).toBe(false);
+    expect(await stored()).toEqual({ latitude: null, longitude: null, locationAt: null });
+  });
+
+  it('someone deactivated mid-session: the session ends and its position goes', async () => {
+    await as(tok.worker).post('/api/me/lone-work', { location: 'Reservoir', intervalMinutes: 30, shareLocation: true, ...here });
+    expect((await stored()).latitude).not.toBeNull();
+    const hrTok = await signAccessToken({ sub: hr, tid: t.tenant.id, roles: ['HR_ADMIN'], aat: Math.floor(Date.now() / 1000), mfa: true });
+    const off = await request(server).patch(`/api/users/${worker}`).set('x-tenant-subdomain', SUB).auth(hrTok, { type: 'bearer' }).send({ status: 'INACTIVE' });
+    expect(off.status).toBe(200);
+    const row = await owner.loneWorkSession.findFirstOrThrow({ where: { userId: worker }, orderBy: { startedAt: 'desc' } });
+    expect(row).toMatchObject({ status: 'ENDED', shareLocation: false, latitude: null, longitude: null, locationAt: null });
+    await owner.user.update({ where: { id: worker }, data: { status: 'ACTIVE' } });
+  });
+
+  it('the retention run clears positions left from before, under row-level security', async () => {
+    // Left by the old code: an ended session and an open one with sharing off, both with a position.
+    const base = { tenantId: t.tenant.id, userId: worker, location: 'Old', intervalMinutes: 30, startedAt: new Date(), lastCheckInAt: new Date(), nextDueAt: new Date(Date.now() + 1_800_000), latitude: 49.9, longitude: -119.4, locationAt: new Date() };
+    const ended = await owner.loneWorkSession.create({ data: { ...base, status: 'ENDED', endedAt: new Date(), shareLocation: false } });
+    const open = await owner.loneWorkSession.create({ data: { ...base, status: 'ACTIVE', shareLocation: false } });
+    const sharing = await owner.loneWorkSession.create({ data: { ...base, userId: sup, status: 'ACTIVE', shareLocation: true } });
+    // The app's own role, in the organization's context: what the worker runs as.
+    await withTenant(t.tenant.id, (tx) => applyRetention(tx), { prisma: appDb });
+    const pos = (id: string) => owner.loneWorkSession.findUniqueOrThrow({ where: { id }, select: { latitude: true, longitude: true, locationAt: true } });
+    expect(await pos(ended.id)).toEqual({ latitude: null, longitude: null, locationAt: null });
+    expect(await pos(open.id)).toEqual({ latitude: null, longitude: null, locationAt: null });
+    // A session that is still sharing keeps its position.
+    expect((await pos(sharing.id)).latitude).not.toBeNull();
+    await owner.loneWorkSession.updateMany({ where: { id: { in: [open.id, sharing.id] } }, data: { status: 'ENDED' } });
   });
 });
