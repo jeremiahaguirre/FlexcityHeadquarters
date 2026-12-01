@@ -174,14 +174,13 @@ export async function writeCityExport(tenantId: string, by: { userId: string; na
 
   /** A table's rows: tables that hold files in pages of FILE_PAGE, by id; others all at once. */
   async function* rowsOf(table: string): AsyncGenerator<Row[]> {
-    const t = qualified('public', table);
     if (!PAGED.has(table)) {
-      yield await withTenant(tenantId, (tx) => tx.$queryRawUnsafe<Row[]>(`SELECT * FROM ${t} WHERE "tenantId" = $1::uuid`, tenantId), { timeoutMs: 120_000 });
+      yield await withTenant(tenantId, (tx) => tx.$queryRawUnsafe<Row[]>(`SELECT * FROM ${qualified('public', table)} WHERE "tenantId" = $1::uuid`, tenantId), { timeoutMs: 120_000 });
       return;
     }
     let after = '00000000-0000-0000-0000-000000000000';
     for (;;) {
-      const page = await withTenant(tenantId, (tx) => tx.$queryRawUnsafe<Row[]>(`SELECT * FROM ${t} WHERE "tenantId" = $1::uuid AND id > $2::uuid ORDER BY id LIMIT ${FILE_PAGE}`, tenantId, after), { timeoutMs: 120_000 });
+      const page = await withTenant(tenantId, (tx) => tx.$queryRawUnsafe<Row[]>(`SELECT * FROM ${qualified('public', table)} WHERE "tenantId" = $1::uuid AND id > $2::uuid ORDER BY id LIMIT $3`, tenantId, after, FILE_PAGE), { timeoutMs: 120_000 });
       if (!page.length) return;
       yield page;
       after = String(page[page.length - 1]!.id);
