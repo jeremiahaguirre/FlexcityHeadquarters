@@ -74,6 +74,8 @@ CREATE TABLE IF NOT EXISTS union_hub.access_log (
 GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA union_hub TO flexcity_union;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA union_hub TO flexcity_union;
 GRANT UPDATE ON union_hub.member_access TO flexcity_union;
+-- Stewards take people out of the local (promoted into management, term ended).
+GRANT DELETE ON union_hub.member_access TO flexcity_union;
 
 -- The union role needs to resolve who is who, and read the seniority roster and
 -- published schedules (view-only, per the CBA). Nothing else in public.

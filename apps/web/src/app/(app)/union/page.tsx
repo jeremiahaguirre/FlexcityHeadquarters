@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, Lock, MessagesSquare, Plus, Send, UserPlus } from 'lucide-react';
+import { ArrowLeft, Lock, MessagesSquare, Plus, Send, UserMinus, UserPlus } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Avatar } from '@/components/ui/Avatar';
@@ -267,6 +267,11 @@ function Members({ local: l }: { local: Local }) {
     await run(p.id, () => api(`/api/union/locals/${l.id}/members`, { method: 'POST', body: { userId: p.id, isSteward } }), msg);
     await people.reload();
   };
+  // Promoted into management, or left the unit: their access to the local ends at once.
+  const remove = async (p: Person) => {
+    await run(`rm-${p.id}`, () => api(`/api/union/locals/${l.id}/members/${p.id}`, { method: 'DELETE' }), t('union.removed', { name: p.name }));
+    await people.reload();
+  };
   const shown = people.data?.filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase())) ?? [];
   return (
     <div className="grid max-w-3xl gap-4">
@@ -287,11 +292,22 @@ function Members({ local: l }: { local: Local }) {
                 <Button size="sm" variant="secondary" loading={busy === p.id} icon={<UserPlus className="h-4 w-4" aria-hidden="true" />} onClick={() => void set(p, false, t('union.added', { name: p.name }))}>
                   {t('union.add')}
                 </Button>
-              ) : !p.isSteward ? (
-                <Button size="sm" variant="ghost" loading={busy === p.id} onClick={() => void set(p, true, t('union.madeSteward', { name: p.name }))}>
-                  {t('union.makeSteward')}
-                </Button>
-              ) : null}
+              ) : (
+                <>
+                  {!p.isSteward ? (
+                    <Button size="sm" variant="ghost" loading={busy === p.id} onClick={() => void set(p, true, t('union.madeSteward', { name: p.name }))}>
+                      {t('union.makeSteward')}
+                    </Button>
+                  ) : (
+                    <Button size="sm" variant="ghost" loading={busy === p.id} onClick={() => void set(p, false, t('union.madeMember', { name: p.name }))}>
+                      {t('union.makeMember')}
+                    </Button>
+                  )}
+                  <Button size="sm" variant="ghost" className="text-danger" loading={busy === `rm-${p.id}`} icon={<UserMinus className="h-4 w-4" aria-hidden="true" />} onClick={() => void remove(p)}>
+                    {t('union.remove')}
+                  </Button>
+                </>
+              )}
             </div>
           ))}
         </Card>

@@ -115,6 +115,15 @@ unionHubRoutes.post(
   }),
 );
 
+unionHubRoutes.delete(
+  '/union/locals/:local/members/:userId',
+  h(async (req, res) => {
+    const a = authOf(req);
+    await getHub().removeMember(a.tenantId, uuid.parse(req.params.local), a.userId, uuid.parse(req.params.userId));
+    res.status(204).end();
+  }),
+);
+
 export async function closeUnionHub(): Promise<void> {
   await hub?.close();
   hub = undefined;

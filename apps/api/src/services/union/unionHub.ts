@@ -9,8 +9,18 @@
  * Not a guarantee of legal privilege; see db/union_hub.sql.
  */
 import pg from 'pg';
-import { conflict, forbidden } from '../../lib/errors.js';
+import { conflict, forbidden, notFound } from '../../lib/errors.js';
 import { type KeyProvider, open, seal } from '../crypto/envelope.js';
+
+/**
+ * Refuses a change that would leave the local with no steward once `userId` stops being one. The
+ * local's rows are locked first, so two stewards removing each other at once can't both succeed.
+ */
+async function keepAStewardWithout(c: pg.PoolClient, localId: string, userId: string) {
+  const rows = await c.query<{ user_id: string; is_steward: boolean }>('SELECT user_id, is_steward FROM union_hub.member_access WHERE local_id = $1 FOR UPDATE', [localId]);
+  const stewards = rows.rows.filter((r) => r.is_steward).map((r) => r.user_id);
+  if (stewards.includes(userId) && stewards.length <= 1) throw conflict('LAST_STEWARD', 'The local needs at least one steward. Make someone else a steward first.');
+}
 
 export class UnionHub {
   constructor(
@@ -67,11 +77,26 @@ export class UnionHub {
       // The flag is checked for someone new to the local; a current member can still be made a steward.
       const already = await c.query('SELECT 1 FROM union_hub.member_access WHERE local_id = $1 AND user_id = $2', [localId, userId]);
       if (!already.rowCount && !person.rows[0]!.union_member) throw conflict('NOT_UNION_MEMBER', 'HR hasn’t marked this person as a union member on their staff record.');
+      if (!isSteward) await keepAStewardWithout(c, localId, userId);
       await c.query(
         `INSERT INTO union_hub.member_access (local_id, user_id, is_steward) VALUES ($1, $2, $3)
          ON CONFLICT (local_id, user_id) DO UPDATE SET is_steward = EXCLUDED.is_steward`,
         [localId, userId, isSteward],
       );
+    }, tenantId);
+  }
+
+  /**
+   * Stewards take someone out of the local (promoted into management, or left the bargaining unit):
+   * their access ends at once. The local always keeps at least one steward. Logged in access_log.
+   */
+  async removeMember(tenantId: string, localId: string, stewardId: string, userId: string) {
+    return this.withLocal(localId, stewardId, async function removeMember(c) {
+      const me = await c.query('SELECT is_steward FROM union_hub.member_access WHERE local_id = $1 AND user_id = $2', [localId, stewardId]);
+      if (!me.rows[0]?.is_steward) throw forbidden('Only stewards can remove members.');
+      await keepAStewardWithout(c, localId, userId);
+      const gone = await c.query('DELETE FROM union_hub.member_access WHERE local_id = $1 AND user_id = $2', [localId, userId]);
+      if (!gone.rowCount) throw notFound('Member');
     }, tenantId);
   }
 

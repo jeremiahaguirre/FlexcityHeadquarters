@@ -26,6 +26,7 @@ let hr: string;
 const call = (token: string, sub = SUB) => ({
   get: (p: string) => request(server).get(p).set('x-tenant-subdomain', sub).auth(token, { type: 'bearer' }),
   post: (p: string, b: object) => request(server).post(p).set('x-tenant-subdomain', sub).auth(token, { type: 'bearer' }).send(b),
+  del: (p: string) => request(server).delete(p).set('x-tenant-subdomain', sub).auth(token, { type: 'bearer' }),
 });
 
 beforeAll(async () => {
@@ -121,6 +122,31 @@ describe('union hub', () => {
     await owner.user.update({ where: { id: t.users[1]!.id }, data: { unionMember: true, seniorityDate: new Date('2019-05-01') } });
     const r = await call(member).get(`/api/union/locals/${localId}/seniority`);
     expect(r.body.map((x: { first_name: string }) => x.first_name)).toEqual(['Guard1']);
+  });
+
+  it('stewards demote a steward and remove a member; the last steward stays', async () => {
+    const newcomer = (await owner.user.findFirstOrThrow({ where: { email: 'newcomer@xi.test' } })).id;
+    const dir = async () => (await call(steward).get(`/api/union/locals/${localId}/directory`)).body as Array<{ id: string; member: boolean; isSteward: boolean }>;
+    // Only stewards manage the local.
+    expect((await call(member).del(`/api/union/locals/${localId}/members/${newcomer}`)).status).toBe(403);
+    // A steward whose term ended goes back to being a member.
+    expect((await call(steward).post(`/api/union/locals/${localId}/members`, { userId: newcomer, isSteward: false })).status).toBe(204);
+    expect((await dir()).find((p) => p.id === newcomer)).toMatchObject({ member: true, isSteward: false });
+    // The local always keeps a steward.
+    const demoteSelf = await call(steward).post(`/api/union/locals/${localId}/members`, { userId: t.users[0]!.id, isSteward: false });
+    expect(demoteSelf.status).toBe(409);
+    expect(demoteSelf.body.code).toBe('LAST_STEWARD');
+    expect((await call(steward).del(`/api/union/locals/${localId}/members/${t.users[0]!.id}`)).body.code).toBe('LAST_STEWARD');
+    // Someone promoted into management loses access, on record.
+    expect((await call(steward).del(`/api/union/locals/${localId}/members/${t.users[1]!.id}`)).status).toBe(204);
+    expect((await call(member).get('/api/union/locals')).body).toEqual([]);
+    expect((await call(member).get(`/api/union/locals/${localId}/threads`)).status).toBe(403);
+    expect((await dir()).find((p) => p.id === t.users[1]!.id)?.member ?? false).toBe(false);
+    const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await db.connect();
+    const logged = await db.query("SELECT 1 FROM union_hub.access_log WHERE local_id = $1 AND user_id = $2 AND action = 'removeMember'", [localId, t.users[0]!.id]);
+    await db.end();
+    expect(logged.rowCount).toBe(1);
   });
 });
 
