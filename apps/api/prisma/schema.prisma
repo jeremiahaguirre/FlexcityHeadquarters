@@ -350,7 +350,7 @@ model Tenant {
   mfaRoles          AccessRole[]     @default([])
   /// Whether a one-time code by email or text counts as the second factor (passkeys always do).
   mfaCodes          Boolean          @default(true)
-  /// Every city staff role signs in with a passkey, and a code never counts as the factor (Jeremiah's
+  /// Every city staff role signs in with a passkey, and a code never counts as the factor (the owner's
   /// decision, D-38): on for every organization, and no route changes it. Off only where tests set
   /// up an organization to check other rules (test/integration/fixtures.ts).
   passkeysRequired  Boolean          @default(true)
