@@ -26,7 +26,7 @@ for (const lang of ['en', 'fr'] as const) {
     });
     const media: string[] = [];
     page.on('request', (r) => {
-      if (/\/clips\/ad-/.test(r.url())) media.push(new URL(r.url()).pathname);
+      if (/\/clips\/fh-film-/.test(r.url())) media.push(new URL(r.url()).pathname);
     });
 
     const res = await page.goto(`/${lang}/demo/`);
@@ -50,13 +50,13 @@ for (const lang of ['en', 'fr'] as const) {
     // On a phone it sits under the title and lead.
     if (isMobile) expect(box.y).toBeGreaterThan((await hero.locator('h1 ~ p').first().boundingBox())!.y);
 
-    await expect(video.locator('source')).toHaveAttribute('src', `/clips/ad-${lang}-${cut}.mp4`);
-    await expect(video).toHaveAttribute('poster', `/clips/ad-${lang}-${cut}.jpg`);
+    await expect(video.locator('source')).toHaveAttribute('src', `/clips/fh-film-${lang}-${cut}.mp4`);
+    await expect(video).toHaveAttribute('poster', `/clips/fh-film-${lang}-${cut}.jpg`);
     await expect(video).toHaveAttribute('controls', '');
     await expect(video).toHaveAttribute('preload', 'metadata');
     const track = video.locator('track');
     await expect(track).toHaveAttribute('kind', 'captions');
-    await expect(track).toHaveAttribute('src', `/clips/ad-${lang}.vtt`);
+    await expect(track).toHaveAttribute('src', `/clips/fh-film-${lang}.vtt`);
     await expect(track).toHaveAttribute('srclang', lang);
     await expect(track).toHaveAttribute('label', TRACK[lang]);
     await expect(track).toHaveAttribute('default', '');
@@ -77,7 +77,7 @@ for (const lang of ['en', 'fr'] as const) {
     const other = lang === 'en' ? 'fr' : 'en';
     const otherCut = cut === '16x9' ? '9x16' : '16x9';
     expect(media.length).toBeGreaterThan(0);
-    expect(media.filter((p) => p.includes(`/ad-${other}`) || p.includes(`-${otherCut}.`))).toEqual([]);
+    expect(media.filter((p) => p.includes(`/fh-film-${other}`) || p.includes(`-${otherCut}.`))).toEqual([]);
 
     expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([]);
     expect(violations).toEqual([]);
@@ -115,7 +115,7 @@ for (const lang of ['en', 'fr'] as const) {
     await page.goto(`/${lang}/demo/`);
     const video = page.getByLabel(LABEL[lang]);
     await expect(video).toBeVisible();
-    await expect(video).toHaveAttribute('poster', /\/clips\/ad-/);
+    await expect(video).toHaveAttribute('poster', /\/clips\/fh-film-/);
     const play = page.getByRole('button', { name: SOUND[lang] });
     await expect(play).toBeVisible();
     await page.waitForTimeout(800);
