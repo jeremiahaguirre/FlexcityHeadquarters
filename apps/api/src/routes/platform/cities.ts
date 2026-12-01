@@ -29,6 +29,7 @@ import { parseOverrides, rolePermissions, setMenu, setPermission, type RoleOverr
 import { facilityBody } from '../settings.js';
 import { positionBody, savePosition as savePositionChange } from '../../services/people/positionAdmin.js';
 import { departmentBody, deleteDepartment, listDepartments, saveDepartment } from '../../services/people/departmentAdmin.js';
+import { sendPasskeyReset } from '../../services/auth/passkeyReset.js';
 
 export const citiesRouter = Router();
 const uuid = z.string().uuid();
@@ -468,6 +469,22 @@ citiesRouter.post(
     const id = uuid.parse(req.params.id);
     const { csv } = importBody.parse(req.body);
     res.json(await cityOr404(id, (tx) => preview(tx, csv)));
+  }),
+);
+
+/** A passkey reset for someone in the organization who lost their only passkey (D-35), with a fresh passkey step-up. */
+citiesRouter.post(
+  '/tenants/:id/users/:userId/passkey-reset',
+  requirePlatformStepUp,
+  h(async (req, res) => {
+    const p = platformOf(req);
+    const id = uuid.parse(req.params.id);
+    const userId = uuid.parse(req.params.userId);
+    await cityOr404(id, async (tx) => {
+      await sendPasskeyReset(tx, id, userId, { userId: null, via: 'dev_console', platformAdminId: p.adminId });
+      await record(tx, p.adminId, id, 'passkey_reset_sent', { userId });
+    });
+    res.status(202).json({ ok: true });
   }),
 );
 

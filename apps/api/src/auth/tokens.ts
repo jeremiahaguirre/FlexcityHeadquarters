@@ -19,6 +19,8 @@ export interface AccessClaims {
   aat?: number;
   /** This session proved a second factor (a passkey, or a code by email or text). */
   mfa?: boolean;
+  /** This session proved a passkey (RefreshToken.passkeyAt): the factor every city staff role needs (D-38). */
+  pk?: boolean;
   /** An FH support visit (SupportSession id): read-only, consent-based. */
   sup?: string;
   /** Signed in by single sign-on: what the provider proved (RefreshToken.ssoStrength). */
@@ -40,7 +42,7 @@ export const asSsoStrength = (v: unknown): SsoStrength | undefined => (typeof v 
 const secret = () => new TextEncoder().encode(config().JWT_SECRET);
 
 export async function signAccessToken(claims: AccessClaims, ttlSeconds?: number): Promise<string> {
-  return new SignJWT({ tid: claims.tid, roles: claims.roles, ...(claims.aat ? { aat: claims.aat } : {}), ...(claims.mfa ? { mfa: true } : {}), ...(claims.sup ? { sup: claims.sup } : {}), ...(claims.sso ? { sso: claims.sso } : {}), ...(claims.sv ? { sv: claims.sv } : {}) })
+  return new SignJWT({ tid: claims.tid, roles: claims.roles, ...(claims.aat ? { aat: claims.aat } : {}), ...(claims.mfa ? { mfa: true } : {}), ...(claims.pk ? { pk: true } : {}), ...(claims.sup ? { sup: claims.sup } : {}), ...(claims.sso ? { sso: claims.sso } : {}), ...(claims.sv ? { sv: claims.sv } : {}) })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(claims.sub)
     .setIssuedAt()
@@ -53,7 +55,7 @@ export async function verifyAccessToken(token: string): Promise<AccessClaims> {
   if (typeof payload.sub !== 'string' || typeof payload.tid !== 'string' || !Array.isArray(payload.roles)) {
     throw new Error('Malformed token');
   }
-  return { sub: payload.sub, tid: payload.tid, roles: payload.roles as AccessRole[], aat: typeof payload.aat === 'number' ? payload.aat : undefined, mfa: payload.mfa === true, ...(typeof payload.sup === 'string' ? { sup: payload.sup } : {}), ...(asSsoStrength(payload.sso) ? { sso: asSsoStrength(payload.sso) } : {}), ...(typeof payload.sv === 'number' ? { sv: payload.sv } : {}) };
+  return { sub: payload.sub, tid: payload.tid, roles: payload.roles as AccessRole[], aat: typeof payload.aat === 'number' ? payload.aat : undefined, mfa: payload.mfa === true, ...(payload.pk === true ? { pk: true } : {}), ...(typeof payload.sup === 'string' ? { sup: payload.sup } : {}), ...(asSsoStrength(payload.sso) ? { sso: asSsoStrength(payload.sso) } : {}), ...(typeof payload.sv === 'number' ? { sv: payload.sv } : {}) };
 }
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -67,6 +69,7 @@ export async function issueRefreshToken(
   authenticatedAt: Date = new Date(),
   mfaAt: Date | null = null,
   ssoStrength: SsoStrength | null = null,
+  passkeyAt: Date | null = null,
 ): Promise<string> {
   const raw = randomBytes(32).toString('base64url');
   await tx.refreshToken.create({
@@ -77,6 +80,7 @@ export async function issueRefreshToken(
       authenticatedAt,
       mfaAt,
       ssoStrength,
+      passkeyAt,
       tokenHash: sha256(raw),
       expiresAt: new Date(Date.now() + config().REFRESH_TOKEN_TTL_DAYS * 86_400_000),
     },
@@ -91,7 +95,7 @@ export async function issueRefreshToken(
 export async function rotateRefreshToken(
   tx: Tx,
   raw: string,
-): Promise<{ userId: string; tenantId: string; token: string; authenticatedAt: Date; mfa: boolean; ssoStrength: SsoStrength | null } | null> {
+): Promise<{ userId: string; tenantId: string; token: string; authenticatedAt: Date; mfa: boolean; passkey: boolean; ssoStrength: SsoStrength | null } | null> {
   const found = await tx.refreshToken.findUnique({ where: { tokenHash: sha256(raw) }, select: { userId: true } });
   if (!found) return null;
   // Waits for an "end other sessions" in progress, then reads the token as it left it: a rotation
@@ -108,8 +112,8 @@ export async function rotateRefreshToken(
   // The row as it is once locked: a step-up or second factor that committed meanwhile is carried over.
   const current = await tx.refreshToken.update({ where: { id: existing.id }, data: { revokedAt: new Date() } });
   // Rotation keeps the original sign-in time and second factor: refreshing is not proving who you are.
-  const token = await issueRefreshToken(tx, current.tenantId, current.userId, current.familyId, current.authenticatedAt, current.mfaAt, asSsoStrength(current.ssoStrength) ?? null);
-  return { userId: current.userId, tenantId: current.tenantId, token, authenticatedAt: current.authenticatedAt, mfa: !!current.mfaAt, ssoStrength: asSsoStrength(current.ssoStrength) ?? null };
+  const token = await issueRefreshToken(tx, current.tenantId, current.userId, current.familyId, current.authenticatedAt, current.mfaAt, asSsoStrength(current.ssoStrength) ?? null, current.passkeyAt);
+  return { userId: current.userId, tenantId: current.tenantId, token, authenticatedAt: current.authenticatedAt, mfa: !!current.mfaAt, passkey: !!current.passkeyAt, ssoStrength: asSsoStrength(current.ssoStrength) ?? null };
 }
 
 /**
@@ -175,7 +179,7 @@ export async function markReauthenticated(tx: Tx, raw: string, at: Date = new Da
     // Waits for a refresh rotating this family right now, so the token it issues is marked too
     // (the update below then sees it); without this the mark could land only on the revoked one.
     await tx.$queryRaw`SELECT id FROM "RefreshToken" WHERE "familyId" = ${existing.familyId}::uuid AND "revokedAt" IS NULL FOR UPDATE`;
-    await tx.refreshToken.updateMany({ where: { familyId: existing.familyId, revokedAt: null }, data: { authenticatedAt: at, ...(mfa ? { mfaAt: at } : {}), ...(passkey ? { ssoStrength: null } : {}) } });
+    await tx.refreshToken.updateMany({ where: { familyId: existing.familyId, revokedAt: null }, data: { authenticatedAt: at, ...(mfa ? { mfaAt: at } : {}), ...(passkey ? { ssoStrength: null, passkeyAt: at } : {}) } });
   }
 }
 

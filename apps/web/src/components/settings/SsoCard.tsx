@@ -111,6 +111,7 @@ export function SsoCard() {
             ) : (
               <>
                 <p className="text-small text-muted">{t('sso.samlStep1')}</p>
+                <p className="text-small text-muted">{t('sso.samlPasskey')}</p>
                 <CopyRow label={t('sso.entityId')} value={sp.entityId} />
                 <CopyRow label={t('sso.acsUrl')} value={sp.acsUrl} />
                 <CopyRow label={t('sso.metadataUrl')} value={sp.metadataUrl} />

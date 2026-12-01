@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, BadgeCheck, FileDown, MailPlus, Pencil, Plus, ShieldOff } from 'lucide-react';
+import { ArrowLeft, BadgeCheck, FileDown, KeyRound, MailPlus, Pencil, Plus, ShieldOff } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { type FormEvent, type ReactNode, Suspense, useState } from 'react';
@@ -132,6 +132,12 @@ function Person() {
           {can('users.write') && p.invited && p.status === 'ACTIVE' ? (
             <Button variant="secondary" size="sm" icon={<MailPlus className="h-4 w-4" aria-hidden="true" />} loading={busy === 'invite'} onClick={() => void run('invite', () => api(`/api/users/${id}/invite`, { method: 'POST' }), t('staff.inviteResent'))}>
               {t('staff.resendInvite')}
+            </Button>
+          ) : null}
+          {/* For someone who lost their only passkey (D-35). HR, their department manager or FH; the server decides. */}
+          {!p.invited && p.status === 'ACTIVE' && me?.id !== id ? (
+            <Button variant="secondary" size="sm" title={t('staff.passkeyResetHelp')} icon={<KeyRound className="h-4 w-4" aria-hidden="true" />} loading={busy === 'passkeyReset'} onClick={() => void run('passkeyReset', () => api(`/api/users/${id}/passkey-reset`, { method: 'POST' }), t('staff.passkeyResetSent'))}>
+              {t('staff.passkeyReset')}
             </Button>
           ) : null}
         </div>

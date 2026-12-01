@@ -174,6 +174,7 @@ const UNREACHED: Array<{ route: string; why: string }> = [
   { route: 'POST /api/auth/email-change/confirm', why: 'a signed link: the one-time token emailed to the new address, no session (accountTakeover.test.ts)' },
   { route: 'POST /api/auth/passkey', why: 'a sign-in step: needs a live challenge, code or emailed token' },
   { route: 'POST /api/auth/passkeys', why: 'a sign-in step: needs a live challenge, code or emailed token' },
+  { route: 'POST /api/auth/passkey-reset', why: 'the caller’s own passkey reset: needs the one-time link emailed to them, and acts only on their own account (passkeysEveryone.test.ts)' },
   { route: 'POST /api/auth/reset', why: 'a sign-in step: needs a live challenge, code or emailed token' },
   { route: 'POST /api/auth/sso/exchange', why: 'a sign-in step: needs a live challenge, code or emailed token' },
   { route: 'POST /api/auth/step-up', why: 'a sign-in step: needs a live challenge, code or emailed token' },

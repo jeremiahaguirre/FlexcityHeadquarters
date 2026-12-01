@@ -307,6 +307,11 @@
     "EMPLOYEE": "General employee"
   },
   "notifications": {
+    "passkey_first_added": "A first passkey was added to your account. Every account now signs in with one. If it wasn’t you, tell your HR department right away.",
+    "staff_passkey_first_added": "{{name}} set up their first passkey. Check that it was them.",
+    "passkey_reset_sent": "A passkey reset link was sent to your sign-in email. Sign in, then open it to set up a new passkey. If you didn’t lose your passkey, tell your HR department.",
+    "staff_passkey_reset_sent": "A passkey reset link was sent to {{name}}.",
+    "staff_passkey_reset_used": "{{name}} used a passkey reset link: their old passkeys were removed.",
     "generic": "You have a new update.",
     "shift_available": "A shift you can take was posted to the board.",
     "shift_assigned": "A shift was added to your schedule.",
@@ -466,7 +471,17 @@
     "takeBack": "Take back",
     "takenBack": "Taken back: the shift is yours again."
   },
+  "passkeyReset": {
+    "title": "Set up a new passkey",
+    "working": "Checking your link…",
+    "done": "Your old passkeys were removed. Set up a new one now.",
+    "setUp": "Set up a passkey",
+    "signIn": "Sign in first, then open the link again."
+  },
   "errors": {
+    "PASSKEY_RESET_NOT_ALLOWED": "Only HR, the person’s department manager or FlexcityHeadquarters can send a passkey reset.",
+    "PASSKEY_RESET_SELF": "Someone else has to send you a passkey reset.",
+    "RESET_LINK_INVALID": "This link has been used, has expired, or is for another account. Ask for a new one.",
     "LAST_STEWARD": "The local needs at least one other steward first. Make someone else a steward, then try again.",
     "EXPORT_RUNNING": "An export is already being prepared. Try again in a few minutes.",
     "SELF_REFUND": "Someone else has to refund a sale you rang up.",
@@ -1387,6 +1402,9 @@
     "rejected": "Turned down. {{name}} was told why."
   },
   "staff": {
+    "passkeyReset": "Send passkey reset",
+    "passkeyResetSent": "Passkey reset link sent to their sign-in email",
+    "passkeyResetHelp": "For someone who lost their only passkey: a one-time link, valid 30 minutes, sent to their sign-in email. They and HR are told.",
     "title": "Staff",
     "description": "Everyone on your team, their roles, positions and certifications.",
     "invite": "Invite staff",
@@ -3873,6 +3891,7 @@
     "legend": "Dark mark: your city. Shaded band: the middle half of sharing cities; thin line: the typical city."
   },
   "mfa": {
+    "nowAddPasskey": "Code confirmed. Now set up a passkey on this device: every account signs in with one.",
     "title": "Confirm with your passkey",
     "help": "Your organization requires a passkey for your account, on top of your password. It’s the lock you already use on this device: Face ID, fingerprint, Windows Hello or a PIN.",
     "setUpHelp": "You don’t have a passkey yet. Set one up on this device now; from then on, you’ll use it each time you sign in.",
@@ -5787,6 +5806,7 @@
     "step1": "1. Register FlexcityHeadquarters with your provider",
     "oidcStep1": "In Microsoft Entra admin centre, add an app registration (single tenant, Web platform) with this redirect URI, then create a client secret.",
     "samlStep1": "Create an enterprise application (or SAML app) with these values. Send the email address as the name ID or an email claim.",
+    "samlPasskey": "With SAML, everyone also confirms with a FlexcityHeadquarters passkey after signing in. With OpenID Connect and a phishing-resistant sign-in at your provider (a security key or Windows Hello), that extra step isn’t needed.",
     "redirectUri": "Redirect URI",
     "entityId": "Identifier (entity ID)",
     "acsUrl": "Reply URL (ACS)",
