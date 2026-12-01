@@ -83,6 +83,9 @@ beforeAll(async () => {
   setup = await signAccessToken({ sub: people.hr, tid: t.tenant.id, roles: ['HR_ADMIN'], aat: now(), mfa: true });
   const r = await request(server).put('/api/sso').set('x-tenant-subdomain', SUB).auth(setup, { type: 'bearer' }).send({ protocol: 'OIDC', enabled: true, enforced: false, idpMfa: false, label: 'Entra', domains: [`${SUB}.test`], oidcIssuer: issuer, oidcClientId: CLIENT, oidcSecret: 'secret' });
   expect(r.status).toBe(200);
+  // HR admins keep their password under enforced sign-on, so their first link to a directory account
+  // needs their own recent sign-in (SEC-06, PR #107). Once the provider is set (which clears links), these are linked already, as after that step.
+  for (const who of ['hr', 'hr2'] as const) await owner.user.update({ where: { id: people[who] }, data: { ssoSubject: `${issuer}|oid-${who}` } });
 });
 afterAll(async () => {
   idp?.close();
@@ -264,7 +267,7 @@ describe('the rule follows the person’s powers on every request', () => {
 
   it('a sign-in in the 30 seconds after an HR admin is reactivated fails closed', async () => {
     // A new HR admin, so nothing earlier has cached whether they're active.
-    people.hr3 = (await owner.user.create({ data: { tenantId: t.tenant.id, roles: ['HR_ADMIN'], employmentStatus: 'FULL_TIME', firstName: 'Hil', lastName: 'Three', email: `hr3@${SUB}.test`, status: 'INACTIVE' } })).id;
+    people.hr3 = (await owner.user.create({ data: { tenantId: t.tenant.id, roles: ['HR_ADMIN'], employmentStatus: 'FULL_TIME', firstName: 'Hil', lastName: 'Three', email: `hr3@${SUB}.test`, status: 'INACTIVE', ssoSubject: `${issuer}|oid-hr3` } })).id;
     const old = await signAccessToken({ sub: people.hr3, tid: t.tenant.id, roles: ['HR_ADMIN'], aat: now() });
     expect((await as(old).get('/api/me')).status).toBe(401); // the "no longer active" answer is now cached
     await owner.user.update({ where: { id: people.hr3 }, data: { status: 'ACTIVE' } });
@@ -278,7 +281,7 @@ describe('the rule follows the person’s powers on every request', () => {
 describe('sessions that exist when this ships', () => {
   it('an HR admin’s sessions from before the release, with or without a second factor, owe a passkey after the release’s backfill', async () => {
     // What the code before this change wrote for an SSO sign-in with a plain mfa amr: a second
-    // factor and no recorded proof (hr is linked to the provider by the earlier sign-ins).
+    // factor and no recorded proof (hr is linked to the provider at setup).
     expect((await owner.user.findUniqueOrThrow({ where: { id: people.hr } })).ssoSubject).toBeTruthy();
     await owner.passkey.deleteMany({ where: { userId: people.hr } });
     const now = new Date();
