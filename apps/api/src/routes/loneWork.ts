@@ -6,7 +6,7 @@ import { announceChange } from '../lib/changes.js';
 import { audit, withTenant } from '../lib/db.js';
 import { conflict, notFound } from '../lib/errors.js';
 import { notify, usersWithPermission } from '../services/notifications/notifier.js';
-import { INTERVALS, position, raiseHelp, view } from '../services/safety/loneWork.js';
+import { INTERVALS, NO_POSITION, keepPosition, raiseHelp, view } from '../services/safety/loneWork.js';
 import { h } from './context.js';
 import { peopleInScope, userInScope } from '../services/people/scope.js';
 
@@ -62,9 +62,8 @@ loneWorkRouter.post(
           startedAt: now,
           lastCheckInAt: now,
           nextDueAt: new Date(now.getTime() + body.intervalMinutes * 60_000),
-          latitude: body.latitude ?? null,
-          longitude: body.longitude ?? null,
-          locationAt: body.latitude != null && body.longitude != null ? now : null,
+          // A position is kept only when the worker chose to share it (SEC-22).
+          ...(body.shareLocation && body.latitude != null && body.longitude != null ? { latitude: body.latitude, longitude: body.longitude, locationAt: now } : {}),
           shareLocation: body.shareLocation ?? false,
         },
       });
@@ -88,15 +87,18 @@ loneWorkRouter.post(
       if (!cur) throw notFound('Working-alone session');
       const now = new Date();
       const wasLate = cur.status === 'OVERDUE' || cur.status === 'ESCALATED';
-      const next = await tx.loneWorkSession.update({
-        where: { id: cur.id },
+      // Only while it's still open: a check-in racing an end or a close doesn't reopen the session.
+      const done = await tx.loneWorkSession.updateMany({
+        where: { id: cur.id, status: { not: 'ENDED' } },
         data: {
           lastCheckInAt: now,
           nextDueAt: new Date(now.getTime() + cur.intervalMinutes * 60_000),
           ...(cur.status === 'HELP' ? {} : { status: 'ACTIVE', overdueAt: null }),
-          ...position(body.latitude, body.longitude),
         },
       });
+      if (!done.count) throw notFound('Working-alone session');
+      await keepPosition(tx, cur.id, body.latitude, body.longitude);
+      const next = await tx.loneWorkSession.findUniqueOrThrow({ where: { id: cur.id } });
       // Tell whoever was told about the missed check-in that it's resolved.
       if (wasLate) {
         const to = await usersWithPermission(tx, a.tenantId, 'lonework.monitor', [a.userId]);
@@ -123,7 +125,7 @@ loneWorkRouter.put(
       await announceChange(tx, a.tenantId, 'lonework'); // sent at commit only (lib/changes.ts)
       const cur = await mine(tx, a.userId);
       if (!cur) throw notFound('Working-alone session');
-      const next = await tx.loneWorkSession.update({ where: { id: cur.id }, data: on ? { shareLocation: true } : { shareLocation: false, latitude: null, longitude: null, locationAt: null } });
+      const next = await tx.loneWorkSession.update({ where: { id: cur.id }, data: on ? { shareLocation: true } : NO_POSITION });
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: on ? 'lonework.location_on' : 'lonework.location_off', entity: 'LoneWorkSession', entityId: cur.id });
       return next;
     });
@@ -144,8 +146,7 @@ loneWorkRouter.post(
       if (!cur) throw notFound('Working-alone session');
       if (!cur.shareLocation) throw conflict('LOCATION_OFF', 'Location sharing is off for this session.');
       if (cur.locationAt && Date.now() - cur.locationAt.getTime() < 30_000) return { kept: false };
-      await tx.loneWorkSession.update({ where: { id: cur.id }, data: position(body.latitude, body.longitude) });
-      return { kept: true };
+      return { kept: await keepPosition(tx, cur.id, body.latitude, body.longitude) };
     });
     res.json(out);
   }),
@@ -161,7 +162,7 @@ loneWorkRouter.post(
       await announceChange(tx, a.tenantId, 'lonework'); // sent at commit only (lib/changes.ts)
       const cur = await mine(tx, a.userId);
       if (!cur) throw notFound('Working-alone session');
-      if (body.latitude != null) await tx.loneWorkSession.update({ where: { id: cur.id }, data: position(body.latitude, body.longitude) });
+      await keepPosition(tx, cur.id, body.latitude, body.longitude);
       await raiseHelp(tx, cur, body.note ?? null);
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'lonework.help', entity: 'LoneWorkSession', entityId: cur.id });
       return tx.loneWorkSession.findUniqueOrThrow({ where: { id: cur.id } });
@@ -179,7 +180,7 @@ loneWorkRouter.post(
       await announceChange(tx, a.tenantId, 'lonework'); // sent at commit only (lib/changes.ts)
       const cur = await mine(tx, a.userId);
       if (!cur) throw notFound('Working-alone session');
-      await tx.loneWorkSession.update({ where: { id: cur.id }, data: { status: 'ENDED', endedAt: new Date(), shareLocation: false } });
+      await tx.loneWorkSession.update({ where: { id: cur.id }, data: { status: 'ENDED', endedAt: new Date(), ...NO_POSITION } });
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'lonework.end', entity: 'LoneWorkSession', entityId: cur.id });
     });
     res.json({ ok: true });
@@ -252,7 +253,7 @@ loneWorkRouter.post(
       // closing another department's session by its id is refused the same way.
       if (!(await userInScope(tx, a.scope, s.userId))) throw notFound('Working-alone session');
       if (s.status === 'ENDED') throw conflict('ALREADY_ENDED', 'This session has ended.');
-      await tx.loneWorkSession.update({ where: { id }, data: { status: 'ENDED', endedAt: new Date(), shareLocation: false } });
+      await tx.loneWorkSession.update({ where: { id }, data: { status: 'ENDED', endedAt: new Date(), ...NO_POSITION } });
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'lonework.close', entity: 'LoneWorkSession', entityId: id, after: { note } });
     });
     res.json({ ok: true });

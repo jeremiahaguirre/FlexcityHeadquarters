@@ -18,6 +18,7 @@ import { HttpError, conflict, forbidden, notFound } from '../lib/errors.js';
 import { notify } from '../services/notifications/notifier.js';
 import { forgetActive } from '../services/people/customRoles.js';
 import { OFFBOARD_ITEMS, OFFBOARD_REASONS, startOffboarding } from '../services/people/staffAdmin.js';
+import { endLoneWorkOf } from '../services/safety/loneWork.js';
 import { peopleInScope, peopleWhere, userInScope } from '../services/people/scope.js';
 import { loadGraph, setManagers, setReportsOf } from '../services/people/reporting.js';
 import { h } from './context.js';
@@ -552,6 +553,7 @@ hrRouter.post(
       }
       await tx.benefitEnrollment.updateMany({ where: { userId: o.userId, OR: [{ endsOn: null }, { endsOn: { gt: o.lastDay } }] }, data: { endsOn: o.lastDay } });
       await tx.user.update({ where: { id: o.userId }, data: { status: 'TERMINATED' } });
+      await endLoneWorkOf(tx, o.userId);
       await tx.offboarding.update({ where: { id }, data: { completedAt: new Date() } });
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'offboarding.complete', entity: 'User', entityId: o.userId });
       return o;

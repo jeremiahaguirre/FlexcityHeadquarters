@@ -110,3 +110,22 @@ export function view(s: LoneWorkSession & { user?: { firstName: string; lastName
 
 export const position = (lat?: number | null, lng?: number | null): Prisma.LoneWorkSessionUpdateInput =>
   lat != null && lng != null ? { latitude: lat, longitude: lng, locationAt: new Date() } : {};
+
+/** Sharing off, and the position already shared removed (on turning it off, and when a session ends). */
+export const NO_POSITION = { shareLocation: false, latitude: null, longitude: null, locationAt: null } as const;
+
+/**
+ * Keeps a position from the worker's device, only if the session is still open and sharing (SEC-22).
+ * The condition is in the write itself, so an end, a close or sharing turned off that commits after
+ * the session was read still wins. Returns whether it was kept.
+ */
+export async function keepPosition(tx: Prisma.TransactionClient, sessionId: string, lat?: number | null, lng?: number | null): Promise<boolean> {
+  if (lat == null || lng == null) return false;
+  const r = await tx.loneWorkSession.updateMany({ where: { id: sessionId, status: { not: 'ENDED' }, shareLocation: true }, data: { latitude: lat, longitude: lng, locationAt: new Date() } });
+  return r.count > 0;
+}
+
+/** Someone who no longer works here (deactivated, terminated): their open session ends, and its position goes. */
+export async function endLoneWorkOf(tx: Prisma.TransactionClient, userId: string) {
+  await tx.loneWorkSession.updateMany({ where: { userId, status: { not: 'ENDED' } }, data: { status: 'ENDED', endedAt: new Date(), ...NO_POSITION } });
+}
