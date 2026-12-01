@@ -467,6 +467,10 @@
     "takenBack": "Taken back: the shift is yours again."
   },
   "errors": {
+    "UNION_SUSPENDED": "Your Union hub access is suspended while you manage staff in the employer’s app. A steward can reinstate it once you no longer do.",
+    "STILL_MANAGES_STAFF": "This person still manages staff in the employer’s app, so they can’t be reinstated yet.",
+    "MANAGES_STAFF": "This person manages staff in the employer’s app, so they can’t join the local.",
+    "NOT_SUSPENDED": "This member isn’t suspended.",
     "LAST_STEWARD": "The local needs at least one other steward first. Make someone else a steward, then try again.",
     "EXPORT_RUNNING": "An export is already being prepared. Try again in a few minutes.",
     "SELF_REFUND": "Someone else has to refund a sale you rang up.",
@@ -2315,11 +2319,17 @@
     "guardianConsent": "My parent or guardian has read this posting and consents to my applying, and to my information being used to consider my application."
   },
   "union": {
+    "suspended": "Suspended",
+    "suspendedHelp_one": "{{count}} member is suspended because they now manage staff in the employer’s app. They have no access to the hub. Reinstate them once they no longer manage staff.",
+    "suspendedHelp_other": "{{count}} members are suspended because they now manage staff in the employer’s app. They have no access to the hub. Reinstate them once they no longer manage staff.",
+    "reinstate": "Reinstate",
+    "reinstated": "{{name}} has access to the local again",
     "remove": "Remove",
     "removed": "{{name}} no longer has access to this local",
     "removeTitle": "Remove {{name}} from the local?",
     "removeHelp": "They lose access to the hub at once, including every thread. Their messages stay. You can add them again later.",
     "managesStaff": "Manages staff",
+    "managesStaffHelp": "“Manages staff”: an HR, supervisor or head lifeguard role, managing a department, or a custom role or role setting that lets them act on other people.",
     "makeMember": "Make a member",
     "madeMember": "{{name}} is now a member, not a steward",
     "title": "Union hub",

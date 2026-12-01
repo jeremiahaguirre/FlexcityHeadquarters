@@ -467,6 +467,10 @@
     "takenBack": "Repris : le quart est de nouveau à vous."
   },
   "errors": {
+    "UNION_SUSPENDED": "Votre accès à l’Espace syndical est suspendu tant que vous gérez du personnel dans l’application de l’employeur. Un délégué pourra le rétablir quand ce ne sera plus le cas.",
+    "STILL_MANAGES_STAFF": "Cette personne gère encore du personnel dans l’application de l’employeur : elle ne peut pas encore être réintégrée.",
+    "MANAGES_STAFF": "Cette personne gère du personnel dans l’application de l’employeur : elle ne peut pas se joindre à la section locale.",
+    "NOT_SUSPENDED": "Ce membre n’est pas suspendu.",
     "LAST_STEWARD": "La section locale doit d’abord avoir au moins un autre délégué. Nommez une autre personne déléguée, puis réessayez.",
     "EXPORT_RUNNING": "Une exportation est déjà en préparation. Réessayez dans quelques minutes.",
     "SELF_REFUND": "Une autre personne doit rembourser une vente que vous avez enregistrée.",
@@ -2315,11 +2319,17 @@
     "guardianConsent": "Mon parent ou tuteur a lu cette offre et consent à ce que je pose ma candidature et à ce que mes renseignements servent à l’étudier."
   },
   "union": {
+    "suspended": "Suspendu",
+    "suspendedHelp_one": "{{count}} membre est suspendu parce qu’il gère maintenant du personnel dans l’application de l’employeur. Il n’a plus accès à l’espace. Réintégrez-le quand il ne gère plus de personnel.",
+    "suspendedHelp_other": "{{count}} membres sont suspendus parce qu’ils gèrent maintenant du personnel dans l’application de l’employeur. Ils n’ont plus accès à l’espace. Réintégrez-les quand ils ne gèrent plus de personnel.",
+    "reinstate": "Réintégrer",
+    "reinstated": "{{name}} a de nouveau accès à la section locale",
     "remove": "Retirer",
     "removed": "{{name}} n’a plus accès à cette section locale",
     "removeTitle": "Retirer {{name}} de la section locale?",
     "removeHelp": "La personne perd aussitôt l’accès à l’espace, y compris à toutes les discussions. Ses messages restent. Vous pourrez l’ajouter de nouveau plus tard.",
     "managesStaff": "Gère du personnel",
+    "managesStaffHelp": "« Gère du personnel » : un rôle RH, de superviseur ou de sauveteur en chef, la gestion d’un service, ou un rôle personnalisé ou un réglage de rôle qui permet d’agir sur d’autres personnes.",
     "makeMember": "Rendre membre",
     "madeMember": "{{name}} est maintenant membre, et non plus délégué",
     "title": "Espace syndical",
