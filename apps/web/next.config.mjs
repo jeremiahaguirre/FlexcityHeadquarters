@@ -47,6 +47,11 @@ const nextConfig = DEMO
       trailingSlash: true, // board/index.html, which static hosts serve at /board/
       // The demo previews staff imports with the API's own validation (apps/api/src/services/platform).
       experimental: { externalDir: true },
+      // That API code is Node ESM: it imports its own .ts files as "./x.js" (staffImport.ts → src/auth/importRoles.ts).
+      webpack(config) {
+        config.resolve.extensionAlias = { ...config.resolve.extensionAlias, '.js': ['.ts', '.js'] };
+        return config;
+      },
       // "*.demo.ts" files exist only in the demo (its robots.txt); live builds ignore them.
       pageExtensions: ['tsx', 'ts', 'demo.ts'],
       reactStrictMode: true,

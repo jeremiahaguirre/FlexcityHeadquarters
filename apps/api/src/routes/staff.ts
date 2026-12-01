@@ -15,6 +15,7 @@ import { HttpError, badRequest, conflict, forbidden, invalid, notFound } from '.
 import { addDays } from '../lib/time.js';
 import { assertNotPaid } from '../services/payroll/periodLock.js';
 import { checkPersonalPassword, passwordRule } from './auth.js';
+import { vocabularyOf } from '../services/people/vocabulary.js';
 import { h, subdomainOf } from './context.js';
 import { FEATURES, type FeatureKey, tenantSettings } from '../services/platform/features.js';
 import { MENU } from '../auth/menu.js';
@@ -26,6 +27,7 @@ import { positionBody, savePosition } from '../services/people/positionAdmin.js'
 import { STARTER_CERTS, assertCertNameFree, catalogNames, certBody } from '../services/people/certCatalog.js';
 import { usersWithPermission } from '../services/notifications/notifier.js';
 import { createPerson, updatePerson } from '../services/people/staffAdmin.js';
+import { hasSignedIn } from '../services/people/emailChange.js';
 import { adultConfirmationView, confirmAdult, removeAdultConfirmation } from '../services/people/adultConfirmation.js';
 
 export const staffRouter = Router();
@@ -63,6 +65,8 @@ staffRouter.get(
       ]),
     );
     const { features, billing } = await tenantSettings(a.tenantId);
+    // The words for the built-in roles: aquatic, municipal or private-sector, and the organization's own names.
+    const vocabulary = await withTenant(a.tenantId, (tx) => vocabularyOf(tx, a.tenantId));
     const mustSign = a.support ? false : await withTenant(a.tenantId, (tx) => consentRequired(tx, a.userId));
     // For whoever handles billing: screens their roles would have if the plan included them.
     const lockedMenu = a.permissions.has('billing.manage')
@@ -84,7 +88,7 @@ staffRouter.get(
     // An FH support visit shows as support, not as the person who allowed it.
     if (a.support) {
       const admin = await platformDb().platformAdmin.findUnique({ where: { id: a.support.adminId }, select: { name: true } });
-      res.json({ id: me.id, firstName: 'FH', lastName: 'support', email: '', phone: null, locale: me.locale, timeFormat: tenant.timeFormat, roles: me.roles, customRoles: [], permissions: [...permissions].filter((p) => p !== 'union.hub').sort(), features, hiddenMenu: [], employmentStatus: me.employmentStatus, positions: [], certifications: [], mfaRequired: false, lockedMenu: [], billing: { stage: billing.stage, overdueSince: billing.overdueSince, suspendsOn: billing.suspendsOn, trialEndsAt: billing.trialEndsAt, canPay: false }, support: { admin: admin?.name ?? 'FH support', level: a.support.level, endsAt: a.support.endsAt } });
+      res.json({ id: me.id, firstName: 'FH', lastName: 'support', email: '', phone: null, locale: me.locale, timeFormat: tenant.timeFormat, roles: me.roles, customRoles: [], permissions: [...permissions].filter((p) => p !== 'union.hub').sort(), features, hiddenMenu: [], employmentStatus: me.employmentStatus, positions: [], certifications: [], mfaRequired: false, lockedMenu: [], vocabulary, billing: { stage: billing.stage, overdueSince: billing.overdueSince, suspendsOn: billing.suspendsOn, trialEndsAt: billing.trialEndsAt, canPay: false }, support: { admin: admin?.name ?? 'FH support', level: a.support.level, endsAt: a.support.endsAt } });
       return;
     }
     res.json({
@@ -110,6 +114,7 @@ staffRouter.get(
       // Limited to some departments, positions or facilities: whole-organization screens (payroll documents, settings) don't apply.
       scoped: !!a.scope,
       lockedMenu,
+      vocabulary,
       billing: { stage: billing.stage, overdueSince: billing.overdueSince, suspendsOn: billing.suspendsOn, trialEndsAt: billing.trialEndsAt, canPay: a.permissions.has('billing.manage') },
       // Offboarded: the app shows only the data export.
       ...(closed.disabledAt ? { closed: { exportUntil: closed.exportUntil } } : {}),
@@ -635,6 +640,8 @@ staffRouter.post(
       await assertUserInScope(tx, a, id);
       const u = await tx.user.findUnique({ where: { id } });
       if (!u || u.status !== 'ACTIVE') throw notFound('Active staff member');
+      // An invitation sets a first password; someone who already signed in uses Forgot password (SEC-01).
+      if (await hasSignedIn(tx, u)) throw conflict('ALREADY_SET_UP', 'This person has already set up their sign-in. They can use “Forgot password” on the sign-in page.');
       const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: a.tenantId } });
       const token = await issueAuthToken(tx, a.tenantId, id, 'INVITE');
       await tx.emailOutbox.create({ data: { tenantId: a.tenantId, toEmail: u.email, template: 'invite', locale: u.locale, params: { organization: tenant.name, url: appUrl(sub, `/reset?token=${token}&invite=1`) } } });
@@ -669,8 +676,8 @@ staffRouter.patch(
     const a = authOf(req);
     const id = uuid.parse(req.params.id);
     const body = hrPatch.parse(req.body);
-    await withTenant(a.tenantId, (tx) => updatePerson(tx, a, id, body));
-    res.json({ ok: true });
+    const out = await withTenant(a.tenantId, (tx) => updatePerson(tx, a, id, body));
+    res.json({ ok: true, emailPending: out.emailPending });
   }),
 );
 

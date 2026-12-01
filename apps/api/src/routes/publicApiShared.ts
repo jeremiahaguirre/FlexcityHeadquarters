@@ -4,6 +4,7 @@
  */
 import type { NextFunction, Request, Response } from 'express';
 import { ZodError, type ZodIssue } from 'zod';
+import { accessOf, holdsForWholeOrganization } from '../auth/middleware.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { type Tx, withTenant } from '../lib/db.js';
 import { HttpError } from '../lib/errors.js';
@@ -25,6 +26,18 @@ declare global {
       apiKey?: ApiKeyContext;
     }
   }
+}
+
+/**
+ * Custom-field values (HR-only ones among them) are read through a key with its maker's access, as
+ * it is now: still active, and HR (users.write) for the whole organization, since a key has no
+ * department limit. A maker whose role was later limited to departments stops the key's reads.
+ */
+export async function assertKeyOwnerSeesEveryone(k: ApiKeyContext) {
+  const creator = await withTenant(k.tenantId, (tx) => tx.user.findUnique({ where: { id: k.createdById }, select: { roles: true } }));
+  const access = creator ? await accessOf(k.tenantId, k.createdById, creator.roles) : null;
+  if (!access) throw new HttpError(403, 'KEY_OWNER_INACTIVE', 'The person who made this key no longer has access, so it can’t read custom fields. Ask an administrator to make a new key.');
+  if (!holdsForWholeOrganization(access, 'users.write')) throw new HttpError(403, 'KEY_OWNER_LACKS_PERMISSION', 'The person who made this key no longer has HR access for the whole organization, so the key can’t read custom fields.', { scope: 'customfields:read' });
 }
 
 /** The request needs one of these scopes (and its feature switched on). */
@@ -211,11 +224,13 @@ export const POSITION_SELECT = { id: true, name: true, nameFr: true, departmentI
 export const position = (p: Prisma.PositionGetPayload<{ select: typeof POSITION_SELECT }>) => ({ id: p.id, external_id: p.externalId, name: p.name, name_fr: p.nameFr, department_id: p.departmentId, updated_at: iso(p.updatedAt) });
 
 // Never the person's note or the decision note: they can hold health details.
-export const TIME_OFF_SELECT = { id: true, userId: true, type: true, status: true, startsAt: true, endsAt: true, chargedHours: true, decidedAt: true, createdAt: true, updatedAt: true } satisfies Prisma.TimeOffRequestSelect;
+export const TIME_OFF_SELECT = { id: true, userId: true, type: true, status: true, startsAt: true, endsAt: true, chargedHours: true, decidedAt: true, createdAt: true, updatedAt: true, leaveType: { select: { id: true, code: true, name: true, nameFr: true } } } satisfies Prisma.TimeOffRequestSelect;
 export const timeOff = (r: Prisma.TimeOffRequestGetPayload<{ select: typeof TIME_OFF_SELECT }>) => ({
   id: r.id,
   person_id: r.userId,
   type: r.type.toLowerCase(),
+  /** The kind of leave: a built-in type's own, or one of the organization's (their type is "other"). Null on requests from before leave types. */
+  leave_type: r.leaveType ? { id: r.leaveType.id, code: r.leaveType.code, name: r.leaveType.name, name_fr: r.leaveType.nameFr } : null,
   status: r.status.toLowerCase(),
   starts_at: iso(r.startsAt),
   ends_at: iso(r.endsAt),

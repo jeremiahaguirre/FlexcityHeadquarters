@@ -1,12 +1,15 @@
 import { expect, test } from '@playwright/test';
 
 /**
- * The demo page's video ad, in English and French: the page's own language cut and captions, the
- * landscape cut on a desktop and the portrait one on a phone, nothing autoplayed, and no
- * Content-Security-Policy violation (the server sends vercel.json's headers).
+ * The demo page's video ad, in its banner, in English and French: the page's own language cut and
+ * captions, the landscape cut on a desktop (1280 px) and the portrait one on a phone (390 px), inside
+ * the hero and on screen without scrolling, playing muted with a "play with sound" button (or still,
+ * with reduced motion), and no Content-Security-Policy violation (the server sends vercel.json's headers).
  */
 const LABEL = { en: 'FlexcityHeadquarters in 20 seconds: video with sound and captions', fr: 'FlexcityHeadquarters en 20 secondes : vidéo avec son et sous-titres' };
 const TRACK = { en: 'English', fr: 'Français' };
+const SOUND = { en: 'Play with sound', fr: 'Lire avec le son' };
+const H264 = 'video/mp4; codecs="avc1.640020, mp4a.40.2"';
 
 for (const lang of ['en', 'fr'] as const) {
   test(`${lang}: the demo page plays its own language cut with its captions, within the CSP`, async ({ page, isMobile }) => {
@@ -31,9 +34,21 @@ for (const lang of ['en', 'fr'] as const) {
 
     const cut = isMobile ? '9x16' : '16x9';
     const video = page.getByLabel(LABEL[lang]);
-    await video.scrollIntoViewIfNeeded();
-    await expect(video).toBeVisible();
-    await expect(page.locator('#video video')).toHaveCount(1);
+    // In the banner, once only, and on screen without scrolling.
+    const hero = page.locator('section', { has: page.locator('h1') });
+    await expect(hero.locator('video')).toHaveCount(1);
+    await expect(video).toHaveCount(1);
+    await expect(hero.getByLabel(LABEL[lang])).toBeVisible();
+    expect(page.viewportSize()?.width).toBe(isMobile ? 390 : 1280);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    const box = (await video.boundingBox())!;
+    const vh = page.viewportSize()!.height;
+    expect(box.y).toBeGreaterThan(0);
+    expect(box.y + 120, 'at least 120 px of the video above the fold').toBeLessThan(vh);
+    if (!isMobile) expect(box.y + box.height, 'the whole 16:9 video above the fold').toBeLessThanOrEqual(vh);
+    // On a phone it sits under the title and lead.
+    if (isMobile) expect(box.y).toBeGreaterThan((await hero.locator('h1 ~ p').first().boundingBox())!.y);
+
     await expect(video.locator('source')).toHaveAttribute('src', `/clips/ad-${lang}-${cut}.mp4`);
     await expect(video).toHaveAttribute('poster', `/clips/ad-${lang}-${cut}.jpg`);
     await expect(video).toHaveAttribute('controls', '');
@@ -50,9 +65,12 @@ for (const lang of ['en', 'fr'] as const) {
     await expect.poll(() => video.evaluate((v: HTMLVideoElement) => (v.querySelector('track') as HTMLTrackElement).readyState)).toBe(2);
     expect(await video.evaluate((v: HTMLVideoElement) => v.textTracks[0]?.cues?.length ?? 0)).toBeGreaterThan(0);
 
-    // Nothing plays until asked.
-    await page.waitForTimeout(500);
-    expect(await video.evaluate((v: HTMLVideoElement) => ({ paused: v.paused, autoplay: v.autoplay, muted: v.muted }))).toEqual({ paused: true, autoplay: false, muted: false });
+    // A banner: muted and looping, playing on its own (where this Chromium decodes H.264), and a play-with-sound button.
+    expect(await video.evaluate((v: HTMLVideoElement) => ({ muted: v.muted, loop: v.loop, autoplayAttr: v.hasAttribute('autoplay') }))).toEqual({ muted: true, loop: true, autoplayAttr: false });
+    if (await video.evaluate((v: HTMLVideoElement, t: string) => v.canPlayType(t), H264)) {
+      await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 0)).toBe(true);
+    }
+    await expect(hero.getByRole('button', { name: SOUND[lang] })).toBeVisible();
 
     // Only this language and this cut were ever requested.
     const other = lang === 'en' ? 'fr' : 'en';
@@ -66,17 +84,44 @@ for (const lang of ['en', 'fr'] as const) {
   });
 }
 
-test('en: the video starts from the keyboard', async ({ page, isMobile }) => {
+test('en: the banner pauses and plays from the keyboard', async ({ page, isMobile }) => {
   test.skip(isMobile, 'keyboard check on the desktop layout');
   await page.goto('/en/demo/');
   const video = page.getByLabel(LABEL.en);
-  await video.scrollIntoViewIfNeeded();
-  const codec = await video.evaluate((v: HTMLVideoElement) => v.canPlayType('video/mp4; codecs="avc1.640020, mp4a.40.2"'));
-  test.skip(!codec, 'this Chromium build has no H.264 decoder');
+  test.skip(!(await video.evaluate((v: HTMLVideoElement, t: string) => v.canPlayType(t), H264)), 'this Chromium build has no H.264 decoder');
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.paused)).toBe(true);
   await video.focus();
   await expect(video).toBeFocused();
   await page.keyboard.press('Space');
-  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 0)).toBe(true);
-  await page.keyboard.press('Space');
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.paused)).toBe(true);
+  await page.keyboard.press('Space');
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.paused)).toBe(true);
 });
+
+for (const lang of ['en', 'fr'] as const) {
+  test(`${lang}: "play with sound" starts the ad again from the top, unmuted, once`, async ({ page }) => {
+    await page.goto(`/${lang}/demo/`);
+    const video = page.getByLabel(LABEL[lang]);
+    test.skip(!(await video.evaluate((v: HTMLVideoElement, t: string) => v.canPlayType(t), H264)), 'this Chromium build has no H.264 decoder');
+    await page.getByRole('button', { name: SOUND[lang] }).click();
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => ({ playing: !v.paused, muted: v.muted, loop: v.loop }))).toEqual({ playing: true, muted: false, loop: false });
+    expect(await video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeLessThan(5);
+    await expect(page.getByRole('button', { name: SOUND[lang] })).toHaveCount(0);
+  });
+
+  test(`${lang}: with reduced motion, the poster and a play button, and nothing moves until it is pressed`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(`/${lang}/demo/`);
+    const video = page.getByLabel(LABEL[lang]);
+    await expect(video).toBeVisible();
+    await expect(video).toHaveAttribute('poster', /\/clips\/ad-/);
+    const play = page.getByRole('button', { name: SOUND[lang] });
+    await expect(play).toBeVisible();
+    await page.waitForTimeout(800);
+    expect(await video.evaluate((v: HTMLVideoElement) => ({ paused: v.paused, time: v.currentTime, muted: v.muted, loop: v.loop }))).toEqual({ paused: true, time: 0, muted: false, loop: false });
+    if (await video.evaluate((v: HTMLVideoElement, t: string) => v.canPlayType(t), H264)) {
+      await play.click();
+      await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.paused && !v.muted)).toBe(true);
+    }
+  });
+}

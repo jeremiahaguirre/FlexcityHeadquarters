@@ -161,6 +161,15 @@
     "expired": "Ce lien est expiré ou a déjà servi. Demandez-en un nouveau à la page de connexion.",
     "doneTitle": "Votre mot de passe est enregistré"
   },
+  "confirmEmail": {
+    "title": "Confirmez votre nouveau courriel de connexion",
+    "body": "Votre organisation a demandé que vous vous connectiez désormais avec cette adresse. Confirmez-la pour qu’elle devienne votre courriel de connexion. D’ici là, votre ancienne adresse reste en vigueur.",
+    "submit": "Confirmer ce courriel",
+    "expired": "Ce lien a expiré ou a déjà été utilisé. Demandez-en un nouveau à vos RH.",
+    "taken": "Une personne de votre organisation utilise déjà ce courriel. Communiquez avec vos RH.",
+    "doneTitle": "Votre courriel de connexion est modifié",
+    "doneBody": "Toutes vos sessions ont été fermées. Reconnectez-vous avec votre nouveau courriel."
+  },
   "shell": {
     "mainNav": "Principal",
     "notifications": "Notifications",
@@ -276,7 +285,8 @@
     "mine": "Mon travail",
     "deck": "Bord du bassin",
     "manage": "Gestion",
-    "union": "Syndicat"
+    "union": "Syndicat",
+    "deckGeneral": "Sur place"
   },
   "roles": {
     "HR_ADMIN": "Administration RH",
@@ -387,7 +397,12 @@
     "release_scheduled": "À venir le {{whenFr}} : {{titleFr}}. Voyez ce qui change pour votre organisation.",
     "maintenance_scheduled": "Maintenance prévue le {{whenFr}} : {{messageFr}}",
     "maintenance_soon": "Maintenance demain, le {{whenFr}} : {{messageFr}}",
-    "cert_rejected": "Votre certification {{nameFr}} n’a pas été acceptée : {{reason}}. Vérifiez-la et ajoutez-la de nouveau."
+    "cert_rejected": "Votre certification {{nameFr}} n’a pas été acceptée : {{reason}}. Vérifiez-la et ajoutez-la de nouveau.",
+    "time_off_cancelled": "{{name}} a annulé un congé approuvé. {{restored}} de ses quarts lui ont été rendus; {{taken}} avaient déjà été pris par quelqu’un d’autre.",
+    "time_off_revoked": "Votre congé approuvé a été annulé : {{reason}}",
+    "time_off_shortened": "Votre congé approuvé se termine maintenant plus tôt : {{reason}}",
+    "punch_corrected": "Un superviseur a corrigé un de vos pointages : {{reason}}",
+    "punch_added": "Un superviseur a ajouté du temps pour vous : {{reason}}"
   },
   "today": {
     "morning": "Bonjour",
@@ -473,6 +488,9 @@
     "NO_PASSKEY": "Aucune clé d’accès sur ce compte.",
     "TOO_MANY_PASSKEYS": "Retirez une clé d’accès avant d’en ajouter une autre.",
     "MFA_REQUIRED": "Votre organisation exige une clé d’accès pour ce compte.",
+    "ACCOUNT_PROTECTED": "Seul un administrateur RH pour toute l’organisation peut modifier le courriel de connexion ou le statut de cette personne.",
+    "ALREADY_SET_UP": "Cette personne a déjà configuré sa connexion. Elle peut utiliser « Mot de passe oublié » sur la page de connexion.",
+    "KEY_CANNOT_CHANGE_EMAIL": "Une clé d’API ne peut pas modifier le courriel de connexion d’une personne ayant un accès de supervision ou d’administration.",
     "MFA_CODE_FIRST": "Confirmez d’abord avec un code de connexion, puis ajoutez une clé d’accès.",
     "SESSION_ENDED": "Cette session a été déconnectée parce que le mot de passe a changé ou qu’une clé d’accès a été retirée. Reconnectez-vous.",
     "WHOLE_ORGANIZATION_ONLY": "Ce réglage vaut pour toute l’organisation et revient à une personne dont l’accès n’est pas limité à un service.",
@@ -795,6 +813,51 @@
     "NTH_WEEKDAY_FIFTH": "Un cinquième jour de semaine du mois n’existe pas chaque année. Choisissez plutôt « dernier jour de semaine du mois ».",
     "NOT_LAST_WEEKDAY": "Pour « dernier jour de semaine du mois », choisissez une date qui est le dernier de ces jours de semaine de son mois.",
     "BOOKING_OVER": "Cette réservation a déjà eu lieu.",
+    "CUSTOM_FIELD_UNKNOWN": "Ce champ n’existe pas.",
+    "CUSTOM_FIELD_CHOICES": "Un champ à choix demande au moins deux choix, chacun avec sa propre valeur.",
+    "CUSTOM_FIELD_KEY_TAKEN": "Un autre champ utilise déjà cette clé.",
+    "TOO_MANY_FIELDS": "Une organisation peut garder jusqu’à 50 champs du dossier.",
+    "CUSTOM_FIELD_INVALID": "Cette valeur ne convient pas à ce champ.",
+    "CUSTOM_FIELD_READ_ONLY": "Vous ne pouvez pas modifier ce champ.",
+    "CUSTOM_FIELD_ACCESS": "Les gestionnaires ne peuvent modifier qu’un champ qu’ils voient.",
+    "CUSTOM_FIELD_REQUIRED": "Ce champ est obligatoire.",
+    "LEAVE_TYPE_SYSTEM": "Un type de congé intégré garde ses noms et son fonctionnement : changez seulement son code de paie ou son ordre.",
+    "TOO_MANY_LEAVE_TYPES": "Une organisation peut ajouter jusqu’à 40 types de congé.",
+    "LEAVE_CHAIN_REPEATS": "Chaque approbateur figure une seule fois dans la chaîne.",
+    "CARRYOVER_OVER_LIMIT": "C’est plus de report que ce type de congé ne permet.",
+    "LEAVE_PAY_CODE_NOT_YOURS": "Seules les personnes qui fixent les codes de paie ou approuvent les paies peuvent changer un code de paie.",
+    "LEAVE_TYPE_UNKNOWN": "Ce type de congé n’est pas offert ici.",
+    "LEAVE_TYPE_NO_BALANCE": "Ce type de congé n’a pas de solde.",
+    "LEAVE_STEP_NOT_YOURS": "Cette demande attend l’approbation de quelqu’un d’autre.",
+    "LEAVE_TYPE_ARCHIVED": "Ce type de congé n’est plus offert.",
+    "LEAVE_TYPE_IN_USE": "Des gens ont déjà demandé ce type de congé; sa paie et sa protection ne peuvent donc plus changer. Archivez-le et ajoutez un nouveau type.",
+    "NOT_UNION_MEMBER": "Les RH n’ont pas indiqué cette personne comme membre du syndicat dans son dossier. Demandez aux RH de le faire, puis ajoutez-la.",
+    "AGE_RANGE": "L’âge maximum doit être supérieur à l’âge minimum.",
+    "CAMPAIGN_NOT_DRAFT": "Seule une campagne en brouillon peut être supprimée. Fermez plutôt une campagne publiée.",
+    "LEVEL_EXISTS": "Ce programme a déjà un niveau portant ce nom.",
+    "SCHEDULE_HAS_PEOPLE": "Des personnes sont inscrites à ce groupe : ses jours et ses dates ne peuvent pas changer. Ajoutez un nouveau groupe pour le nouvel horaire.",
+    "SKIP_HAS_ATTENDANCE": "Des présences sont déjà consignées à cette date : elle ne peut pas être sautée.",
+    "OVERTIME_REVERSAL": "Cette inscription en annule déjà une autre. Inscrivez plutôt un nouvel appel.",
+    "OVERTIME_TAKEN_BACK": "Ces heures ont déjà été retirées lorsque le quart a changé.",
+    "OVERTIME_VOIDED": "Cette inscription a déjà été annulée.",
+    "OWN_OVERTIME": "Quelqu’un d’autre corrige votre propre dossier d’heures supplémentaires.",
+    "BAD_END": "Le nouveau dernier jour doit suivre le début et précéder la fin actuelle.",
+    "TIME_OFF_TOO_OLD": "Un congé de plus de deux semaines ne peut pas être inscrit ici. Adressez-vous aux RH.",
+    "LEAVE_NOT_APPROVED": "Seul un congé approuvé peut être modifié de cette façon.",
+    "CLAIMS_BUSY": "Un autre envoi de paie utilise ces demandes de remboursement. Réessayez dans une minute.",
+    "PAYROLL_IN_APP": "La paie se fait dans l’application : les demandes de remboursement sont payées par les paies.",
+    "OWN_REQUEST": "Vous ne pouvez pas trancher votre propre demande. Un autre superviseur doit le faire.",
+    "PERSON_NOT_ACTIVE": "Cette personne n’est pas un membre actif du personnel.",
+    "PUNCH_TOO_LONG": "Un pointage ne peut pas dépasser 24 heures.",
+    "POSITION_NOT_HELD": "Cette personne n’occupe pas ce poste.",
+    "BAD_TIME_OFFSET": "Cette heure et ce décalage ne correspondent pas au fuseau horaire de l’installation.",
+    "TIME_NOT_EXIST": "Cette heure n’existe pas : on avançait l’heure à ce moment-là.",
+    "SHIFT_ELSEWHERE": "Ce quart est à une autre installation.",
+    "BAD_TIME": "Cette date et cette heure ne sont pas valides.",
+    "OWN_PUNCH": "Vous ne pouvez pas réviser ni modifier vos propres pointages. Un autre superviseur doit le faire.",
+    "SHIFT_NOT_THEIRS": "Ce quart n’est pas le sien.",
+    "POSITION_REQUIRED": "Choisissez le poste occupé.",
+    "AMBIGUOUS_TIME": "Cette heure a eu lieu deux fois (on reculait l’heure). Choisissez laquelle, puis enregistrez de nouveau.",
     "OWN_PAY_RATE": "Vous ne pouvez pas fixer ni modifier votre propre taux de rémunération. Un autre administrateur doit le faire.",
     "NOT_SENDING": "Cet envoi a déjà été réglé.",
     "BANK_SEND_UNCONFIRMED": "La banque a reçu le fichier, mais l’envoi n’a pas pu être inscrit. Il reste marqué « envoi en cours » : vérifiez auprès de la banque, puis inscrivez sa réponse.",
@@ -804,7 +867,9 @@
     "RATE_BELOW_MINIMUM": "Ce taux est inférieur à tout salaire minimum au Canada. Vérifiez le montant.",
     "RUN_CHANGED": "Cette paie a changé pendant que vous l’annuliez. Ouvrez-la de nouveau.",
     "RUN_SENT_TO_BANK": "Le fichier de dépôt de cette paie a été envoyé à la banque; elle ne peut donc pas être annulée. Corrigez-la à la prochaine paie.",
-    "PERIOD_PAID": "Ceci est dans une période de paie déjà approuvée ou payée. Corrigez-le avec un élément ponctuel sur la prochaine paie."
+    "PERIOD_PAID": "Ceci est dans une période de paie déjà approuvée ou payée. Corrigez-le avec un élément ponctuel sur la prochaine paie.",
+    "END_REQUIRED": "Choisissez le nouveau dernier jour.",
+    "OWN_CORRECTION": "Vous avez ajouté ou modifié ce temps; un autre superviseur doit donc l’approuver."
   },
   "timeclock": {
     "title": "Horodateur",
@@ -1219,7 +1284,59 @@
     },
     "whose": "Demandes de qui",
     "myTeam": "Mon équipe",
-    "everyone": "Tous ceux que je peux approuver"
+    "everyone": "Tous ceux que je peux approuver",
+    "chainStep": "Étape {{step}} de {{of}} : {{who}}",
+    "leaveView": "Quels congés",
+    "leaveViews": {
+      "PENDING": "En attente de décision",
+      "APPROVED": "Approuvés"
+    },
+    "noApprovedLeave": "Aucun congé approuvé à venir",
+    "noApprovedLeaveHelp": "Les congés approuvés qui ne sont pas terminés s’affichent ici, pour que vous puissiez les écourter ou les annuler.",
+    "changeLeave": "Modifier",
+    "changeLeaveFor": "Modifier le congé de {{name}}",
+    "changeLeaveHelp": "Les quarts libérés que personne n’a pris lui sont rendus. Les heures de congé sont recalculées.",
+    "changeLeaveReason": "La personne voit cette raison. Elle est conservée dans le journal d’audit.",
+    "leaveActions": {
+      "END_EARLY": "L’écourter",
+      "CANCEL": "Annuler le congé"
+    },
+    "newLastDay": "Nouveau dernier jour de congé",
+    "recordTimeOff": "Inscrire un congé",
+    "recordTimeOffHelp": "Pour une personne qui s’est déclarée malade, ou un congé que les RH inscrivent. Il est enregistré comme approuvé, jusqu’à deux semaines en arrière, et la personne en est informée.",
+    "recordNoteHint": "Facultatif. La personne le voit.",
+    "timeOffRecorded": "Congé inscrit.",
+    "punchView": "Quels pointages",
+    "punchViews": {
+      "PENDING": "En attente de révision",
+      "APPROVED": "Approuvés",
+      "REJECTED": "Refusés"
+    },
+    "addPunch": "Ajouter un pointage",
+    "addPunchHelp": "Pour du temps travaillé qui n’a pas pu être pointé. Il attend ici sa révision comme tout pointage, et la personne en est informée.",
+    "noApprovedPunches": "Aucun pointage approuvé",
+    "noApprovedPunchesHelp": "Les pointages des deux dernières semaines s’affichent ici, pour que vous puissiez corriger une heure.",
+    "editTimes": "Modifier les heures",
+    "editTimesFor": "Modifier les heures de {{name}}",
+    "addClockOut": "Ajouter la sortie",
+    "stillOpen": "Toujours pointé",
+    "punchCorrected": "Enregistré. {{name}} a été informé du changement.",
+    "punchAdded": "Pointage ajouté. Il attend sa révision.",
+    "facilityTime": "Les heures sont dans le fuseau horaire de l’installation.",
+    "clockIn": "Entrée",
+    "clockOut": "Sortie",
+    "correctionHint": "La personne voit cette raison. Elle est conservée avec l’historique du pointage.",
+    "reapprovalNote": "Ce pointage était approuvé. Après un changement, il retourne en révision par quelqu’un d’autre.",
+    "person": "Personne",
+    "facility": "Installation",
+    "position": "Poste",
+    "noRejectedPunches": "Aucun pointage refusé",
+    "correctedByYou": "Vous avez modifié ce temps : quelqu’un d’autre l’approuve",
+    "whichClockIn": "Quelle heure d’entrée?",
+    "whichClockOut": "Quelle heure de sortie?",
+    "twiceHint": "On a reculé l’heure cette nuit-là, donc cette heure a eu lieu deux fois.",
+    "firstOccurrence": "La première ({{offset}}, avant le recul de l’heure)",
+    "secondOccurrence": "La deuxième ({{offset}}, après le recul de l’heure)"
   },
   "certs": {
     "title": "Certifications",
@@ -1473,7 +1590,9 @@
       "CALLBACK_PAY": "Minimum de rappel",
       "REPORTING_PAY": "Paie minimale de rappel au travail",
       "SCHEDULE_CHANGE_PREMIUM": "Prime pour changement d’horaire tardif",
-      "STANDBY_PAY": "Indemnité de disponibilité (garde)"
+      "STANDBY_PAY": "Indemnité de disponibilité (garde)",
+      "LEAVE_PAY": "Congé payé (types de congé de votre organisation)",
+      "REIMBURSEMENT": "Remboursement de dépenses (non imposable)"
     },
     "d": {
       "cpp": "Cotisations au RPC",
@@ -1778,10 +1897,25 @@
       "history": "Périodes envoyées",
       "status": {
         "SENT": "Envoyée",
-        "FAILED": "Refusée"
+        "FAILED": "Refusée",
+        "DOWNLOADED": "Téléchargé"
       },
       "demo": "Les connexions aux fournisseurs ne sont pas offertes dans la démo.",
-      "privateKeyPlaceholder": "Collez la clé privée PEM"
+      "privateKeyPlaceholder": "Collez la clé privée PEM",
+      "sentClaims_one": "Il comprenait {{count}} demande de remboursement, maintenant marquée payée.",
+      "sentClaims_other": "Il comprenait {{count}} demandes de remboursement, maintenant marquées payées.",
+      "alreadySent": "Cette période a déjà été envoyée à {{what}}. L’envoyer de nouveau pourrait payer les gens deux fois. Si {{what}} a refusé le fichier, ou si les heures ont été corrigées, sélectionnez Envoyer de nouveau.",
+      "sendAgain": "Envoyer de nouveau à {{what}}",
+      "fileClaims_one": "Ce fichier comprend {{count}} demande de remboursement. Une fois le fichier téléversé dans {{what}}, marquez-la remboursée pour que le prochain fichier l’exclue.",
+      "fileClaims_other": "Ce fichier comprend {{count}} demandes de remboursement. Une fois le fichier téléversé dans {{what}}, marquez-les remboursées pour que le prochain fichier les exclue.",
+      "markReimbursed": "Marquer remboursé",
+      "claimsMarked_one": "{{count}} demande marquée remboursée.",
+      "claimsMarked_other": "{{count}} demandes marquées remboursées.",
+      "putBack": "Non téléversé : remettre",
+      "claimsReleased_one": "{{count}} demande remise pour le prochain fichier.",
+      "claimsReleased_other": "{{count}} demandes remises pour le prochain fichier.",
+      "fileHolds_one": "Retient {{count}} demande de remboursement jusqu’à ce qu’elle soit marquée remboursée ou remise.",
+      "fileHolds_other": "Retient {{count}} demandes de remboursement jusqu’à ce qu’elles soient marquées remboursées ou remises."
     },
     "runKind": "Type de paie",
     "runKindHint": "Hors cycle : seulement les paiements ponctuels que vous ajoutez (une paie de primes, la paie finale, une correction), à côté de la paie régulière.",
@@ -1883,7 +2017,8 @@
       "roles": "Rôles",
       "departments": "Services",
       "integrations": "Intégrations",
-      "positions": "Postes"
+      "positions": "Postes",
+      "fields": "Champs du dossier"
     },
     "org": "Organisation",
     "orgHelp": "Votre personnel se connecte à {{host}}.",
@@ -1952,7 +2087,9 @@
       "CALLBACK_PAY": "Minimum de rappel",
       "REPORTING_PAY": "Paie minimale de rappel au travail",
       "SCHEDULE_CHANGE_PREMIUM": "Prime pour changement d’horaire tardif",
-      "STANDBY_PAY": "Indemnité de disponibilité (garde)"
+      "STANDBY_PAY": "Indemnité de disponibilité (garde)",
+      "LEAVE_PAY": "Congé payé (types de congé de votre organisation)",
+      "REIMBURSEMENT": "Remboursement de dépenses (non imposable)"
     },
     "calendar": "Calendrier scolaire",
     "calendarHelp": "Les jeunes ne peuvent pas travailler pendant les heures de classe les jours d’école. Ajoutez les périodes scolaires et les congés pour que les règles sachent quels jours comptent.",
@@ -2181,7 +2318,8 @@
     "added": "{{name}} a été ajouté à la section",
     "makeSteward": "Nommer délégué",
     "madeSteward": "{{name}} est maintenant délégué",
-    "search": "Rechercher par nom"
+    "search": "Rechercher par nom",
+    "membersHelp": "Le personnel que les RH ont indiqué comme membre du syndicat, et toutes les personnes déjà dans cette section locale. Les RH cochent « membre du syndicat » dans le dossier de la personne; c’est ce qui lui donne le menu Espace syndical."
   },
   "platform": {
     "home": "Accueil de la console Dev FH",
@@ -2500,10 +2638,13 @@
         "TOO_MANY_ROWS": "Plus de 2 000 lignes; importez le reste séparément.",
         "MANAGER_SELF": "Une personne ne peut pas relever d’elle-même.",
         "MANAGER_UNKNOWN": "Personne avec le courriel {{value}} dans le personnel ou le fichier.",
-        "MANAGER_CYCLE": "Les gestionnaires du fichier tournent en rond (en passant par {{value}})."
+        "MANAGER_CYCLE": "Les gestionnaires du fichier tournent en rond (en passant par {{value}}).",
+        "POOL_ROLE": "« {{value}} » est un rôle de piscine, et cette organisation n’a pas de piscine. Utilisez un de ses propres noms de rôle.",
+        "CUSTOM_FIELD_INVALID": "« {{value}} » n’est pas une valeur valide pour {{field}}."
       },
       "help_one": "Téléversez un CSV (depuis Excel ou Google Sheets : Fichier → Enregistrer sous / Télécharger → CSV). Chaque ligne est vérifiée avant toute création. Cette ville compte {{count}} poste reconnu.",
-      "help_other": "Téléversez un CSV (depuis Excel ou Google Sheets : Fichier → Enregistrer sous / Télécharger → CSV). Chaque ligne est vérifiée avant toute création. Cette ville compte {{count}} postes reconnus."
+      "help_other": "Téléversez un CSV (depuis Excel ou Google Sheets : Fichier → Enregistrer sous / Télécharger → CSV). Chaque ligne est vérifiée avant toute création. Cette ville compte {{count}} postes reconnus.",
+      "hrOnly": "Non importés : {{list}}. Ces champs du dossier sont réservés aux RH; les RH de la ville les remplissent dans l’application."
     },
     "account": "Votre compte",
     "accountHelp": "Clés d’accès pour la console Dev. Ajouter ou retirer une clé exige une connexion des 10 dernières minutes.",
@@ -3438,7 +3579,21 @@
     "readOnlyDescription": "Les heures supplémentaires offertes dans l’ordre prévu par votre convention collective : le moins d’heures imputées pendant la période d’abord, puis l’ancienneté. Lecture seule : les superviseurs consignent les appels et fixent la règle.",
     "whatCounts": "Ce qui compte comme imputé",
     "refusalsCount": "Offres acceptées, refusées et sans réponse",
-    "acceptedOnly": "Heures supplémentaires acceptées seulement"
+    "acceptedOnly": "Heures supplémentaires acceptées seulement",
+    "historyEmpty": "Rien d’inscrit pour cette période.",
+    "historyTitle": "Appels : {{name}}",
+    "void": "Annuler cette inscription",
+    "voidConfirm": "Annuler l’inscription",
+    "recordedBy": "Inscrit par {{name}}",
+    "voidReason": "Pourquoi cette inscription est-elle erronée?",
+    "history": "Historique",
+    "voidedBy": "Annulé par {{name}} : {{reason}}",
+    "takenBack": "Retiré",
+    "voidDone": "Annulée. L’ordre est mis à jour.",
+    "voidHelp": "Les délégués syndicaux peuvent voir cette raison. Pour corriger une inscription, annulez-la et inscrivez le bon appel.",
+    "voidedPill": "Annulé",
+    "historyHelp": "Tout ce qui a été inscrit depuis le {{date}}. Une inscription erronée est annulée, pas supprimée : elle reste ici, marquée, et ne compte plus.",
+    "historyFor": "Historique des appels pour {{name}}"
   },
   "brand": {
     "category": "FlexcityHeadquarters · Gestion de la main-d’œuvre",
@@ -4155,7 +4310,49 @@
       "LIFESAVING": "Société de sauvetage : Nager pour la vie",
       "YMCA": "Cours de natation YMCA",
       "CANSKATE": "Patinage Canada : Patinage Plus"
-    }
+    },
+    "campaignNameFr": "Nom en français",
+    "editCampaign": "Modifier la campagne",
+    "campaignSaved": "Campagne enregistrée",
+    "deleteCampaign": "Supprimer le brouillon",
+    "deleteCampaignTitle": "Supprimer {{name}}?",
+    "deleteCampaignHelp": "Le brouillon et ses groupes sont supprimés. Personne n’est encore inscrit, et les familles ne l’ont jamais vu.",
+    "campaignDeleted": "Brouillon supprimé",
+    "editSet": "Modifier le groupe",
+    "editSetOne": "Modifier {{name}}",
+    "editSetHelp_one": "{{count}} personne est inscrite : elle garde sa place. L’heure, le niveau, le lieu et les prix peuvent changer; les jours et les dates restent.",
+    "editSetHelp_other": "{{count}} personnes sont inscrites : elles gardent leur place. L’heure, le niveau, le lieu et les prix peuvent changer; les jours et les dates restent.",
+    "setSaved": "Groupe enregistré",
+    "removeSet": "Retirer",
+    "removeSetOne": "Retirer {{name}}",
+    "removeSetTitle": "Retirer {{name}}?",
+    "removeSetHelp": "Personne n’y est inscrit. Il disparaît tout de suite de la page d’inscription.",
+    "setRemoved": "Groupe retiré",
+    "lastDay": "Dernier jour",
+    "capacityEditHint": "Au moins {{count}} (déjà inscrits)",
+    "newLevel": "Nouveau niveau",
+    "editLevel": "Modifier le niveau",
+    "editLevelOne": "Modifier {{name}}",
+    "levelFormHelp": "L’inscription vérifie l’âge selon le niveau, et son ratio est la taille par défaut d’un nouveau groupe.",
+    "program": "Programme",
+    "programHint": "Les niveaux sont regroupés par programme, p. ex. Natation pour adultes.",
+    "levelName": "Nom du niveau",
+    "levelNameFr": "Nom en français",
+    "youngest": "Âge minimum",
+    "oldest": "Âge maximum",
+    "oldestHint": "Laissez vide pour aucune limite.",
+    "years": "Ans",
+    "monthsLabel": "Mois",
+    "ratioLabel": "Participants par moniteur",
+    "ratioHint": "Aussi la taille d’un nouveau groupe",
+    "durationLabel": "Durée du cours (minutes)",
+    "parentInWaterLabel": "Un parent est dans l’eau",
+    "levelActive": "Offert",
+    "levelActiveHelp": "Décochez pour le retirer : les nouveaux groupes ne peuvent plus l’utiliser; ceux qui l’utilisent déjà le gardent.",
+    "levelRetired": "Retiré",
+    "levelSaved": "Niveau enregistré",
+    "levelAdded": "Niveau ajouté",
+    "scheduleLocked": "Des personnes sont inscrites : les jours et les dates restent tels quels, car leur présence et ce qu’elles ont payé en dépendent. Ajoutez un nouveau groupe pour un nouvel horaire."
   },
   "members": {
     "title": "Services aux membres",
@@ -5404,7 +5601,8 @@
     "LIEU_SHORT": "{{name}} prend ou se fait payer plus de temps accumulé qu’il n’en a ({{hours}} heures). Vérifiez ses congés compensatoires et ses paiements.",
     "LIEU_NO_RATE": "{{name}} a des congés compensatoires à payer mais aucun taux horaire. Ajoutez son taux de rémunération.",
     "LIEU_EXPIRED": "{{name}} a {{hours}} heures supplémentaires accumulées depuis plus de {{months}} mois. Planifiez-les en congé ou payez-les.",
-    "LIEU_OWED": "{{name}} quitte avec {{hours}} heures supplémentaires accumulées. Payez-les sur sa dernière paie."
+    "LIEU_OWED": "{{name}} quitte avec {{hours}} heures supplémentaires accumulées. Payez-les sur sa dernière paie.",
+    "LEAVE_NO_RATE": "{{name}} n’a pas de taux de salaire pour le {{date}}; son {{leaveFr}} de ce jour n’a donc pas été payé dans cette paie. Ajoutez un taux et relancez-la."
   },
   "documents": {
     "title": "Documents",
@@ -6441,7 +6639,9 @@
       "departments_write": "Services : ajouter et modifier",
       "positions_write": "Postes : ajouter et modifier",
       "timeoff_write": "Congés : demander et annuler pour le personnel",
-      "timeoff_approve": "Congés : envoyer déjà approuvés"
+      "timeoff_approve": "Congés : envoyer déjà approuvés",
+      "customfields_write": "Champs du dossier : modifier les valeurs",
+      "customfields_read": "Champs du dossier (y compris ceux réservés aux RH)"
     },
     "allowedIps": "Seulement depuis ces adresses (facultatif)",
     "allowedIpsHint": "Adresses ou plages IP, séparées par des virgules. Laissez vide pour permettre toute adresse.",
@@ -8898,5 +9098,134 @@
     "until": "jusqu’en {{year}}",
     "name": "Nom (anglais)",
     "addTitle": "Ajouter un jour férié ou de fermeture"
+  },
+  "roleLabels": {
+    "profileAuto": "Automatique",
+    "profileNames": {
+      "PRIVATE": "Milieu de travail (Membre de l’équipe, Gestionnaire)",
+      "MUNICIPAL": "Municipal (Personnel de première ligne, Sur place)",
+      "AQUATIC": "Aquatique (Sauveteur / moniteur, Bord du bassin)"
+    },
+    "profiles": {
+      "PRIVATE": "de milieu de travail",
+      "MUNICIPAL": "municipaux",
+      "AQUATIC": "aquatiques"
+    },
+    "both": "Donnez le nom dans les deux langues, ou laissez les deux vides.",
+    "profile": "Termes par défaut",
+    "title": "Noms des rôles intégrés",
+    "saved": "Noms des rôles enregistrés.",
+    "wordsOnly": "Seuls les noms changent; ce que chaque rôle peut faire reste le même.",
+    "fr": "Français",
+    "help": "Votre organisation utilise les termes {{profile}} par défaut. Donnez à un rôle votre propre nom en anglais et en français; laissez les deux vides pour garder celui par défaut.",
+    "en": "Anglais",
+    "profileHint": "Automatique : termes de milieu de travail pour un employeur privé, termes aquatiques si vous avez des bassins ou un service aquatique, termes neutres dès que vous avez des services et qu’aucun n’est aquatique."
+  },
+  "roleNames": {
+    "PRIVATE": {
+      "STAFF": "Membre de l’équipe",
+      "UNION_STEWARD": "Délégué syndical",
+      "HEAD_LIFEGUARD": "Chef d’équipe",
+      "EMPLOYEE": "Employé",
+      "AQUATIC_SUPERVISOR": "Gestionnaire",
+      "HR_ADMIN": "Administration RH",
+      "FRONT_DESK": "Réception"
+    },
+    "MUNICIPAL": {
+      "HR_ADMIN": "Administration RH",
+      "FRONT_DESK": "Accueil",
+      "EMPLOYEE": "Employé (général)",
+      "AQUATIC_SUPERVISOR": "Superviseur",
+      "STAFF": "Personnel de première ligne",
+      "UNION_STEWARD": "Délégué syndical",
+      "HEAD_LIFEGUARD": "Chef d’équipe"
+    }
+  },
+  "customFields": {
+    "yes": "Oui",
+    "types": {
+      "BOOLEAN": "Oui ou non",
+      "TEXT": "Texte",
+      "NUMBER": "Nombre",
+      "CHOICE": "Choix",
+      "DATE": "Date"
+    },
+    "edit": "Modifier {{name}}",
+    "access": {
+      "MANAGER_MANAGER": "Les gestionnaires le voient et le modifient",
+      "HR_HR": "RH seulement",
+      "MANAGER_HR": "Les gestionnaires le voient; les RH le modifient"
+    },
+    "choiceValue": "Valeur",
+    "archived": "Archivé",
+    "title": "Champs du dossier",
+    "requiredLabel": "Obligatoire : il ne peut pas rester vide",
+    "key": "Clé",
+    "labelFr": "Libellé (français)",
+    "empty": "Aucun champ du dossier pour l’instant.",
+    "help": "Les champs propres à votre organisation dans le dossier de chaque personne, comme un numéro d’insigne, un deuxième numéro d’employé ou un centre de coûts. Chacun a un libellé en anglais et en français. Les champs réservés aux RH ne sont jamais montrés aux gestionnaires ni au soutien de FlexcityHeadquarters.",
+    "saved": "Champ enregistré.",
+    "type": "Type",
+    "addTitle": "Ajouter un champ du dossier",
+    "typeFixed": "Le type ne change plus une fois le champ créé.",
+    "required": "Obligatoire",
+    "addChoice": "Ajouter un choix",
+    "empty_value": "Non indiqué",
+    "keyHint": "Utilisée par les importations et l’API publique. Lettres minuscules, chiffres et _.",
+    "cardHelp": "Les renseignements propres à votre organisation sur cette personne.",
+    "hrOnly": "RH seulement",
+    "no": "Non",
+    "accessHint": "Les gestionnaires sont les superviseurs et gestionnaires dont le service comprend la personne.",
+    "archiveLabel": "Archivé : masqué des dossiers et de l’API; les valeurs sont conservées",
+    "editTitle": "Modifier un champ du dossier",
+    "none": "Non indiqué",
+    "missing": "Manquant",
+    "keyFixed": "La clé ne change plus une fois le champ créé.",
+    "label": "Libellé (anglais)",
+    "valuesSaved": "Champs du dossier enregistrés.",
+    "choices": "Choix",
+    "add": "Ajouter un champ",
+    "accessLabel": "Qui le voit et le modifie",
+    "cardTitle": "Champs du dossier"
+  },
+  "leaveTypes": {
+    "chains": {
+      "managerHr": "Son gestionnaire, puis les RH",
+      "default": "Son gestionnaire (comme pour les autres congés)",
+      "hr": "Les RH"
+    },
+    "title": "Types de congé",
+    "builtInHelp": "Un type intégré garde ses noms et son fonctionnement. Vous pouvez changer son code de paie et son ordre.",
+    "payCode": "Code d’exportation de paie (facultatif)",
+    "paid": "Payé",
+    "yearlyHoursHint": "Le droit de chaque personne, sauf si les RH en fixent un autre.",
+    "paidLabel": "Payé : les heures approuvées sont payées dans les paies et l’exportation de paie",
+    "chainLabel": "Qui approuve",
+    "builtIn": "Intégré",
+    "payCodeHint": "Le code de gains de votre fournisseur de paie pour ces heures. Vide : le code Congé payé des codes de paie.",
+    "addTitle": "Ajouter un type de congé",
+    "help": "Ce que les gens peuvent demander. Les types intégrés fonctionnent comme toujours. Ajoutez les vôtres, comme le deuil, le congé syndical ou la fonction de juré, avec des noms en anglais et en français.",
+    "protected": "Ne peut être refusé sans motif",
+    "carryOverHint": "Laissez vide pour aucune limite.",
+    "saved": "Enregistré.",
+    "edit": "Modifier {{name}}",
+    "balanceLabel": "A un solde dans les soldes de congé",
+    "name": "Nom (anglais)",
+    "add": "Ajouter un type de congé",
+    "carryOver": "Heures reportées au maximum",
+    "yearly": "{{hours}} h par année",
+    "unpaid": "Non payé",
+    "payCodeShown": "code {{code}}",
+    "yearlyHours": "Heures par année",
+    "protectedLabel": "Protégé : un refus exige un motif écrit",
+    "steps": {
+      "MANAGER": "son gestionnaire",
+      "HR": "les RH"
+    },
+    "balance": "A un solde",
+    "nameFr": "Nom (français)",
+    "archived": "Archivé",
+    "archiveLabel": "Archivé : plus offert; les demandes passées le gardent",
+    "editTitle": "Modifier un type de congé"
   }
 }
