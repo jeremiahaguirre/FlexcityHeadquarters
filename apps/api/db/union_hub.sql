@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS union_hub.member_access (
   PRIMARY KEY (local_id, user_id)
 );
 
--- A member who comes to manage staff in the employer's app is suspended (Jeremiah's decision on
+-- A member who comes to manage staff in the employer's app is suspended (the owner's decision on
 -- SEC-23): no hub access until a steward reinstates them, which they can only do once the person no
 -- longer manages staff. Set by the triggers below when the role changes, and by the hub service on
 -- each request (services/union/unionHub.ts) for anyone it finds managing staff.
@@ -176,7 +176,8 @@ $$ SELECT ARRAY[
     'winter.records'
   ]::text[] $$;
 
-CREATE OR REPLACE FUNCTION union_hub.manages_staff(p_user uuid) RETURNS boolean
+-- Whether someone manages staff, in any organization: for the triggers and the operator script only.
+CREATE OR REPLACE FUNCTION union_hub.manages_staff_any(p_user uuid) RETURNS boolean
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS
 $$ SELECT EXISTS (
      SELECT 1 FROM public."User" u
@@ -185,15 +186,23 @@ $$ SELECT EXISTS (
              OR EXISTS (SELECT 1 FROM public."DepartmentManager" dm WHERE dm."userId" = u.id)
              OR EXISTS (SELECT 1 FROM public."UserCustomRole" ucr JOIN public."CustomRole" cr ON cr.id = ucr."customRoleId"
                          WHERE ucr."userId" = u.id AND cr.permissions && union_hub.supervisory_permissions()))) $$;
+REVOKE ALL ON FUNCTION union_hub.manages_staff_any(uuid) FROM PUBLIC;
+
+-- The same, for the hub service on each request (unionHub.ts): only for someone in the organization
+-- whose local it is serving (app.tenant_id), like staff_directory, so the hub role can't ask about
+-- anyone in another organization.
+CREATE OR REPLACE FUNCTION union_hub.manages_staff(p_user uuid) RETURNS boolean
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS
+$$ SELECT union_hub.manages_staff_any(p_user) AND EXISTS (
+     SELECT 1 FROM public."User" u WHERE u.id = p_user AND u."tenantId" = nullif(current_setting('app.tenant_id', true), '')::uuid) $$;
 REVOKE ALL ON FUNCTION union_hub.manages_staff(uuid) FROM PUBLIC;
--- The hub service applies the same rule on each request (unionHub.ts).
 GRANT EXECUTE ON FUNCTION union_hub.manages_staff(uuid) TO flexcity_union;
 
 CREATE OR REPLACE FUNCTION union_hub.suspend_managers(p_users uuid[]) RETURNS void
   LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public AS
 $$ WITH s AS (
      UPDATE union_hub.member_access m SET suspended_at = now(), suspended_reason = 'manages_staff'
-      WHERE m.user_id = ANY (p_users) AND m.suspended_at IS NULL AND union_hub.manages_staff(m.user_id)
+      WHERE m.user_id = ANY (p_users) AND m.suspended_at IS NULL AND union_hub.manages_staff_any(m.user_id)
       RETURNING m.local_id, m.user_id)
    INSERT INTO union_hub.access_log (local_id, user_id, action) SELECT local_id, user_id, 'suspendedManagesStaff' FROM s $$;
 REVOKE ALL ON FUNCTION union_hub.suspend_managers(uuid[]) FROM PUBLIC;

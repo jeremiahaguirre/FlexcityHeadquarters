@@ -268,12 +268,14 @@ async function stewardsTakeTurns(c: pg.PoolClient, localId: string) {
 
 /**
  * Refuses a change that would leave the local with no working steward other than `userId`: one still
- * on the staff, since withLocal refuses anyone who isn't.
+ * on the staff, not suspended and not managing staff, since withLocal refuses anyone else. A suspended
+ * steward can't act, so they don't count (review of #170).
  */
 async function keepAStewardWithout(c: pg.PoolClient, localId: string, userId: string) {
   const others = await c.query(
     `SELECT 1 FROM union_hub.member_access m JOIN union_hub.staff_directory d ON d.id = m.user_id
-      WHERE m.local_id = $1 AND m.is_steward AND m.user_id <> $2 FOR UPDATE OF m`,
+      WHERE m.local_id = $1 AND m.is_steward AND m.user_id <> $2 AND m.suspended_at IS NULL AND NOT union_hub.manages_staff(m.user_id)
+      FOR UPDATE OF m`,
     [localId, userId],
   );
   if (!others.rowCount) throw conflict('LAST_STEWARD', 'The local needs at least one other steward first.');

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -283,7 +284,7 @@ describe('stewards: who counts, taking turns, who is flagged (SEC-23, review of 
   });
 });
 
-describe('members who come to manage staff are suspended (SEC-23, Jeremiah’s decision)', () => {
+describe('members who come to manage staff are suspended (SEC-23, the owner’s decision)', () => {
   const members = (l: string) => `/api/union/locals/${l}/members`;
   const q = async (sql: string, params: unknown[] = []) => {
     const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
@@ -358,6 +359,52 @@ describe('members who come to manage staff are suspended (SEC-23, Jeremiah’s d
     expect((await call(steward).post(`${members(local)}/${promoted.id}/reinstate`, {})).status).toBe(204);
     expect((await call(promoted.tok).get(`/api/union/locals/${local}/threads`)).status).toBe(200);
     expect(await logged(local, promoted.id, 'reinstated')).toBe(1);
+  });
+
+  it('a suspended steward doesn’t count as the other steward: the last working one stays (review of #170)', async () => {
+    const l = await newLocal('Local 910');
+    const b = await staffer('Suspstewardb');
+    await q('INSERT INTO union_hub.member_access (local_id, user_id, is_steward) VALUES ($1, $2, true)', [l, b.id]);
+    // The employer makes B a supervisor for a moment, then changes it back: B stays suspended.
+    await owner.user.update({ where: { id: b.id }, data: { roles: ['AQUATIC_SUPERVISOR'] } });
+    await owner.user.update({ where: { id: b.id }, data: { roles: ['STAFF'] } });
+    expect(await suspendedAt(l, b.id)).not.toBeNull();
+    const self = await call(steward).del(`${members(l)}/${t.users[0]!.id}`);
+    expect([self.status, self.body.code]).toEqual([409, 'LAST_STEWARD']);
+    const demoted = await call(steward).post(members(l), { userId: t.users[0]!.id, isSteward: false });
+    expect([demoted.status, demoted.body.code]).toEqual([409, 'LAST_STEWARD']);
+  });
+
+  it('the operator can reinstate a suspended steward who no longer manages staff, and it is logged', async () => {
+    const [l] = await q('INSERT INTO union_hub.local (tenant_id, name, kek_id) VALUES ($1, $2, $3) RETURNING id', [t.tenant.id, 'Local 920', 'local:920']);
+    const only = await staffer('Onlysteward');
+    await q('INSERT INTO union_hub.member_access (local_id, user_id, is_steward) VALUES ($1, $2, true)', [l.id, only.id]);
+    await owner.user.update({ where: { id: only.id }, data: { roles: ['AQUATIC_SUPERVISOR'] } });
+    const admin = (...args: string[]) => execFileSync(process.execPath, ['scripts/union-admin.mjs', ...args], { env: { ...process.env, DATABASE_URL: process.env.DATABASE_URL }, stdio: 'pipe' }).toString();
+    // While they still manage staff, the script refuses.
+    expect(() => admin('reinstate', l.id, `onlysteward@xi.test`)).toThrow();
+    await owner.user.update({ where: { id: only.id }, data: { roles: ['STAFF'] } });
+    expect((await call(only.tok).get(`/api/union/locals/${l.id}/threads`)).body.code).toBe('UNION_SUSPENDED');
+    expect(admin('reinstate', l.id, `onlysteward@xi.test`)).toContain('reinstated');
+    expect((await call(only.tok).get(`/api/union/locals/${l.id}/threads`)).status).toBe(200);
+    expect(await logged(l.id, only.id, 'reinstatedByOperator')).toBe(1);
+  });
+
+  it('the hub role can’t ask whether someone in another organization manages staff', async () => {
+    await owner.user.update({ where: { id: other.users[0]!.id }, data: { roles: ['AQUATIC_SUPERVISOR'] } });
+    const hub = new pg.Client({ connectionString: process.env.UNION_DATABASE_URL });
+    await hub.connect();
+    try {
+      const ask = async () => (await hub.query('SELECT union_hub.manages_staff($1) AS m', [other.users[0]!.id])).rows[0].m;
+      expect(await ask()).toBe(false);
+      await hub.query(`SELECT set_config('app.tenant_id', $1, false)`, [t.tenant.id]);
+      expect(await ask()).toBe(false);
+      await hub.query(`SELECT set_config('app.tenant_id', $1, false)`, [other.tenant.id]);
+      expect(await ask()).toBe(true);
+    } finally {
+      await hub.end();
+      await owner.user.update({ where: { id: other.users[0]!.id }, data: { roles: ['STAFF'] } });
+    }
   });
 
   it('someone who manages staff isn’t added', async () => {
