@@ -194,7 +194,7 @@ personal phone is open (D-33).
 | FH support visit | Read-only, at most 30 minutes and never past the city's grant (`apps/api/src/services/platform/support.ts:19,34`); cookie `fh_support`, path `/api/auth/support` (`apps/api/src/routes/support.ts:19-20`); every page audited (`apps/api/src/auth/middleware.ts:176`) | Unchanged | - | Logout clears the cookie only; the visit's own end time still holds (`apps/api/src/routes/support.ts:63-68`) |
 | Kiosk tablet | Device secret, SHA-256 stored, in the `fh_kiosk` cookie, path `/api/kiosk`, 400 days, until someone with `timeclock.review` unpairs it (`apps/api/src/routes/kiosk.ts:142-145`, `apps/api/src/routes/kiosk.ts:67`) | **Pending (D-38):** keeps its device sign-in | D-18d (re-pairing interval; recommended: no forced expiry, show last-seen) | Reduced assurance by design: a punch only, no session |
 | Union Hub | Same access token as the organization, checked by the main API on each request (`apps/api/src/unionApp.ts:35`, `apps/api/src/lib/unionAccess.ts:71`) | Follows the organization's | - | - |
-| Single sign-on | Ends in a normal organization session; the IdP session isn't followed and there is no back-channel or SAML logout (`apps/api/src/routes/sso.ts:62-85`) | - | D-18 | - |
+| Single sign-on | Ends in a normal organization session; the IdP session isn't followed and there is no back-channel or SAML logout (`apps/api/src/routes/sso.ts:77-100`) | - | D-18 | - |
 | GitHub Pages demo | No server session: the demo answers from sample data in the page (`apps/web/src/lib/demoApi.ts`) | n/a | - | - |
 
 Credential and factor changes: a password reset ends every session (`apps/api/src/routes/auth.ts:301-303`).
@@ -328,7 +328,7 @@ those the file names in `requirePermission(...)` or checks inline.
 | `apps/api/src/routes/shiftTemplates.ts` | org | schedule.templates, tenant.configure | |
 | `apps/api/src/routes/signup.ts` | public, org | bookings.manage, members.manage | |
 | `apps/api/src/routes/sms.ts` | org | none (own text number) | |
-| `apps/api/src/routes/sso.ts` | public (sign-in), org | tenant.configure for the whole organization to read (`requireWholeOrganization`); HR_ADMIN for the whole organization, recent sign-in and a second factor to change or remove (`apps/api/src/routes/sso.ts:147-151`) | 2.4 |
+| `apps/api/src/routes/sso.ts` | public (sign-in), org | tenant.configure for the whole organization to read (`requireWholeOrganization`); HR_ADMIN for the whole organization, recent sign-in and a second factor to change or remove (`apps/api/src/routes/sso.ts:149-153`) | 2.4 |
 | `apps/api/src/routes/staff.ts` | org | billing.manage, certs.verify, discipline.write, positions.manage, users.read, users.scheduling, users.write |  Adds `union.hub` to `/api/me` for the menu (`apps/api/src/routes/staff.ts:84`), not a check. Correcting or removing a pay rate (`apps/api/src/routes/staff.ts:786,819`) needs `users.write` and the person in scope, never your own, and is refused in a paid period |
 | `apps/api/src/routes/support.ts` | public (code exchange), org | tenant.configure | |
 | `apps/api/src/routes/surveys.ts` | org | surveys.department, surveys.manage, surveys.respond, tenant.configure | |
@@ -366,7 +366,7 @@ those the file names in `requirePermission(...)` or checks inline.
   KMS).
 - **Key separation (gap).** One `JWT_SECRET` serves six purposes:
   - access tokens (`apps/api/src/auth/tokens.ts:40`);
-  - SSO state (`apps/api/src/services/auth/sso.ts:34`);
+  - SSO state (`apps/api/src/services/auth/sso.ts:35`);
   - sign-in codes (`apps/api/src/services/auth/mfaCodes.ts:23`);
   - text-number codes (`apps/api/src/routes/sms.ts:21`);
   - brute-force network ids (`apps/api/src/auth/bruteForce.ts:107`);
@@ -384,7 +384,7 @@ ES256 token-signing keys don't exist at FH.
 | Union local KEK | Wraps that local's data keys (union messages, `apps/api/src/services/union/unionHub.ts:121`) | KMS `SYMMETRIC_DEFAULT` | KMS, one per local, created by operations (`apps/api/db/union_hub.sql:24`); not in Terraform | Not set in code or Terraform (gap) |
 | Record data keys | Seal SINs, bank accounts, documents, narratives, résumés, Trust evidence | AES-256-GCM, 96-bit random IV, AAD (`apps/api/src/services/crypto/envelope.ts:29-52`) | Wrapped beside the record | A new key for every seal |
 | Conversation data keys | Seal messages and files | AES-256-GCM, a fresh IV per part (`apps/api/src/services/messaging/crypto.ts:38-51`) | Wrapped on the conversation | One per conversation, never rotated (gap) |
-| `JWT_SECRET` | The six purposes above; HS256 for tokens | HMAC-SHA-256, at least 32 characters (`apps/api/src/config.ts:59`) | Secrets Manager, injected as an environment variable | Only as an incident action. Rotating it ends every access token (`apps/api/src/auth/tokens.ts:40`); voids SSO sign-ins, sign-in codes and text-number codes in progress (`apps/api/src/services/auth/sso.ts:34`, `apps/api/src/services/auth/mfaCodes.ts:23`, `apps/api/src/routes/sms.ts:21`); makes every stored known-network id unrecognisable, so each person's next sign-in looks new (`apps/api/src/auth/bruteForce.ts:107`); and breaks unsubscribe links already sent ([docs/COMPLIANCE.md](docs/COMPLIANCE.md)) |
+| `JWT_SECRET` | The six purposes above; HS256 for tokens | HMAC-SHA-256, at least 32 characters (`apps/api/src/config.ts:59`) | Secrets Manager, injected as an environment variable | Only as an incident action. Rotating it ends every access token (`apps/api/src/auth/tokens.ts:40`); voids SSO sign-ins, sign-in codes and text-number codes in progress (`apps/api/src/services/auth/sso.ts:35`, `apps/api/src/services/auth/mfaCodes.ts:23`, `apps/api/src/routes/sms.ts:21`); makes every stored known-network id unrecognisable, so each person's next sign-in looks new (`apps/api/src/auth/bruteForce.ts:107`); and breaks unsubscribe links already sent ([docs/COMPLIANCE.md](docs/COMPLIANCE.md)) |
 | Password and kiosk PIN hashes | Sign-in | scrypt at Node's default cost, 16-byte salt, 64-byte key (`apps/api/src/auth/tokens.ts:151-155`); no pepper | Database | Not re-hashed when parameters change (gap; WP-16) |
 | Bearer secrets (refresh, console, kiosk, calendar, API keys, invitation links) | Sessions and links | 192 to 256 random bits, stored as SHA-256 | Database (hash only) | Per secret: rotation or expiry in 2.4 and 2.5 |
 | Webhook signing secrets | Signing deliveries | HMAC-SHA-256 (`apps/api/src/services/integrations/signing.ts`) | Sealed with the city's key | A rotation keeps the previous secret for an overlap |
@@ -400,7 +400,7 @@ parties it talks to. Microsoft Entra ID signs ID tokens with RS256, SAML IdPs si
 RSA-SHA256, Windows Hello passkeys are usually RS256, and banks hold RSA PGP keys. Today FH accepts:
 
 - passkeys with EdDSA, ES256, ES512, PS256/384/512, RS256/384/512 and RS1 (`apps/api/src/services/auth/passkeys.ts:57-58`);
-- SAML signatures with no restriction of FH's own: the library's RSA-SHA1/256/512 defaults apply (`apps/api/src/services/auth/sso.ts:300-318`);
+- SAML signatures with no restriction of FH's own: the library's RSA-SHA1/256/512 defaults apply (`apps/api/src/services/auth/sso.ts:303-321`);
 - the SSH library's default lists, since FH sets none (`apps/api/src/services/payroll/bankLink.ts:77-88`): they include `ssh-rsa` (SHA-1) host keys, AES-CTR ciphers and `hmac-sha1`.
 
 The recommended answer to D-22 keeps RS256, RSA-SHA256 and RSA PGP as listed exceptions and removes
@@ -438,7 +438,7 @@ allows all outbound traffic; D-30).
 | Postgres, LISTEN and worker lock | Same | One connection each, no connect timeout (gap) | - | - |
 | AWS KMS | IAM task role | SDK defaults | SDK defaults | The request fails |
 | AWS Secrets Manager | IAM execution role | At task start only | - | The task doesn't start |
-| City identity provider (OIDC discovery, token, JWKS; SAML) | **city**; client secret sealed with the city's key, PKCE, issuer pinned (`apps/api/src/services/auth/sso.ts:155-218`) | No cap; a new connection per call | 8 s and 1 MB per call, no retry (`apps/api/src/services/auth/sso.ts:115`); JWKS cached 10 minutes | Sign-in refused with an SSO error code |
+| City identity provider (OIDC discovery, token, JWKS; SAML) | **city**; client secret sealed with the city's key, PKCE, issuer pinned (`apps/api/src/services/auth/sso.ts:158-221`) | No cap; a new connection per call | 8 s and 1 MB per call, no retry (`apps/api/src/services/auth/sso.ts:118`); JWKS cached 10 minutes | Sign-in refused with an SSO error code |
 | City webhooks | **city**; HMAC signature | Worker queue, one run per city per worker | 10 s per delivery by default (`apps/api/src/config.ts:41`), up to 8 tries with back-off, redirects not followed | Endpoint disabled after 20 failures in a row (`apps/api/src/config.ts:40`) |
 | City bank (SFTP) | **city**; SSH key, pinned host key (`apps/api/src/services/payroll/bankLink.ts:81-88`) | One per send | 20 s handshake, keepalive every 10 s (3 missed ends it), and 5 minutes for the whole upload, after which the connection is destroyed (`apps/api/src/services/payroll/bankLink.ts:83,118-132`) | - |
 | ADP, Dayforce, Wagepoint | **city** credentials (client secret, ADP client certificate, Wagepoint API key), sealed | One per send | 30 s of socket inactivity, no total deadline (`apps/api/src/services/payroll/providers.ts:79-84`) | - |
@@ -522,7 +522,7 @@ API container is the boundary (target 15.2.5: gap).
 
 | Component (`apps/api/package.json`) | Why it is risky | Where it is used |
 | :--- | :--- | :--- |
-| `@node-saml/node-saml` 5.2.0 | Parses and checks XML signatures from city IdPs | `apps/api/src/services/auth/sso.ts:300-347` |
+| `@node-saml/node-saml` 5.2.0 | Parses and checks XML signatures from city IdPs | `apps/api/src/services/auth/sso.ts:303-350` |
 | `openpgp` 6.3.2 | Parses keys a city pastes in | `apps/api/src/services/payroll/bankLink.ts:51,63` |
 | `ssh2` 1.17.0 | Talks to bank servers | `apps/api/src/services/payroll/bankLink.ts:77-88` |
 | `pdfkit` | Decodes an uploaded PNG signature into a PDF | `apps/api/src/services/privacy/consentCertificate.ts`, `apps/api/src/services/privacy/recordsPdf.ts`, `apps/api/src/services/trust/exports.ts` |
@@ -539,7 +539,7 @@ API container is the boundary (target 15.2.5: gap).
 | Application output | Errors cut to their code and first line, no request data (`apps/api/src/lib/log.ts:9-22`) | CloudWatch log groups `aws_cloudwatch_log_group.svc` for api, worker, web and migrate, 90 days, KMS-encrypted (`ops/terraform/compute.tf:9-14`) | No line per denied request (gap, WP-10b) |
 | Union Hub output | The separate hub's output, the same lines as the API's (`apps/api/src/lib/log.ts:9-22`) | `aws_cloudwatch_log_group.union`, only with `union_hub_separate`, 90 days, KMS-encrypted under the logs key (`ops/terraform/union.tf:155-160`) | - |
 | Database | Slow statements and errors (`ops/terraform/database.tf:25`) | `aws_cloudwatch_log_group.postgresql`, `db_log_retention_days` (default 30, `ops/terraform/variables.tf:121-124`) | - |
-| City audit log | `AuditLog` rows (`apps/api/prisma/schema.prisma:1603`): sign-in email changes requested and confirmed (`user.email_change_requested`, `user.email_change_confirmed`, `apps/api/src/services/people/emailChange.ts:68,79`), bank sends resolved by hand and results that arrive after one (`payroll.bank.resolved`, `payroll.bank.late_result`, `apps/api/src/routes/payroll.ts:291,234`), sign-in locks and address blocks (`apps/api/src/routes/auth.ts:144,152,182`), single sign-on and refusals, `SSO_LINK_FIRST` included (`apps/api/src/services/auth/sso.ts:391,395`), codes (`apps/api/src/routes/mfaCodes.ts:126,136`), passkeys added and removed, with how many other sessions ended (`apps/api/src/routes/passkeys.ts:189,231`), password changes with the same count (`apps/api/src/routes/staff.ts:149`), each support-visit page (`apps/api/src/auth/middleware.ts:176`), and business changes | Postgres, under RLS, for the life of the account | Successful sign-ins, session start and end, refresh-token reuse and denied requests aren't recorded (WP-10); no request id or address column |
+| City audit log | `AuditLog` rows (`apps/api/prisma/schema.prisma:1603`): sign-in email changes requested and confirmed (`user.email_change_requested`, `user.email_change_confirmed`, `apps/api/src/services/people/emailChange.ts:68,79`), bank sends resolved by hand and results that arrive after one (`payroll.bank.resolved`, `payroll.bank.late_result`, `apps/api/src/routes/payroll.ts:291,234`), sign-in locks and address blocks (`apps/api/src/routes/auth.ts:144,152,182`), single sign-on and refusals, `SSO_LINK_FIRST` included (`apps/api/src/services/auth/sso.ts:407,411`), codes (`apps/api/src/routes/mfaCodes.ts:126,136`), passkeys added and removed, with how many other sessions ended (`apps/api/src/routes/passkeys.ts:189,231`), password changes with the same count (`apps/api/src/routes/staff.ts:149`), each support-visit page (`apps/api/src/auth/middleware.ts:176`), and business changes | Postgres, under RLS, for the life of the account | Successful sign-ins, session start and end, refresh-token reuse and denied requests aren't recorded (WP-10); no request id or address column |
 | Dev console audit | `PlatformAudit` rows (`apps/api/prisma/schema.prisma:1860`), including console locks (`apps/api/src/routes/platform/auth.ts:55-63`) | Postgres | Same as above |
 | Union Hub | `union_hub.access_log` (`apps/api/db/union_hub.sql:66-72`), written on each hub action (`apps/api/src/services/union/unionHub.ts:104`) | Postgres, append-only for the hub role (`apps/api/db/union_hub.sql:74`) | No address or request id; nobody reads it in the app |
 | Metrics | Sign-in failures, locks and blocks (`apps/api/src/lib/metrics.ts`) | `/metrics` with `METRICS_TOKEN` (`apps/api/src/routes/observability.ts:41-43`) | Alerts in [docs/SECURITY-OPERATIONS.md](docs/SECURITY-OPERATIONS.md) aren't deployed yet |
