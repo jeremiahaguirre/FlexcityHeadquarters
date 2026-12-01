@@ -16,6 +16,7 @@ import { authOf, requireFeature, requirePermission, requireWholeOrganization } f
 import { allow } from '../auth/rateLimit.js';
 import { type Tx, audit, withTenant } from '../lib/db.js';
 import { HttpError, conflict, invalid, notFound } from '../lib/errors.js';
+import { assertMayTake } from '../services/programs/sales.js';
 import { notify, usersWithPermission } from '../services/notifications/notifier.js';
 import { ageInMonths, fitsAge } from '../services/programs/levels.js';
 import { sessionDates } from '../services/lessons/lessons.js';
@@ -485,6 +486,7 @@ signupRouter.post(
   h(async (req, res) => {
     const a = authOf(req);
     const { paymentMethod } = z.object({ paymentMethod: z.enum(['CASH', 'DEBIT', 'CREDIT', 'ON_ACCOUNT', 'COMPLIMENTARY']) }).parse(req.body);
+    assertMayTake(a, paymentMethod);
     await withTenant(a.tenantId, async (tx) => {
       const id = uuid.parse(req.params.id);
       // One payment per spot: two desks taking it at once wait here, and the second finds it paid.
