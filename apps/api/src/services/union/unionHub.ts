@@ -61,6 +61,7 @@ export class UnionHub {
    */
   async addMember(tenantId: string, localId: string, stewardId: string, userId: string, isSteward: boolean) {
     return this.withLocal(localId, stewardId, async function addMember(c) {
+      await stewardsTakeTurns(c, localId);
       const me = await c.query('SELECT is_steward FROM union_hub.member_access WHERE local_id = $1 AND user_id = $2', [localId, stewardId]);
       if (!me.rows[0]?.is_steward) throw forbidden('Only stewards can add members.');
       const person = await c.query<{ union_member: boolean }>('SELECT union_member FROM union_hub.staff_directory WHERE id = $1', [userId]);
@@ -84,6 +85,7 @@ export class UnionHub {
    */
   async removeMember(tenantId: string, localId: string, stewardId: string, userId: string) {
     return this.withLocal(localId, stewardId, async function removeMember(c) {
+      await stewardsTakeTurns(c, localId);
       const me = await c.query('SELECT is_steward FROM union_hub.member_access WHERE local_id = $1 AND user_id = $2', [localId, stewardId]);
       if (!me.rows[0]?.is_steward) throw forbidden('Only stewards can remove members.');
       await keepAStewardWithout(c, localId, userId);
@@ -214,12 +216,20 @@ export class UnionHub {
 }
 
 /**
+ * Changes to a local's members take turns: one lock per local, taken before anything is read. So the
+ * caller's own steward status is read after any change that was waiting ahead of it (a steward just
+ * removed can't then remove someone), and two stewards removing each other get a 403 or 409, not a
+ * deadlock.
+ */
+async function stewardsTakeTurns(c: pg.PoolClient, localId: string) {
+  await c.query('SELECT 1 FROM pg_advisory_xact_lock(hashtext($1))', [`union-stewards:${localId}`]);
+}
+
+/**
  * Refuses a change that would leave the local with no working steward other than `userId`: one still
- * on the staff, since withLocal refuses anyone who isn't. Changes to a local's stewards take turns
- * (one lock per local, taken first), so two stewards removing each other get a 409, not a deadlock.
+ * on the staff, since withLocal refuses anyone who isn't.
  */
 async function keepAStewardWithout(c: pg.PoolClient, localId: string, userId: string) {
-  await c.query('SELECT 1 FROM pg_advisory_xact_lock(hashtext($1))', [`union-stewards:${localId}`]);
   const others = await c.query(
     `SELECT 1 FROM union_hub.member_access m JOIN union_hub.staff_directory d ON d.id = m.user_id
       WHERE m.local_id = $1 AND m.is_steward AND m.user_id <> $2 FOR UPDATE OF m`,

@@ -232,6 +232,36 @@ describe('stewards: who counts, taking turns, who is flagged (SEC-23, review of 
     }
   });
 
+  it('a steward removed while their own removal of someone was waiting can’t then remove them (review of #159)', async () => {
+    const b = await staffer('Waitingb');
+    const c = await staffer('Waitingc');
+    const bTok = await signAccessToken({ sub: b.id, tid: t.tenant.id, roles: ['STAFF', 'UNION_STEWARD'] });
+    const l = await newLocal('Local 750', [t.users[0]!.id, b.id, c.id]);
+    // Another change to this local is under way: both removals wait for it.
+    const holder = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await holder.connect();
+    await holder.query('BEGIN');
+    await holder.query('SELECT 1 FROM pg_advisory_xact_lock(hashtext($1))', [`union-stewards:${l}`]);
+    const first = call(steward).del(`${members(l)}/${b.id}`).then((r) => r.status);
+    await new Promise((r) => setTimeout(r, 300));
+    const second = call(bTok).del(`${members(l)}/${t.users[0]!.id}`).then((r) => r.status);
+    await new Promise((r) => setTimeout(r, 300));
+    await holder.query('COMMIT');
+    await holder.end();
+    // Whichever ran second found its caller already removed.
+    expect([await first, await second].sort()).toEqual([204, 403]);
+    expect(await stewardsOf(l)).toHaveLength(2);
+  });
+
+  it('a steward can make a co-steward an ordinary member again', async () => {
+    const co = await staffer('Demoted');
+    const l = await newLocal('Local 760', [t.users[0]!.id, co.id]);
+    expect((await call(steward).post(members(l), { userId: co.id, isSteward: false })).status).toBe(204);
+    const dir = (await call(steward).get(`/api/union/locals/${l}/directory`)).body as Array<{ id: string; member: boolean; isSteward: boolean }>;
+    expect(dir.find((p) => p.id === co.id)).toMatchObject({ member: true, isSteward: false });
+    expect(await stewardsOf(l)).toEqual([t.users[0]!.id]);
+  });
+
   it('flags department managers and people whose custom role acts on others, not other custom roles', async () => {
     const l = await newLocal('Local 800', [t.users[0]!.id]);
     const manager = await staffer('Deptmgr');
