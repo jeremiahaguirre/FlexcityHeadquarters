@@ -33,6 +33,33 @@ export function leastPrivilegeProblems(f: RoleFacts): string[] {
   return out;
 }
 
+/** Whether the role connecting with `url` is a member of `role` (directly or through another role). */
+async function isMemberOf(url: string, role: string): Promise<boolean> {
+  const c = new pg.Client({ connectionString: url });
+  await c.connect();
+  try {
+    const r = await c.query<{ member: boolean }>(`SELECT pg_has_role(current_user, $1::name, 'MEMBER') AS member`, [role]);
+    return r.rows[0]!.member;
+  } finally {
+    await c.end();
+  }
+}
+
+/**
+ * Both runtime roles (review of #61): the app role (APP_DATABASE_URL), which every city's request
+ * runs as, and FH's platform role (PLATFORM_DATABASE_URL: Dev console, billing, the worker). Each
+ * must be least-privilege, they must be different roles, and the app role must not be a member of
+ * the platform role, or it would reach the platform tables it is kept from (SEC-35).
+ */
+export async function runtimeRoleProblems(appUrl: string, platformUrl: string): Promise<{ app: RoleFacts; platform: RoleFacts; problems: string[] }> {
+  const app = await roleFacts(appUrl);
+  const platform = await roleFacts(platformUrl);
+  const problems = [...leastPrivilegeProblems(app), ...leastPrivilegeProblems(platform).map((p) => `PLATFORM_DATABASE_URL: ${p}`)];
+  if (app.role === platform.role) problems.push(`PLATFORM_DATABASE_URL uses the app’s own role ${app.role}`);
+  else if (await isMemberOf(appUrl, platform.role)) problems.push(`${app.role} (APP_DATABASE_URL) is a member of the platform role ${platform.role}`);
+  return { app, platform, problems };
+}
+
 export async function assertLeastPrivilege(name: string, url: string, production: boolean) {
   const problems = leastPrivilegeProblems(await roleFacts(url));
   if (!problems.length) return;

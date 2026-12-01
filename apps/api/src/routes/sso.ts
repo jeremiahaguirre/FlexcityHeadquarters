@@ -1,14 +1,16 @@
 /**
  * Single sign-on routes. The sign-in ones run before anyone is signed in
- * (mounted with resolveTenant); the settings ones need tenant.configure.
+ * (mounted with resolveTenant); the settings ones need tenant.configure to look, and an HR
+ * administrator for the whole organization to change.
  */
 import { addressKey } from '../lib/address.js';
 import express, { Router } from 'express';
 import { z } from 'zod';
 import { appUrl, consumeAuthToken } from '../auth/authTokens.js';
-import { authOf, requirePermission, requireRecentAuth, requireModule, requireWholeOrganization } from '../auth/middleware.js';
+import { authOf, RECENT_AUTH_MS, requirePermission, requireRecentAuth, requireModule, requireWholeOrganization } from '../auth/middleware.js';
 import { allow } from '../auth/rateLimit.js';
-import { epochSeconds, issueRefreshToken, signAccessToken } from '../auth/tokens.js';
+import { isWholeOrgHrAdmin } from '../auth/roles.js';
+import { asSsoStrength, epochSeconds, issueRefreshToken, liveSession, signAccessToken } from '../auth/tokens.js';
 import { audit, withTenant } from '../lib/db.js';
 import { HttpError } from '../lib/errors.js';
 import { checkIssuerHost, checkIssuerUrl, connectionFor, finishSso, samlMetadata, sealClientSecret, spUrls, SsoError, startSso, STATE_COOKIE, stateCookieOpts } from '../services/auth/sso.js';
@@ -18,6 +20,19 @@ import { formBody } from '../lib/bodyParsers.js';
 
 export const ssoAuthRouter = Router();
 
+/**
+ * The account signed in in this browser, if it proved a second factor and signed in within the last
+ * few minutes: only that account can be linked to a directory account by a sign-in started here.
+ */
+async function linkingUser(req: express.Request): Promise<string | undefined> {
+  const raw = req.cookies?.[COOKIE] as string | undefined;
+  if (!raw) return undefined;
+  const s = await withTenant(req.tenantId!, (tx) => liveSession(tx, raw));
+  // The second factor itself must be recent, not only the sign-in (a password step-up doesn't renew it).
+  if (!s || s.tenantId !== req.tenantId || !s.mfaAt || Date.now() - s.mfaAt.getTime() > RECENT_AUTH_MS) return undefined;
+  return s.userId;
+}
+
 ssoAuthRouter.get(
   '/auth/sso/start',
   h(async (req, res) => {
@@ -25,7 +40,7 @@ ssoAuthRouter.get(
     if (!(await allow(`sso:${addressKey(req.ip)}:${req.tenantId}`, 30, 10 * 60_000))) throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'Too many sign-in attempts. Wait a few minutes and try again.');
     const hint = typeof req.query.hint === 'string' && req.query.hint.length < 200 ? req.query.hint : undefined;
     try {
-      const s = await startSso(req.tenantId!, sub, hint, typeof req.query.next === 'string' ? req.query.next : undefined);
+      const s = await startSso(req.tenantId!, sub, hint, typeof req.query.next === 'string' ? req.query.next : undefined, await linkingUser(req));
       res.cookie(STATE_COOKIE, s.cookie, stateCookieOpts(s.protocol));
       res.redirect(302, s.url);
     } catch (e) {
@@ -71,12 +86,14 @@ ssoAuthRouter.post(
       const user = await tx.user.findUniqueOrThrow({ where: { id: t.userId } });
       if (user.status !== 'ACTIVE' || user.processingRestrictedAt) return null;
       const mfa = t.purpose === 'SSO_MFA';
+      // An older code without a recorded strength (issued before this change) counts as weak.
+      const sso = asSsoStrength(t.ssoStrength) ?? 'weak';
       const now = new Date();
-      const refresh = await issueRefreshToken(tx, tenantId, user.id, undefined, now, mfa ? now : null);
-      return { user, refresh, mfa };
+      const refresh = await issueRefreshToken(tx, tenantId, user.id, undefined, now, mfa ? now : null, sso);
+      return { user, refresh, mfa, sso };
     });
     if (!out) throw new HttpError(400, 'LINK_EXPIRED', 'This sign-in has expired. Try again.');
-    const accessToken = await signAccessToken({ sub: out.user.id, tid: tenantId, roles: out.user.roles, aat: epochSeconds(), mfa: out.mfa });
+    const accessToken = await signAccessToken({ sub: out.user.id, tid: tenantId, roles: out.user.roles, aat: epochSeconds(), mfa: out.mfa, sso: out.sso, sv: out.user.sessionsVersion });
     res.cookie(COOKIE, out.refresh, cookieOpts());
     res.json({ accessToken, user: { id: out.user.id, firstName: out.user.firstName, lastName: out.user.lastName, roles: out.user.roles, locale: out.user.locale } });
   }),
@@ -124,9 +141,14 @@ ssoRouter.get(
 
 const PEM = /^(-----BEGIN CERTIFICATE-----)?[\sA-Za-z0-9+/=]+(-----END CERTIFICATE-----)?$/;
 
-/** Who signs everyone in is the most sensitive setting there is: recent sign-in with a second factor, never a support visit. */
+/**
+ * Who signs everyone in is the most sensitive setting there is: whoever controls the provider can sign
+ * in as anyone it names (SEC-06). Only an HR administrator for the whole organization, after a recent
+ * sign-in with a second factor, and never a support visit.
+ */
 function assertStrongAdmin(a: ReturnType<typeof authOf>) {
   if (a.support) throw new HttpError(403, 'SUPPORT_READ_ONLY', 'FH support can look, not change anything.');
+  if (!isWholeOrgHrAdmin(a)) throw new HttpError(403, 'SSO_HR_ONLY', 'Only an HR administrator for the whole organization can change single sign-on.');
   if (!a.mfa) throw new HttpError(403, 'PASSKEY_REQUIRED', 'Sign in with your passkey to change single sign-on.');
 }
 

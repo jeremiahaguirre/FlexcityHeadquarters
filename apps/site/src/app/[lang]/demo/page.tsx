@@ -1,14 +1,17 @@
 import { pageMeta } from '@/lib/seo';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowRight, ArrowUpRight } from 'lucide-react';
+import { AdVideo } from '@/components/AdVideo';
+import { adVideoLd } from '@/lib/adVideo';
 import { LeadForm } from '@/components/LeadForm';
 import { reveal } from '@/lib/reveal';
 import { Section, SectionHead } from '@/components/Section';
 import { Icon } from '@/components/Icon';
 import { PageHero } from '@/components/PageHero';
-import { PhoneClip } from '@/components/PhoneClip';
-import { DeviceDuo, Laptop, Phone } from '@/components/Device';
+import { Laptop, Phone } from '@/components/Device';
 import { captions } from '@/content/screens';
 import { type Lang, copy } from '@/content/copy';
+import { btnPrimary } from '@/lib/buttons';
+import { SITE_URL } from '@/lib/seo';
 import { demoLink } from '@/lib/site';
 
 /** Try the demo (EN/FR): one link per role into the static demo app, signed in as that role. */
@@ -27,9 +30,31 @@ export default async function Demo(props: { params: Promise<{ lang: Lang }> }) {
   const c = all.demo;
   const sc = captions(params.lang);
   const roleTitle = (id: string) => c.roles.find((r) => r.id === id)?.title ?? id;
+  // Structured data for the video, in this page's language: the landscape cut, both posters and its length.
+  const ld = adVideoLd(params.lang, SITE_URL, c.ad);
   return (
     <>
-      <PageHero eyebrow={all.nav.demo} title={c.title} lead={c.lead} overlap aside={<DeviceDuo laptop="laptop-hr" lang={params.lang} priority className="hidden lg:block" phoneNode={<PhoneClip clip="clock" lang={params.lang} label={all.home.see.clips[2]!.title} />} />} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, '\\u003c') }} />
+      {/* The banner: the 20-second ad beside the title (16:9), or under it on a phone held upright (9:16).
+          It plays muted with captions, and the visitor can play it with sound; reduced motion gets the poster. */}
+      <PageHero eyebrow={all.nav.demo} title={c.title} lead={c.lead} overlap aside={<AdVideo lang={params.lang} labels={c.ad} />}>
+        {/* Beside a wide video only: on a phone the role cards right under the video are the way in. */}
+        <div className="hidden lg:block">
+          {/* The motto in its three beats, each kept on one line ("Every shift." / "Every site." / "One HQ."). */}
+          <p className="mt-6 text-heading font-bold [text-wrap:balance]">
+            {all.home.motto.split(/(?<=\.) /).map((beat, i) => (
+              <span key={beat}>
+                {i ? ' ' : null}
+                <span className="whitespace-nowrap">{beat}</span>
+              </span>
+            ))}
+          </p>
+          <a href={demoLink('STAFF', params.lang)} className={`${btnPrimary} mt-6`}>
+            {all.home.ctaDemo}
+            <ArrowRight className="nudge h-4 w-4" aria-hidden="true" />
+          </a>
+        </div>
+      </PageHero>
       <section className="relative">
         <div className="mx-auto -mt-28 grid max-w-7xl gap-4 px-4 pb-16 sm:grid-cols-2 md:-mt-36 md:px-6 lg:grid-cols-3">
           {c.roles.map((r, i) => (

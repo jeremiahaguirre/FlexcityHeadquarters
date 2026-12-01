@@ -1,10 +1,12 @@
 'use client';
 
 import { AlertTriangle, Check, CloudOff, GraduationCap, RefreshCw, UserX, X } from 'lucide-react';
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Field, Input } from '@/components/ui/Field';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { ListSkeleton } from '@/components/ui/Skeleton';
 import { StatusPill } from '@/components/ui/StatusPill';
@@ -12,6 +14,7 @@ import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { formatDate, formatTimeRange, formatClock } from '@/lib/format';
 import { type Session, type Status, cacheSessions, cachedSessions, enqueue, queued, syncQueue } from '@/lib/offlineAttendance';
+import { useSession } from '@/lib/session';
 import { plusDays, todayIso } from '@/lib/useQuery';
 
 const CHOICES: Array<{ s: Status; Icon: typeof Check; tone: string }> = [
@@ -28,8 +31,23 @@ export default function LessonsPage() {
   const [offlineSince, setOfflineSince] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(0);
   const [, force] = useState(0);
+  // Supervisors and planners also see every class's sessions (not only the ones they teach), any two weeks.
+  const { can } = useSession();
+  const manager = can('schedule.write');
+  const [view, setView] = useState<'mine' | 'all'>('mine');
+  const [allFrom, setAllFrom] = useState(() => plusDays(todayIso(), -7));
 
   const load = useCallback(async () => {
+    if (view === 'all') {
+      setSessions(null);
+      try {
+        setSessions(await api<Session[]>(`/api/lessons/sessions?from=${allFrom}&to=${plusDays(allFrom, 13)}`));
+      } catch {
+        setSessions([]);
+      }
+      setWaiting(await syncQueue());
+      return;
+    }
     const from = plusDays(todayIso(), -1);
     try {
       const s = await api<Session[]>(`/api/me/lessons?from=${from}&to=${plusDays(from, 8)}`);
@@ -42,7 +60,7 @@ export default function LessonsPage() {
       setOfflineSince(c?.savedAt ?? new Date().toISOString());
     }
     setWaiting(await syncQueue());
-  }, []);
+  }, [view, allFrom]);
 
   useEffect(() => {
     void load();
@@ -71,15 +89,30 @@ export default function LessonsPage() {
         title={t('lessons.title')}
         description={t('lessons.description')}
         actions={
-          waiting ? (
+          <div className="flex flex-wrap items-end gap-3">
+          {manager ? (
+            <div role="group" aria-label={t('lessons.viewLabel')} className="flex rounded-xl border border-line p-0.5">
+              {(['mine', 'all'] as const).map((v) => (
+                <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={cn('h-9 rounded-lg px-3 text-small font-semibold', view === v ? 'bg-brand/10 text-brand-text' : 'text-muted')}>{t(`lessons.view.${v}`)}</button>
+              ))}
+            </div>
+          ) : null}
+          {manager && view === 'all' ? <Field label={t('lessons.from')}>{(p) => <Input {...p} type="date" value={allFrom} onChange={(e) => e.target.value && setAllFrom(e.target.value)} />}</Field> : null}
+          {waiting ? (
             <StatusPill tone="warn" icon={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}>
               {t('lessons.waiting', { count: waiting })}
             </StatusPill>
           ) : (
             <StatusPill tone="ok">{t('lessons.allSaved')}</StatusPill>
-          )
+          )}
+          </div>
         }
       />
+      {can('schedule.write') ? (
+        <p className="mb-4 text-small">
+          <Link href="/lessons/classes" className="font-semibold text-brand-text hover:underline">{t('lessonClasses.manageLink')}</Link>
+        </p>
+      ) : null}
       {offlineSince ? (
         <p role="status" className="mb-4 flex items-center gap-2 rounded-xl bg-warn-bg px-4 py-3 text-small text-ink">
           <CloudOff className="h-5 w-5 shrink-0 text-warn" aria-hidden="true" />
@@ -89,8 +122,8 @@ export default function LessonsPage() {
       {sessions === null ? (
         <ListSkeleton />
       ) : !sessions.length ? (
-        <EmptyState icon={GraduationCap} title={t('lessons.emptyTitle')}>
-          {t('lessons.emptyBody')}
+        <EmptyState icon={GraduationCap} title={t(view === 'all' ? 'lessons.emptyAllTitle' : 'lessons.emptyTitle')}>
+          {t(view === 'all' ? 'lessons.emptyAllBody' : 'lessons.emptyBody')}
         </EmptyState>
       ) : (
         <div className="grid gap-5">

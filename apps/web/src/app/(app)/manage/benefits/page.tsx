@@ -9,6 +9,7 @@ import { Dialog } from '@/components/ui/Dialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Field, Input, Select } from '@/components/ui/Field';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { api } from '@/lib/api';
@@ -24,7 +25,7 @@ export default function BenefitsPage() {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const data = useQuery<{ plans: Plan[]; enrollments: Enrollment[] }>('/api/benefits');
-  const people = useQuery<Array<{ id: string; name: string }>>('/api/users');
+  const people = useQuery<Array<{ id: string; name: string }>>('/api/benefits/people');
   const [editing, setEditing] = useState<Plan | 'new' | null>(null);
   const [enrolling, setEnrolling] = useState<Plan | null>(null);
   const { run, busy } = useAction();
@@ -37,7 +38,9 @@ export default function BenefitsPage() {
   return (
     <div className="grid gap-6">
       <PageHeader title={t('benefits.title')} description={t('benefits.description')} actions={<Button icon={<Plus className="h-5 w-5" aria-hidden="true" />} onClick={() => setEditing('new')}>{t('benefits.addPlan')}</Button>} />
-      {!data.data ? (
+      {data.error ? (
+        <ErrorNotice onRetry={() => void data.reload()} />
+      ) : !data.data ? (
         <Skeleton className="h-64" />
       ) : !data.data.plans.length ? (
         <EmptyState icon={HeartPulse} title={t('benefits.none')}>{t('benefits.noneHelp')}</EmptyState>

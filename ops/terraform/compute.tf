@@ -30,6 +30,8 @@ locals {
     # New organizations' keys are copied to the recovery region, except while running there
     # after losing the primary (it can't be reached; their keys stay single-region).
     var.recovery_mode ? {} : { KMS_REPLICA_REGION = var.dr_region },
+    # The Union Hub runs as its own service (union.tf): the API and worker refuse its database role.
+    var.union_hub_separate ? { UNION_HUB_MODE = "separate" } : {},
   var.app_environment)
 
   app_secrets = [for k in var.app_secret_keys : { name = k, valueFrom = "${local.app_secret_arn}:${k}::" }]
@@ -147,7 +149,7 @@ resource "aws_ecs_task_definition" "db_roles" {
     essential   = true
     command     = ["node", "scripts/set-role-passwords.mjs"]
     environment = local.owner_env
-    secrets = concat([local.owner_password], [for k in concat(["FLEXCITY_APP_PASSWORD"], var.union_role_password ? ["FLEXCITY_UNION_PASSWORD"] : []) :
+    secrets = concat([local.owner_password], [for k in concat(["FLEXCITY_APP_PASSWORD", "FLEXCITY_PLATFORM_PASSWORD"], var.union_role_password ? ["FLEXCITY_UNION_PASSWORD"] : []) :
     { name = k, valueFrom = "${local.app_secret_arn}:${k}::" }])
     logConfiguration = local.log["migrate"]
   }])

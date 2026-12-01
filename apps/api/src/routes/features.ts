@@ -4,21 +4,23 @@
  */
 import { exportPersonRecords } from '../services/privacy/recordsExport.js';
 import { recordsPdf } from '../services/privacy/recordsPdf.js';
-import { assertShiftInScope, assertUserInScope, hrRecordsBy, incidentsWhere, peopleInScope, peopleWhere, shiftInScope, userInScope } from '../services/people/scope.js';
+import { assertShiftInScope, assertUserInScope, hrRecordsBy, incidentsWhere, peopleInScope, peopleWhere, placeWhere, shiftInScope, userInScope } from '../services/people/scope.js';
 import { offerCare } from '../services/people/care.js';
 import { tenantFeatures } from '../services/platform/features.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { authOf, holdsForWholeOrganization, requireAuth, requirePermission, requireRecentAuth } from '../auth/middleware.js';
-import { audit, withTenant } from '../lib/db.js';
+import { advisoryLock, audit, withTenant } from '../lib/db.js';
 import { canonicalPath } from '../lib/canonicalPath.js';
 import { HttpError, forbidden, invalid, notFound } from '../lib/errors.js';
 import { dispatchSoon, recordEvents, withEvents } from '../lib/events.js';
-import { localDate, localIso } from '../lib/time.js';
+import { addDays, atLocal, localDate, localIso, localTime } from '../lib/time.js';
 import { resolveRules } from '../services/compliance/provincialRules.js';
 import { createIncident, readIncident } from '../services/ops/incidents.js';
 import { decideClosure, recordReading } from '../services/ops/poolOps.js';
 import { runPayroll } from '../services/payroll/payrollRun.js';
+import { holdClaimsForProvider, settleHeldClaims } from '../services/payroll/expenses.js';
+import { createHash, randomUUID } from 'node:crypto';
 import { requestErasure } from '../services/privacy/erasure.js';
 import { loadReliability } from '../services/reliability/load.js';
 import { RULES } from '../services/reliability/score.js';
@@ -51,6 +53,8 @@ import { overtimeRouter } from './overtime.js';
 import { careRouter } from './care.js';
 import { loneWorkRouter } from './loneWork.js';
 import { emergencyContactsRouter } from './emergencyContacts.js';
+import { leaveTypesRouter } from './leaveTypes.js';
+import { customFieldsRouter } from './customFields.js';
 import { smsRouter } from './sms.js';
 import { lieuRouter } from './lieu.js';
 import { tradesRouter } from './trades.js';
@@ -77,7 +81,7 @@ import { accommodationRouter } from './accommodation.js';
 import { benchmarksRouter } from './benchmarks.js';
 import { settingsRouter } from './settings.js';
 import { lessonsRouter } from './lessons.js';
-import { unionRouter } from './union.js';
+import { unionCheck, unionRouter } from './union.js';
 import { jobsRouter } from './jobs.js';
 import { myPasskeysRouter } from './passkeys.js';
 import { rolesRouter } from './roles.js';
@@ -155,6 +159,8 @@ api.use(overtimeRouter);
 api.use(careRouter);
 api.use(loneWorkRouter);
 api.use(emergencyContactsRouter);
+api.use(leaveTypesRouter);
+api.use(customFieldsRouter);
 api.use(smsRouter);
 api.use(lieuRouter);
 api.use(tradesRouter);
@@ -182,8 +188,10 @@ api.use(benchmarksRouter);
 api.use(settingsRouter);
 api.use(lessonsRouter);
 // The Union Hub runs here unless it has its own service (UNION_HUB_MODE=separate): then this API
-// doesn't answer for it, and holds no union credentials.
-api.use('/union', (_req, _res, next) => next(process.env.UNION_HUB_MODE === 'separate' ? new HttpError(404, 'UNION_ELSEWHERE', 'The Union Hub is served by its own service.') : undefined));
+// doesn't answer for it and holds no union credentials, but it is where the hub checks each
+// request's sign-in (lib/unionAccess.ts): requireAuth and requireConsent above have run, as for
+// every route here, then the union feature; the answer is who and which organization, nothing more.
+api.use('/union', unionCheck);
 api.use(unionRouter);
 api.use(jobsRouter);
 
@@ -199,9 +207,17 @@ api.get(
   requirePermission('shiftboard.claim'),
   h(async (req, res) => {
     const a = authOf(req);
-    const offers = await withTenant(a.tenantId, (tx) =>
-      tx.shiftOffer.findMany({
-        where: { status: { in: ['OPEN', 'PENDING_APPROVAL'] }, shift: { startsAt: { gt: new Date() } } },
+    const offers = await withTenant(a.tenantId, async (tx) => {
+      // Staff see shifts in the positions they hold (the claim still checks everything else), never
+      // their own give-aways. Someone who posts open shifts sees every offer in their scope, to manage it.
+      const manages = a.permissions.has('shiftboard.assign_emergency');
+      const held = manages ? [] : (await tx.userPosition.findMany({ where: { userId: a.userId }, select: { positionId: true } })).map((p) => p.positionId);
+      return tx.shiftOffer.findMany({
+        where: {
+          status: { in: ['OPEN', 'PENDING_APPROVAL'] },
+          NOT: { source: 'SWAP', postedById: a.userId },
+          shift: { startsAt: { gt: new Date() }, ...(manages ? placeWhere(a.scope) : { positionId: { in: held } }) },
+        },
         // Only what the board shows (it was every column of every row: ~440 KB for a 300-person city).
         select: {
           id: true,
@@ -212,8 +228,8 @@ api.get(
         orderBy: { shift: { startsAt: 'asc' } },
         // The soonest 200: more than anyone scrolls, and the board stays light at shift change.
         take: 200,
-      }),
-    );
+      });
+    });
     // Wall-clock times are computed here with the server's (updatable) tz database,
     // so a browser with stale tz data can't show a different time.
     res.json(
@@ -274,7 +290,15 @@ api.delete(
   requirePermission('shiftboard.post'),
   h(async (req, res) => {
     const actor = actorOf(req);
-    await withTenant(actor.tenantId, (tx) => cancelOffer(tx, actor, uuid.parse(req.params.id)));
+    const a = authOf(req);
+    const id = uuid.parse(req.params.id);
+    await withTenant(actor.tenantId, async (tx) => {
+      // Someone taking back their own give-away; anyone else (a supervisor removing an open shift)
+      // only within their department, position or facility.
+      const offer = await tx.shiftOffer.findUnique({ where: { id }, select: { postedById: true, shift: { select: { positionId: true, facilityId: true } } } });
+      if (offer && offer.postedById !== a.userId) assertShiftInScope(a, offer.shift);
+      await cancelOffer(tx, actor, id);
+    });
     res.status(204).end();
   }),
 );
@@ -390,8 +414,19 @@ api.patch(
   requirePermission('timeclock.review'),
   h(async (req, res) => {
     const a = authOf(req);
-    const body = z.object({ clockIn: z.coerce.date().optional(), clockOut: z.coerce.date().optional(), reason: z.string().min(3) }).parse(req.body);
-    const p = await withTenant(a.tenantId, (tx) => editPunch(tx, { ...body, tenantId: a.tenantId, actorId: a.userId, punchId: uuid.parse(req.params.id), inScope: (userId) => userInScope(tx, a.scope, userId) }));
+    const body = z.object({ clockIn: z.coerce.date().optional(), clockOut: z.coerce.date().optional(), localClockIn: localTime.optional(), localClockOut: localTime.optional(), reason: z.string().trim().min(3).max(500) }).parse(req.body);
+    const id = uuid.parse(req.params.id);
+    const p = await withTenant(a.tenantId, async (tx) => {
+      const punch = await tx.timePunch.findUnique({ where: { id }, select: { facility: { select: { timezone: true } } } });
+      if (!punch) throw notFound('Punch');
+      const tz = punch.facility.timezone;
+      const clockIn = body.localClockIn ? atLocal(body.localClockIn, tz, 'localClockIn') : body.clockIn;
+      const clockOut = body.localClockOut ? atLocal(body.localClockOut, tz, 'localClockOut') : body.clockOut;
+      const updated = await editPunch(tx, { tenantId: a.tenantId, actorId: a.userId, punchId: id, clockIn, clockOut, reason: body.reason, inScope: (userId) => userInScope(tx, a.scope, userId), placeInScope: (place) => shiftInScope(a.scope, place) });
+      await recordEvents(tx, { type: 'notify', tenantId: a.tenantId, drafts: [{ userId: updated.userId, type: 'punch_corrected', params: { reason: body.reason }, link: '/timeclock' }] });
+      return updated;
+    });
+    dispatchSoon(a.tenantId);
     res.json({ id: p.id });
   }),
 );
@@ -503,12 +538,32 @@ api.get(
   requireRecentAuth,
   h(async (req, res) => {
     const a = authOf(req);
-    const q = z.object({ periodStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), weeks: z.coerce.number().int().min(1).max(5), format: z.enum(EXPORT_FORMATS).optional() }).parse(req.query);
+    const q = z.object({ periodStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), weeks: z.coerce.number().int().min(1).max(5), format: z.enum(EXPORT_FORMATS).optional(), claims: z.literal('1').optional() }).parse(req.query);
     // A supervisor limited to a department exports only their department's hours.
     const out = await withTenant(a.tenantId, async (tx) => {
-      const saved = readSettings((await tx.tenant.findFirstOrThrow({ select: { payrollSettings: true } })).payrollSettings).providerExport;
+      const settings = readSettings((await tx.tenant.findFirstOrThrow({ select: { payrollSettings: true } })).payrollSettings);
+      const saved = settings.providerExport;
       const options = { ...saved, format: q.format ?? saved?.format ?? 'generic' };
-      return { ...(await runPayroll(tx, a.tenantId, q.periodStart, q.weeks, await peopleInScope(tx, a.scope), null, options)), format: options.format };
+      const people = await peopleInScope(tx, a.scope);
+      // The provider card's whole-organization file, while paying through a provider: approved expense
+      // claims go in it as an untaxed reimbursement, held for that file until they're marked reimbursed
+      // (uploaded) or put back. Department files and the plain export never carry claims.
+      const mode = settings.payrollProvider?.mode ?? 'in_app';
+      const periodEnd = addDays(q.periodStart, q.weeks * 7 - 1);
+      // Only someone who holds payroll.export for the whole organization (not from a department-limited role).
+      const withClaims = q.claims === '1' && mode !== 'in_app' && holdsForWholeOrganization(a, 'payroll.export');
+      const downloadId = randomUUID();
+      if (withClaims) await advisoryLock(tx, `payroll-provider:${a.tenantId}`);
+      const claims = withClaims ? await holdClaimsForProvider(tx, { syncId: downloadId, periodEnd, download: true }) : [];
+      const run = await runPayroll(tx, a.tenantId, q.periodStart, q.weeks, people, null, options, claims);
+      const claimIds = claims.flatMap((c) => c.claimIds);
+      if (claimIds.length && !run.csv.ok) await settleHeldClaims(tx, downloadId, false);
+      if (claimIds.length && run.csv.ok) {
+        const fileSha256 = createHash('sha256').update(run.csv.csv).digest('hex');
+        await tx.payrollSync.create({ data: { id: downloadId, tenantId: a.tenantId, provider: mode, periodStart: new Date(`${q.periodStart}T00:00:00Z`), periodEnd: new Date(`${periodEnd}T00:00:00Z`), status: 'DOWNLOADED', rows: run.csv.rowCount, fileSha256, sentById: a.userId } });
+        await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'payroll.provider.download', entity: 'PayrollSync', entityId: downloadId, after: { provider: mode, periodStart: q.periodStart, periodEnd, fileSha256, claimIds } });
+      }
+      return { ...run, format: options.format, claimIds, downloadId };
     }, { timeoutMs: 120_000 });
     if (!out.csv.ok) {
       res.status(422).json({ code: 'EXPORT_INVALID', problems: out.csv.problems, warnings: out.warnings });
@@ -516,6 +571,11 @@ api.get(
     }
     // Codes and details (JSON), so the screen shows them in the reader's language.
     if (out.warnings.length) res.setHeader('X-Flexcity-Warnings', encodeURIComponent(JSON.stringify(out.warnings)));
+    // The file holds expense claims: mark them reimbursed once it's uploaded (or put them back).
+    if (out.claimIds.length) {
+      res.setHeader('X-Flexcity-Download', out.downloadId);
+      res.setHeader('X-Flexcity-Claims', String(out.claimIds.length));
+    }
     res.type('text/csv').attachment(`payroll-${out.format}-${q.periodStart}.csv`).send(out.csv.csv);
   }),
 );

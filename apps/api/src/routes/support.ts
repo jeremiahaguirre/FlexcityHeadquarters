@@ -11,7 +11,7 @@ import { authOf, requirePermission, requireWholeOrganization } from '../auth/mid
 import { allow } from '../auth/rateLimit.js';
 import { signAccessToken, verifyAccessToken } from '../auth/tokens.js';
 import { config } from '../config.js';
-import { audit, db, withTenant } from '../lib/db.js';
+import { audit, db, platformDb, withTenant } from '../lib/db.js';
 import { HttpError, forbidden, notFound } from '../lib/errors.js';
 import { redeemSupportCode } from '../services/platform/support.js';
 import { h } from './context.js';
@@ -28,10 +28,10 @@ supportAuthRouter.post(
     if (!(await allow(`support-code:${addressKey(req.ip)}`, 10, 15 * 60_000))) throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'Too many attempts. Wait a few minutes.');
     const { code } = z.object({ code: z.string().min(20).max(80) }).parse(req.body);
     const { session, grant, admin } = await redeemSupportCode(tenantId, code);
-    const granter = await withTenant(tenantId, (tx) => tx.user.findUnique({ where: { id: grant.grantedById }, select: { id: true, roles: true, status: true } }));
+    const granter = await withTenant(tenantId, (tx) => tx.user.findUnique({ where: { id: grant.grantedById }, select: { id: true, roles: true, status: true, sessionsVersion: true } }));
     if (!granter || granter.status !== 'ACTIVE') throw forbidden('The person who allowed support access is no longer active.');
     const ttl = Math.max(60, Math.floor((session.endsAt.getTime() - Date.now()) / 1000));
-    const accessToken = await signAccessToken({ sub: granter.id, tid: tenantId, roles: grant.level === 'FULL' ? granter.roles : ['HR_ADMIN'], mfa: true, sup: session.id }, ttl);
+    const accessToken = await signAccessToken({ sub: granter.id, tid: tenantId, roles: grant.level === 'FULL' ? granter.roles : ['HR_ADMIN'], mfa: true, sup: session.id, sv: granter.sessionsVersion }, ttl);
     await withTenant(tenantId, (tx) => audit(tx, { tenantId, actorId: null, action: 'support.session.start', entity: 'SupportSession', entityId: session.id, after: { admin: admin.name, level: grant.level, endsAt: session.endsAt } }));
     // The page keeps the token in memory only; a reload gets it back from this HttpOnly cookie
     // (POST /auth/support/resume), so it is never in the browser's storage where a script could read it.
@@ -80,7 +80,8 @@ supportRouter.get(
     const a = authOf(req);
     const grants = await withTenant(a.tenantId, (tx) => tx.supportGrant.findMany({ orderBy: { createdAt: 'desc' }, take: 20 }));
     const sessions = await db().supportSession.findMany({ where: { tenantId: a.tenantId, usedAt: { not: null } }, orderBy: { usedAt: 'desc' }, take: 50 });
-    const admins = await db().platformAdmin.findMany({ where: { id: { in: [...new Set(sessions.map((s) => s.adminId))] } }, select: { id: true, name: true } });
+    // The visitors' names only (FH's accounts are the platform role's: db/rls.sql).
+    const admins = await platformDb().platformAdmin.findMany({ where: { id: { in: [...new Set(sessions.map((s) => s.adminId))] } }, select: { id: true, name: true } });
     const people = await withTenant(a.tenantId, (tx) => tx.user.findMany({ where: { id: { in: [...new Set(grants.map((g) => g.grantedById))] } }, select: { id: true, firstName: true, lastName: true } }));
     const now = new Date();
     res.json({

@@ -11,6 +11,8 @@ Builds one environment of FlexcityHeadquarters in `ca-central-1` (Montreal), wit
 | `iam.tf` | Task roles: the API and worker may use and create KMS keys (KMS-generated, symmetric, for encryption only), never delete them or bypass the key-policy safety check |
 | `compute.tf` | ECS Fargate: API, worker and web services, migration and database-role tasks, autoscaling on CPU and requests |
 | `edge.tf` | Load balancer (HTTPS, `/api/*` to the API, health and metrics hidden), web firewalls (app and site: managed rules, rate limits, AI crawlers), the marketing site on S3 + CloudFront |
+| `union.tf` | With `union_hub_separate`: the Union Hub as its own service (task and execution roles, secret, security group, alarms, `/api/union/*` rule); the API runs in separate mode and is denied the union locals' keys; the hub has no app database role or token secret |
+| `backup.tf` | Daily database snapshots in an AWS Backup vault under a compliance lock (no one, root included, deletes them early), optionally copied to a vault in a separate account; the backups bucket's object lock in compliance mode in production |
 | `deploy.tf` | The GitHub Actions deploy role (OIDC, no stored keys; this repository and GitHub environment only), its guardrails, cross-account image pull for promotion |
 | `alarms.tf` | CloudWatch alarms to an SNS topic encrypted under its own key (CloudWatch can publish to it), a server-error ratio per service; the API and web deployments roll back when their alarms go off |
 
@@ -42,6 +44,20 @@ Both firewalls block AI crawlers by `User-Agent` (case-insensitive), from the sa
 | `waf_block_ai_assistants` | `true` | Also blocks AI search and assistants (ChatGPT-User, OAI-SearchBot, PerplexityBot, Claude-User…). Set to `false` together with `ALLOW_AI_ASSISTANTS` in `apps/site/src/lib/crawlers.ts` to let them read and cite the site. Training crawlers stay blocked either way. |
 | `waf_bot_control` | `false` | Adds AWS's managed Bot Control rule group (common inspection level) on pages, not `/api/*` (calendar apps, kiosks, the public API and webhooks are legitimate non-browser clients). Verified search engines are let through. It is charged per request inspected, on top of the firewall itself: see AWS WAF pricing before turning it on. |
 
+The app's firewall logs every request it **blocks or counts** (allowed ones are not logged) to the CloudWatch log group `aws-waf-logs-<env>`, kept `waf_log_retention_days` (90). The `Authorization`, `Cookie` and `X-Kiosk-Token` headers, every query string (unsubscribe tokens, sign-in codes, the SSO email hint) and every path (calendar feeds carry their secret in it) are redacted: a record names the rule that matched, its labels, the host, method, address and country. Outside `/api/*`, bodies over the 8 KB AWS inspects are blocked; the API counts them only (uploads), since it limits bodies per route itself. AWS's SQL-injection rules are counted and logged until `waf_sqli_block = true`: check the log for false positives (policy text, messages) before turning blocking on.
+
+## Backups that survive a compromised account (`backup.tf`)
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `backup_vault_lock` | `null`: on in production only | Puts the AWS Backup vault under a **compliance lock**. **Irreversible** once `backup_vault_lock_grace_days` have passed: no one, the root user included, can delete a recovery point early, change the lock or delete the vault while it holds recovery points. Leave it off for staging and short-lived stacks, which must be torn down. |
+| `backup_vault_lock_grace_days` | `3` | Days after the first apply during which the lock can still be removed (at least 3). Check the plan and the vault in that window. |
+| `backup_retention_days` | `35` | Days each daily snapshot (and its cross-account copy) is kept, between 35 and 420. The lock's own bounds are fixed at 35 and 420 days: AWS refuses any change to them once the lock is permanent, so they don't follow this variable. |
+| `backup_copy_vault_arn` | `""` | A vault in a separate account, in `ca-central-1` or `ca-west-1`, that receives a copy of every snapshot (`docs/DISASTER-RECOVERY.md`, "Backups in a separate account"). The data key's policy then lets that account use the key, or the copies fail. |
+| `backup_object_lock_mode` | `""`: COMPLIANCE in production, GOVERNANCE elsewhere | The backups bucket's object lock mode. |
+
+Failed backup and copy jobs are sent to the alarms topic (`BACKUP_JOB_FAILED`, `COPY_JOB_FAILED`).
+
 A user agent can be faked, so this stops honest and lazy crawlers, not a determined scraper; the rate limits and Bot Control cover more. Blocked requests are counted in CloudWatch (docs/MONITORING.md).
 
 ## First deployment of an environment
@@ -65,6 +81,8 @@ Use a **separate AWS account per environment** (staging, production). The API ma
    | --- | --- |
    | `FLEXCITY_APP_PASSWORD` | A new random password (32+ characters) for the app role |
    | `APP_DATABASE_URL` | `postgresql://flexcity_app:<that password, URL-encoded>@<endpoint>:5432/flexcity?sslmode=verify-full&sslrootcert=/etc/ssl/rds/global-bundle.pem` |
+   | `FLEXCITY_PLATFORM_PASSWORD` | A new random password (32+ characters) for FH's own role, `flexcity_platform` (the Dev console, billing, leads, the worker's refreshes) |
+   | `PLATFORM_DATABASE_URL` | The same form as `APP_DATABASE_URL`, as `flexcity_platform` with that password. The API refuses to start in production without it. The app role has no access to FH's platform tables and only reads the global reference tables (`apps/api/db/rls.sql`) |
    | `LISTEN_DATABASE_URL` | The same as `APP_DATABASE_URL` (direct to the database, never through a transaction pooler) |
    | `JWT_SECRET` | 64 random bytes, base64 |
    | `METRICS_TOKEN` | 32 random characters; also given to the metrics collector |
@@ -109,6 +127,18 @@ The email should arrive within a minute; the alarm returns to OK on its own at t
 | `<env>-kms-createkey-with-policy` (EventBridge rule) | the app role creates a KMS key with a custom key policy, which could hand the key to another account; needs CloudTrail management events in the account | no |
 
 ECS watches each service's alarms while a deployment runs and rolls back to the previous task definition if one goes off. The circuit breaker still rolls back tasks that never become healthy, and it is the worker's only automatic rollback.
+
+## Union Hub
+
+By default the Union Hub runs inside the API (`UNION_HUB_MODE=embedded`). With `union_hub_separate = true` it runs as its own service (`union.tf`):
+
+1. Before applying, give the union role a password (`union_role_password = true`, `FLEXCITY_UNION_PASSWORD` in the app secret) and run the db-roles task.
+2. Apply, then write `UNION_DATABASE_URL` (`postgresql://flexcity_union:<password>@<endpoint>:5432/flexcity?sslmode=verify-full&sslrootcert=/etc/ssl/rds/global-bundle.pem`) into the `<env>/union` secret. Take `FLEXCITY_UNION_PASSWORD` back out of the app secret's keys the API reads (`app_secret_keys`).
+3. Create each local's KMS key with the tag `fh:union-local = true` (`aws kms create-key --tags TagKey=fh:union-local,TagValue=true …`), then `scripts/union-admin.mjs create-local`. The API's role is denied every key with that tag, and the hub's role may use only keys with it.
+
+The hub task holds the union secret and nothing else: no `APP_DATABASE_URL`, no `JWT_SECRET` (it refuses to start with either). It asks the API, at `http://api.<env>.internal:4000`, to check each request's sign-in, so the API's security group admits the hub on port 4000. It has its own execution role, the only one that can read `<env>/union`, and its own alarms, `union-unhealthy` and `union-5xx-ratio`, which page and roll back a union deployment like the API's.
+
+What the two services still share is that the API decides who is signed in: a flaw in the API could vouch for a steward. Asymmetric tokens would let the hub check tokens itself with a public key; that is not built yet (SECURITY-AUDIT SEC-61).
 
 ## What it does not create
 

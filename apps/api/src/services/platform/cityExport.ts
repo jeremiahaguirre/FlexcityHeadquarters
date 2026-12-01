@@ -21,11 +21,15 @@
 import { qualified } from '../../lib/sqlIdent.js';
 import { createHash } from 'node:crypto';
 import { Zip, ZipDeflate } from 'fflate';
+import pg from 'pg';
+import { config } from '../../config.js';
 import { audit, withTenant } from '../../lib/db.js';
+import { HttpError } from '../../lib/errors.js';
 import { keys } from '../../routes/context.js';
 import { open } from '../crypto/envelope.js';
 import { csvCell } from '../payroll/export.js';
 import { accountNumber, revealSin } from '../payroll/bank.js';
+import { storedValue } from '../people/customFields.js';
 import { attachmentName } from '../messaging/conversations.js';
 import { messageAad, openWith } from '../messaging/crypto.js';
 import { anonymousResults, type Answers, type Question } from '../surveys/results.js';
@@ -104,11 +108,56 @@ export async function exportSummary(tenantId: string): Promise<ExportSummary> {
   return out;
 }
 
+/** Tables holding files (documents, message files), read FILE_PAGE rows at a time. */
+const PAGED = new Set(['EmployeeDocument', 'MessageAttachment']);
+const FILE_PAGE = 20;
+
+/** Exports being built in this process: a backstop on top of one per organization. */
+let running = 0;
+const MAX_RUNNING = 2;
+
+/** The download went away (closed, or stopped reading for too long): the export stops. */
+export class ExportClosed extends Error {
+  constructor(why = 'The export download was closed.') {
+    super(why);
+    this.name = 'ExportClosed';
+  }
+}
+
+/**
+ * Runs `fn` as the organization's only export (SEC-18): a second download, from any API process,
+ * gets EXPORT_RUNNING until the first ends, and each process builds at most MAX_RUNNING at once.
+ * The lock is a session-level Postgres advisory lock on a connection of its own, outside any
+ * transaction: an idle transaction would be ended by the role's idle-in-transaction timeout (3
+ * minutes, db/rls.sql) part-way through a long export, and the lock with it. It uses the LISTEN
+ * connection's address, which reaches Postgres directly or through a session-mode pool.
+ */
+export async function oneExportAtATime<T>(tenantId: string, fn: () => Promise<T>): Promise<T> {
+  if (running >= MAX_RUNNING) throw new HttpError(409, 'EXPORT_RUNNING', 'An export is already being prepared. Try again in a few minutes.');
+  running++;
+  const cfg = config();
+  const lock = new pg.Client({ connectionString: cfg.LISTEN_DATABASE_URL ?? cfg.APP_DATABASE_URL, application_name: 'fh-city-export' });
+  lock.on('error', () => undefined); // a dropped connection releases the lock; the export itself carries on
+  try {
+    await lock.connect();
+    const got = await lock.query<{ ok: boolean }>("SELECT pg_try_advisory_lock(hashtext('city-export'), hashtext($1)) AS ok", [tenantId]);
+    if (!got.rows[0]?.ok) throw new HttpError(409, 'EXPORT_RUNNING', 'An export is already being prepared. Try again in a few minutes.');
+    try {
+      return await fn();
+    } finally {
+      await lock.query("SELECT pg_advisory_unlock(hashtext('city-export'), hashtext($1))", [tenantId]).catch(() => undefined);
+    }
+  } finally {
+    running--;
+    await lock.end().catch(() => undefined);
+  }
+}
+
 /**
  * Streams the zip to `write`. Returns what went in (for the audit log and the manifest).
  * `by` is who asked: recorded in the manifest and on every incident opened.
  */
-export async function writeCityExport(tenantId: string, by: { userId: string; name: string }, write: (chunk: Uint8Array, final: boolean) => void) {
+export async function writeCityExport(tenantId: string, by: { userId: string; name: string }, write: (chunk: Uint8Array, final: boolean) => void, drained: () => Promise<void> = async () => undefined) {
   const zip = new Zip((err, chunk, final) => {
     if (err) throw err;
     write(chunk, final);
@@ -140,6 +189,21 @@ export async function writeCityExport(tenantId: string, by: { userId: string; na
     return k;
   };
 
+  /** A table's rows: tables that hold files in pages of FILE_PAGE, by id; others all at once. */
+  async function* rowsOf(table: string): AsyncGenerator<Row[]> {
+    if (!PAGED.has(table)) {
+      yield await withTenant(tenantId, (tx) => tx.$queryRawUnsafe<Row[]>(`SELECT * FROM ${qualified('public', table)} WHERE "tenantId" = $1::uuid`, tenantId), { timeoutMs: 120_000 });
+      return;
+    }
+    let after = '00000000-0000-0000-0000-000000000000';
+    for (;;) {
+      const page = await withTenant(tenantId, (tx) => tx.$queryRawUnsafe<Row[]>(`SELECT * FROM ${qualified('public', table)} WHERE "tenantId" = $1::uuid AND id > $2::uuid ORDER BY id LIMIT $3`, tenantId, after, FILE_PAGE), { timeoutMs: 120_000 });
+      if (!page.length) return;
+      yield page;
+      after = String(page[page.length - 1]!.id);
+    }
+  }
+
   const tenant = await withTenant(tenantId, (tx) => tx.tenant.findUniqueOrThrow({ where: { id: tenantId } }));
   const logo = await withTenant(tenantId, (tx) => tx.tenantLogo.findUnique({ where: { tenantId } }));
   if (logo) {
@@ -149,90 +213,100 @@ export async function writeCityExport(tenantId: string, by: { userId: string; na
   add('organization.json', enc.encode(JSON.stringify(scrub({ ...tenant }), null, 2)));
 
   for (const table of tables) {
-    const rows = await withTenant(tenantId, (tx) => tx.$queryRawUnsafe<Row[]>(`SELECT * FROM ${qualified('public', table)} WHERE "tenantId" = $1::uuid`, tenantId), { timeoutMs: 120_000 });
-    if (!rows.length) continue;
-    if (table === 'Conversation') {
-      // Metadata: who is in it and how many messages, never what they say.
-      const [members, msgCounts] = await withTenant(tenantId, (tx) => Promise.all([tx.conversationMember.findMany({ select: { conversationId: true, userId: true } }), tx.message.groupBy({ by: ['conversationId'], _count: { _all: true } })]));
-      for (const r of rows) {
-        r.memberIds = members.filter((m) => m.conversationId === r.id).map((m) => m.userId).sort();
-        r.messages = msgCounts.find((c) => c.conversationId === r.id)?._count._all ?? 0;
-      }
-    }
-    if (table === 'Notification' && !withMessages) {
-      // Older "new message" notifications could hold a preview: never in this export.
-      for (const r of rows) if (r.type === 'message_new' && r.params && typeof r.params === 'object') delete (r.params as Record<string, unknown>).preview;
-    }
-    if (table === 'SurveyResponse') {
-      // Anonymous answers leave only as results that respect the minimum group (never row by row, which
-      // could be matched to people); named exit-survey answers are exported as they are.
-      const surveys = await withTenant(tenantId, (tx) => tx.survey.findMany({ select: { id: true, title: true, anonymous: true, questions: true, minGroup: true, breakdown: true, closedAt: true, closesAt: true } }));
-      for (const s of surveys.filter((x) => x.anonymous)) {
-        const rs = rows.filter((r) => r.surveyId === s.id).map((r) => ({ answers: r.answers as Answers, departmentId: (r.departmentId as string | null) ?? null, positionId: (r.positionId as string | null) ?? null }));
-        if (rs.length) add(`surveys/${s.id}-results.json`, enc.encode(JSON.stringify({ title: s.title, ...anonymousResults(s.questions as unknown as Question[], rs, s.minGroup, isClosed(s), s.breakdown) }, null, 2)));
-      }
-      const named = new Set(surveys.filter((x) => !x.anonymous).map((x) => x.id));
-      rows.splice(0, rows.length, ...rows.filter((r) => named.has(r.surveyId as string)).sort((x, y) => String(x.id).localeCompare(String(y.id))));
-      if (!rows.length) continue;
-    }
     const out: Row[] = [];
-    for (const r of rows) {
-      const row: Row = {};
-      // Open what's sealed with the organization's key, before its machinery is dropped.
-      try {
-        if (table === 'PayProfile') row.sin = await revealSin(tenantId, r as never);
-        if (table === 'BankAccount') row.accountNumber = await accountNumber(tenantId, r as never);
-        if (table === 'IncidentReport') {
-          row.narrative = JSON.parse(await open(keys(), { ciphertext: r.ciphertext as Buffer, iv: r.iv as Buffer, authTag: r.authTag as Buffer, wrappedDataKey: r.wrappedDataKey as Buffer, kekId: r.kekId as string }, `incident:${tenantId}:${r.id}`));
-          await withTenant(tenantId, (tx) => tx.incidentAccessLog.create({ data: { tenantId, incidentId: r.id as string, userId: by.userId, purpose: 'Organization data export' } }));
+    // Tables that hold files come a page at a time, so their contents aren't all in memory at once (SEC-18).
+    for await (const rows of rowsOf(table)) {
+      if (!rows.length) continue;
+      if (table === 'Conversation') {
+        // Metadata: who is in it and how many messages, never what they say.
+        const [members, msgCounts] = await withTenant(tenantId, (tx) => Promise.all([tx.conversationMember.findMany({ select: { conversationId: true, userId: true } }), tx.message.groupBy({ by: ['conversationId'], _count: { _all: true } })]));
+        for (const r of rows) {
+          r.memberIds = members.filter((m) => m.conversationId === r.id).map((m) => m.userId).sort();
+          r.messages = msgCounts.find((c) => c.conversationId === r.id)?._count._all ?? 0;
         }
-        if (table === 'Message') {
-          const at = (part: 'text' | 'original') => messageAad(tenantId, r.conversationId as string, r.id as string, part);
-          if (r.ciphertext) row.text = openWith(await convKey(r.conversationId as string), { ciphertext: r.ciphertext as Buffer, iv: r.iv as Buffer, authTag: r.authTag as Buffer }, at('text')).toString('utf8');
-          if (r.originalCiphertext) row.originalText = openWith(await convKey(r.conversationId as string), { ciphertext: r.originalCiphertext as Buffer, iv: r.originalIv as Buffer, authTag: r.originalAuthTag as Buffer }, at('original')).toString('utf8');
-        }
-        if (table === 'MessageAttachment') {
-          const m = await withTenant(tenantId, (tx) => tx.message.findUniqueOrThrow({ where: { id: r.messageId as string }, select: { conversationId: true } }));
-          const key = await convKey(m.conversationId);
-          const bytes = openWith(key, { ciphertext: r.ciphertext as Buffer, iv: r.iv as Buffer, authTag: r.authTag as Buffer }, messageAad(tenantId, m.conversationId, r.messageId as string, 'file'));
-          r.fileName = attachmentName(key, tenantId, m.conversationId, r.messageId as string, r as never);
-          const path = `files/messages/${String(r.messageId)}-${safeName(String(r.fileName))}`;
-          add(path, new Uint8Array(bytes));
-          files++;
-          row.file = path;
-        }
-        if (table === 'EmployeeDocument' && !r.deletedAt) {
-          const b64 = await open(keys(), { ciphertext: r.ciphertext as Buffer, iv: r.iv as Buffer, authTag: r.authTag as Buffer, wrappedDataKey: r.wrappedKey as Buffer, kekId: r.kekId as string }, `doc:${tenantId}:${r.id}`);
-          const bytes = Buffer.from(b64, 'base64');
-          const path = `files/documents/${r.userId}/${r.id}-${safeName(String(r.fileName))}`;
-          add(path, new Uint8Array(bytes));
-          files++;
-          row.file = path;
-          if (createHash('sha256').update(bytes).digest('hex') !== r.sha256) problems.push(`${path}: doesn't match the fingerprint taken when it was uploaded.`);
-        }
-      } catch {
-        problems.push(`${table} ${String(r.id ?? '')}: a sealed value couldn't be opened.`);
       }
-      for (const [k, v] of Object.entries(r)) {
-        if (secretColumn(k)) continue;
-        if (Buffer.isBuffer(v) || v instanceof Uint8Array) {
-          // A stored file (e.g. a signature image): written out, linked from the row.
-          const path = `files/${table}/${String(r.id ?? files)}-${k}.${k.toLowerCase().includes('signature') ? 'png' : 'bin'}`;
-          add(path, new Uint8Array(v));
-          files++;
-          row[k] = path;
-          continue;
-        }
-        row[k] = scrub(v);
+      if (table === 'Notification' && !withMessages) {
+        // Older "new message" notifications could hold a preview: never in this export.
+        for (const r of rows) if (r.type === 'message_new' && r.params && typeof r.params === 'object') delete (r.params as Record<string, unknown>).preview;
       }
-      out.push(row);
+      if (table === 'SurveyResponse') {
+        // Anonymous answers leave only as results that respect the minimum group (never row by row, which
+        // could be matched to people); named exit-survey answers are exported as they are.
+        const surveys = await withTenant(tenantId, (tx) => tx.survey.findMany({ select: { id: true, title: true, anonymous: true, questions: true, minGroup: true, breakdown: true, closedAt: true, closesAt: true } }));
+        for (const s of surveys.filter((x) => x.anonymous)) {
+          const rs = rows.filter((r) => r.surveyId === s.id).map((r) => ({ answers: r.answers as Answers, departmentId: (r.departmentId as string | null) ?? null, positionId: (r.positionId as string | null) ?? null }));
+          if (rs.length) add(`surveys/${s.id}-results.json`, enc.encode(JSON.stringify({ title: s.title, ...anonymousResults(s.questions as unknown as Question[], rs, s.minGroup, isClosed(s), s.breakdown) }, null, 2)));
+        }
+        const named = new Set(surveys.filter((x) => !x.anonymous).map((x) => x.id));
+        rows.splice(0, rows.length, ...rows.filter((r) => named.has(r.surveyId as string)).sort((x, y) => String(x.id).localeCompare(String(y.id))));
+        if (!rows.length) continue;
+      }
+      for (const r of rows) {
+        const row: Row = {};
+        // Open what's sealed with the organization's key, before its machinery is dropped.
+        try {
+          if (table === 'PayProfile') row.sin = await revealSin(tenantId, r as never);
+          // An HR-only custom field's value, sealed; copied below as `value`.
+          if (table === 'CustomFieldValue' && r.value === null) r.value = await storedValue(r as never);
+          if (table === 'BankAccount') row.accountNumber = await accountNumber(tenantId, r as never);
+          if (table === 'IncidentReport') {
+            row.narrative = JSON.parse(await open(keys(), { ciphertext: r.ciphertext as Buffer, iv: r.iv as Buffer, authTag: r.authTag as Buffer, wrappedDataKey: r.wrappedDataKey as Buffer, kekId: r.kekId as string }, `incident:${tenantId}:${r.id}`));
+            await withTenant(tenantId, (tx) => tx.incidentAccessLog.create({ data: { tenantId, incidentId: r.id as string, userId: by.userId, purpose: 'Organization data export' } }));
+          }
+          if (table === 'Message') {
+            const at = (part: 'text' | 'original') => messageAad(tenantId, r.conversationId as string, r.id as string, part);
+            if (r.ciphertext) row.text = openWith(await convKey(r.conversationId as string), { ciphertext: r.ciphertext as Buffer, iv: r.iv as Buffer, authTag: r.authTag as Buffer }, at('text')).toString('utf8');
+            if (r.originalCiphertext) row.originalText = openWith(await convKey(r.conversationId as string), { ciphertext: r.originalCiphertext as Buffer, iv: r.originalIv as Buffer, authTag: r.originalAuthTag as Buffer }, at('original')).toString('utf8');
+          }
+          if (table === 'MessageAttachment') {
+            const m = await withTenant(tenantId, (tx) => tx.message.findUniqueOrThrow({ where: { id: r.messageId as string }, select: { conversationId: true } }));
+            const key = await convKey(m.conversationId);
+            const bytes = openWith(key, { ciphertext: r.ciphertext as Buffer, iv: r.iv as Buffer, authTag: r.authTag as Buffer }, messageAad(tenantId, m.conversationId, r.messageId as string, 'file'));
+            r.fileName = attachmentName(key, tenantId, m.conversationId, r.messageId as string, r as never);
+            const path = `files/messages/${String(r.messageId)}-${safeName(String(r.fileName))}`;
+            add(path, new Uint8Array(bytes));
+            files++;
+            row.file = path;
+            await drained();
+          }
+          if (table === 'EmployeeDocument' && !r.deletedAt) {
+            const b64 = await open(keys(), { ciphertext: r.ciphertext as Buffer, iv: r.iv as Buffer, authTag: r.authTag as Buffer, wrappedDataKey: r.wrappedKey as Buffer, kekId: r.kekId as string }, `doc:${tenantId}:${r.id}`);
+            const bytes = Buffer.from(b64, 'base64');
+            const path = `files/documents/${r.userId}/${r.id}-${safeName(String(r.fileName))}`;
+            add(path, new Uint8Array(bytes));
+            files++;
+            row.file = path;
+            await drained();
+            if (createHash('sha256').update(bytes).digest('hex') !== r.sha256) problems.push(`${path}: doesn't match the fingerprint taken when it was uploaded.`);
+          }
+        } catch (e) {
+          // The download went away: stop here, not after reading and opening every remaining file.
+          if (e instanceof ExportClosed) throw e;
+          problems.push(`${table} ${String(r.id ?? '')}: a sealed value couldn't be opened.`);
+        }
+        for (const [k, v] of Object.entries(r)) {
+          if (secretColumn(k)) continue;
+          if (Buffer.isBuffer(v) || v instanceof Uint8Array) {
+            // A stored file (e.g. a signature image): written out, linked from the row.
+            const path = `files/${table}/${String(r.id ?? files)}-${k}.${k.toLowerCase().includes('signature') ? 'png' : 'bin'}`;
+            add(path, new Uint8Array(v));
+            files++;
+            row[k] = path;
+            continue;
+          }
+          row[k] = scrub(v);
+        }
+        out.push(row);
+      }
     }
+    if (!out.length) continue;
     const head = [...new Set(out.flatMap((x) => Object.keys(x)))];
     const csv = [head.map(csvCell).join(','), ...out.map((x) => head.map((h) => csvCell(cell(x[h]))).join(','))].join('\r\n') + '\r\n';
     // A byte-order mark so Excel reads accents (French names) correctly.
     add(`csv/${table}.csv`, enc.encode(`﻿${csv}`));
     add(`json/${table}.jsonl`, enc.encode(out.map(json).join('\n') + '\n'));
     counts.push({ table, rows: out.length, file: `csv/${table}.csv` });
+    await drained();
   }
 
   const manifest = {

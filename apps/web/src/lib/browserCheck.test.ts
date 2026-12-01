@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { parse } from 'acorn';
 import { describe, expect, it } from 'vitest';
 import { BROWSER_CHECK_SCRIPT, OLD_BROWSER_ATTR, OLD_BROWSER_CSS } from './browserCheck';
 
@@ -30,10 +30,14 @@ function run(b: Fake = {}): string | null {
   return attrs[OLD_BROWSER_ATTR] ?? null;
 }
 
-/** ES5 only: compiling to ES5 changes nothing that compiling to the newest version keeps. */
+/** ES5 only: an ES5 parser (acorn, ecmaVersion 5) accepts it; any ES2015+ syntax is a parse error. */
 const isEs5 = (src: string) => {
-  const out = (target: ts.ScriptTarget) => ts.transpileModule(src, { compilerOptions: { target, module: ts.ModuleKind.None, removeComments: true } }).outputText;
-  return out(ts.ScriptTarget.ES5) === out(ts.ScriptTarget.ESNext);
+  try {
+    parse(src, { ecmaVersion: 5 });
+    return true;
+  } catch {
+    return false;
+  }
 };
 
 describe('browser check', () => {
@@ -72,7 +76,7 @@ describe('browser check', () => {
 
   it('is plain ES5 that old browsers can parse, with no eval', () => {
     expect(isEs5('var a = function () { return 1 }; a();')).toBe(true);
-    expect(isEs5('const a = () => 1; a();')).toBe(false); // the comparison does catch newer syntax
+    expect(isEs5('const a = () => 1; a();')).toBe(false); // the parser does catch newer syntax
     expect(isEs5(BROWSER_CHECK_SCRIPT)).toBe(true);
     expect(BROWSER_CHECK_SCRIPT).not.toMatch(/\beval\b|Function\(|setTimeout\(['"]/);
   });

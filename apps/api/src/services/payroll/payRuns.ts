@@ -10,12 +10,13 @@ import { createHash } from 'node:crypto';
 import type { Prisma, Province } from '../../generated/prisma/client.js';
 import type { Tx } from '../../lib/db.js';
 import { HttpError, badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { logError } from '../../lib/log.js';
 import { addDays } from '../../lib/time.js';
 import { keys, tenantKekId } from '../../routes/context.js';
 import { open, seal } from '../crypto/envelope.js';
 import { notify } from '../notifications/notifier.js';
 import { accountNumber } from './bank.js';
-import { type BankLink, encryptForBank, uploadToBank } from './bankLink.js';
+import { type BankLink, BankUploadUncertain, encryptForBank, uploadToBank } from './bankLink.js';
 import { type Payment, buildCpa005 } from './cpa005.js';
 import { runPayroll } from './payrollRun.js';
 import { type Deductions, type YearToDate, calculateDeductions, calculateQuebecDeductions } from './tax.js';
@@ -457,7 +458,8 @@ export async function buildRun(tx: Tx, tenantId: string, preparedById: string, i
     blockers: blockers.list() as unknown as Prisma.InputJsonValue,
     warnings: warnings.list() as unknown as Prisma.InputJsonValue,
   };
-  const run = runId ? await tx.payRun.update({ where: { id: runId }, data }) : await tx.payRun.create({ data: { ...data, tenantId, preparedById } });
+  // Whoever builds it (prepares or recalculates) is its preparer, so they can't also approve what they last built.
+  const run = runId ? await tx.payRun.update({ where: { id: runId }, data: { ...data, preparedById } }) : await tx.payRun.create({ data: { ...data, tenantId, preparedById } });
   await tx.payStatement.deleteMany({ where: { payRunId: run.id } });
   if (statements.length) await tx.payStatement.createMany({ data: statements.map((s) => ({ ...s, payRunId: run.id })) });
   return run;
@@ -469,9 +471,52 @@ export function runInput(run: { departmentId: string | null; periodStart: Date; 
   return { departmentId: run.departmentId, periodStart: start, weeks: Math.round(days / 7), payDate: run.payDate.toISOString().slice(0, 10), kind: run.kind === 'OFF_CYCLE' ? 'OFF_CYCLE' : 'REGULAR', note: run.note ?? null };
 }
 
-/** A second person checks and releases the run. It's recalculated first so year-to-date figures are current. */
-export async function approveRun(tx: Tx, tenantId: string, runId: string, approverId: string, settings: PayrollSettings) {
-  const run = await tx.payRun.findUnique({ where: { id: runId } });
+/**
+ * The run, locked for the rest of the transaction. Every change of a run's state (recalculate,
+ * approve, void, deposit file, send) takes this lock first and checks the state it finds, so two of
+ * them can't both act on the same run (an approve and a void of the same draft, a void while the
+ * deposit file is being made or sent).
+ */
+export async function lockRun(tx: Tx, runId: string) {
+  await tx.$queryRaw`SELECT id FROM "PayRun" WHERE id = ${runId}::uuid FOR UPDATE`;
+  return tx.payRun.findUnique({ where: { id: runId } });
+}
+
+/** How long a send stays "may still be uploading": well past the connect timeout (20 s) plus any transfer. */
+export const SEND_SETTLE_MS = 15 * 60_000;
+
+/** A transmission to the bank that may have reached it (sent, or being sent). */
+export const bankHasIt = (tx: Tx, runId: string) => tx.payTransmission.findFirst({ where: { payRunId: runId, status: { in: ['SENT', 'SENDING'] } }, select: { id: true, status: true } });
+
+/** Sorted object keys all the way down, so the same values always give the same text. */
+function canonical(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(canonical);
+  if (v && typeof v === 'object' && !(v instanceof Date)) return Object.fromEntries(Object.keys(v).sort().map((k) => [k, canonical((v as Record<string, unknown>)[k])]));
+  return v;
+}
+
+/**
+ * What the run pays and to whom, as a hash: each statement's earnings, deductions, totals and
+ * deposit account, and the run's totals. Year-to-date figures and ids are left out (they change
+ * without changing this run's pay). Approval binds to it (SEC-10).
+ */
+export async function runFingerprint(tx: Tx, runId: string): Promise<string> {
+  const [run, statements] = await Promise.all([
+    tx.payRun.findUniqueOrThrow({ where: { id: runId }, select: { totals: true } }),
+    tx.payStatement.findMany({ where: { payRunId: runId }, orderBy: { userId: 'asc' }, select: { userId: true, departmentId: true, province: true, hours: true, earnings: true, deductions: true, gross: true, totalDeductions: true, net: true, employerCpp: true, employerEi: true, bankAccountId: true } }),
+  ]);
+  const text = JSON.stringify(canonical({ totals: run.totals, statements: statements.map((x) => ({ ...x, hours: String(x.hours), gross: String(x.gross), totalDeductions: String(x.totalDeductions), net: String(x.net), employerCpp: String(x.employerCpp), employerEi: String(x.employerEi) })) }));
+  return createHash('sha256').update(text).digest('hex');
+}
+
+/**
+ * A second person checks and releases the run. It's recalculated first so year-to-date figures are
+ * current, and that recalculation must pay exactly what was prepared and reviewed (SEC-10): a pay
+ * rate, salary, hours or deduction that changed since then refuses the approval (RUN_CHANGED), and
+ * the preparer recalculates it for a fresh review. `reviewed`: the fingerprint the approver looked at.
+ */
+export async function approveRun(tx: Tx, tenantId: string, runId: string, approverId: string, settings: PayrollSettings, reviewed?: string) {
+  const run = await lockRun(tx, runId);
   if (!run) throw notFound('Pay run');
   if (run.status !== 'DRAFT') throw conflict('NOT_DRAFT', 'Only a draft pay run can be approved.');
   if (settings.twoPersonApproval !== false) {
@@ -482,9 +527,13 @@ export async function approveRun(tx: Tx, tenantId: string, runId: string, approv
   }
   // In-app pay runs only while the organization runs payroll in the app.
   if (settings.payrollProvider && settings.payrollProvider.mode !== 'in_app') throw conflict('PAYROLL_WITH_PROVIDER', `Payroll runs with ${settings.payrollProvider.mode} for this organization: send the period from the Payroll provider tab, or switch back to payroll in the app.`);
+  const prepared = await runFingerprint(tx, runId);
+  if (reviewed && reviewed !== prepared) throw conflict('RUN_CHANGED', 'This pay run was recalculated since you opened it. Review it again before approving.');
   const fresh = await buildRun(tx, tenantId, run.preparedById, runInput(run), run.id);
   const blockers = fresh.blockers as unknown as Array<Issue | string>;
   if (blockers.length) throw new HttpError(409, 'RUN_BLOCKED', 'This pay run can’t be approved yet.', { blockers });
+  // Thrown inside the transaction: the recalculation is undone and the run stays as it was reviewed.
+  if ((await runFingerprint(tx, runId)) !== prepared) throw conflict('RUN_CHANGED', 'Pay, hours or deductions changed since this pay run was prepared. Ask the person who prepared it to recalculate it, then review it again.');
   const approved = await tx.payRun.update({ where: { id: runId }, data: { status: 'APPROVED', approvedById: approverId, approvedAt: new Date() } });
   const people = await tx.payStatement.findMany({ where: { payRunId: runId }, select: { id: true, userId: true, net: true, deductions: true } });
   // Expense claims on this run are paid now (and so drop out of any other draft run).
@@ -498,9 +547,19 @@ export async function approveRun(tx: Tx, tenantId: string, runId: string, approv
   return approved;
 }
 
+/**
+ * Nobody changes their own salary, pay rates or tax profile through HR's screens while pay runs need
+ * two people (SEC-10): the approver could raise their own pay before approving. Someone else does it.
+ */
+export async function assertNotOwnPay(tx: Tx, actorId: string, userId: string) {
+  if (actorId !== userId) return;
+  const settings = readSettings((await tx.tenant.findFirstOrThrow({ select: { payrollSettings: true } })).payrollSettings);
+  if (settings.twoPersonApproval !== false) throw new HttpError(403, 'SELF_PAY_CHANGE', 'Someone else has to change your own pay: pay runs need two people.');
+}
+
 /** The bank file for an approved run. The same run always gets the same file creation number. */
 export async function depositFile(tx: Tx, tenantId: string, runId: string, settings: PayrollSettings) {
-  const run = await tx.payRun.findUnique({ where: { id: runId } });
+  const run = await lockRun(tx, runId);
   if (!run) throw notFound('Pay run');
   if (run.status !== 'APPROVED' && run.status !== 'PAID') throw conflict('NOT_APPROVED', 'Approve the pay run before creating its deposit file.');
   const missing = (['originatorId', 'originatorShortName', 'originatorLongName', 'destinationDataCentre', 'returnsInstitution', 'returnsTransit', 'returnsAccount'] as const).filter((k) => !settings[k]);
@@ -542,7 +601,9 @@ export async function depositFile(tx: Tx, tenantId: string, runId: string, setti
     new Date().toISOString().slice(0, 10),
   );
   const sha256 = createHash('sha256').update(file).digest('hex');
-  await tx.payRun.update({ where: { id: runId }, data: { fileCreationNumber: fcn, depositFileSha256: sha256 } });
+  // Conditional: a void committed since the run was read wins, and no file is made for it (SEC-19).
+  const marked = await tx.payRun.updateMany({ where: { id: runId, status: { in: ['APPROVED', 'PAID'] } }, data: { fileCreationNumber: fcn, depositFileSha256: sha256 } });
+  if (!marked.count) throw conflict('NOT_APPROVED', 'Approve the pay run before creating its deposit file.');
   return { file, sha256, fileCreationNumber: fcn, count: payments.length, totalCents: payments.reduce((s, p) => s + p.amountCents, 0) };
 }
 
@@ -559,16 +620,24 @@ export function businessDaysUntil(payDate: string, today = new Date().toISOStrin
 /** Builds (and if the bank asks, encrypts) the file to send. Inside a transaction; sends nothing. */
 export async function prepareBankFile(tx: Tx, tenantId: string, runId: string, settings: PayrollSettings) {
   if (!settings.bank) throw conflict('BANK_NOT_CONNECTED', 'Connect your bank in payroll settings first, or download the deposit file.');
-  if (await tx.payTransmission.findFirst({ where: { payRunId: runId, status: 'SENT' } })) throw conflict('ALREADY_SENT', 'This pay run’s deposit file was already sent to the bank. Sending it again could pay people twice.');
+  // Under the run's lock: the file, and the record that it's on its way, before anything is uploaded.
   const f = await depositFile(tx, tenantId, runId, settings);
+  const out = await bankHasIt(tx, runId);
+  if (out) throw conflict('ALREADY_SENT', 'This pay run’s deposit file was already sent to the bank. Sending it again could pay people twice.');
   const run = await tx.payRun.findUniqueOrThrow({ where: { id: runId }, select: { payDate: true } });
   const encrypted = !!settings.bank.pgpPublicKey;
   const base = `FH-PAY-${String(f.fileCreationNumber).padStart(4, '0')}-${run.payDate.toISOString().slice(0, 10).replace(/-/g, '')}.txt`;
   const content = encrypted ? await encryptForBank(f.file, settings.bank.pgpPublicKey!) : Buffer.from(f.file, 'latin1');
-  return { ...f, fileName: encrypted ? `${base}.pgp` : base, content, encrypted, payDate: run.payDate.toISOString().slice(0, 10) };
+  const fileName = encrypted ? `${base}.pgp` : base;
+  const sending = await tx.payTransmission.create({ data: { tenantId, payRunId: runId, sentById: null, method: 'SFTP', fileName, sha256: f.sha256, encrypted, status: 'SENDING', error: null } });
+  return { ...f, fileName, content, encrypted, payDate: run.payDate.toISOString().slice(0, 10), transmissionId: sending.id };
 }
 
-/** Sends a prepared file and records the attempt, sent or failed. */
+/**
+ * Sends a prepared file and records the attempt. FAILED only when the upload itself failed: once the
+ * bank has the file, recording it as sent is retried, and if that still fails the attempt stays
+ * SENDING (no void, no second send) until payroll checks with the bank and resolves it.
+ */
 export async function sendToBank(
   tenantId: string,
   runId: string,
@@ -577,13 +646,29 @@ export async function sendToBank(
   prepared: Awaited<ReturnType<typeof prepareBankFile>>,
   record: (data: { tenantId: string; payRunId: string; sentById: string | null; method: string; fileName: string; sha256: string; encrypted: boolean; status: 'SENT' | 'FAILED'; error: string | null }) => Promise<unknown>,
 ) {
+  const base = { tenantId, payRunId: runId, sentById, method: 'SFTP', fileName: prepared.fileName, sha256: prepared.sha256, encrypted: prepared.encrypted };
   try {
     await uploadToBank(tenantId, settings.bank!, prepared.fileName, prepared.content);
-    await record({ tenantId, payRunId: runId, sentById, method: 'SFTP', fileName: prepared.fileName, sha256: prepared.sha256, encrypted: prepared.encrypted, status: 'SENT', error: null });
-    return { status: 'SENT' as const, fileName: prepared.fileName, deposits: prepared.count, totalCents: prepared.totalCents, late: businessDaysUntil(prepared.payDate) < 2 };
   } catch (e) {
+    // It may have reached the bank: the row stays SENDING (no void, no second send) until resolved.
+    if (e instanceof BankUploadUncertain) {
+      logError('payroll: a bank upload stopped part-way', e);
+      return { status: 'SENDING' as const, fileName: prepared.fileName, error: 'The bank stopped answering part-way through the file. It stays marked “sending”: check with the bank, then record what they say.' };
+    }
     const message = e instanceof Error ? e.message : String(e);
-    await record({ tenantId, payRunId: runId, sentById, method: 'SFTP', fileName: prepared.fileName, sha256: prepared.sha256, encrypted: prepared.encrypted, status: 'FAILED', error: message.slice(0, 500) });
+    await record({ ...base, status: 'FAILED', error: message.slice(0, 500) });
     return { status: 'FAILED' as const, fileName: prepared.fileName, error: message };
   }
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await record({ ...base, status: 'SENT', error: null });
+      return { status: 'SENT' as const, fileName: prepared.fileName, deposits: prepared.count, totalCents: prepared.totalCents, late: businessDaysUntil(prepared.payDate) < 2 };
+    } catch (e) {
+      lastError = e;
+      await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
+    }
+  }
+  logError('payroll: the bank took the deposit file but it could not be recorded as sent', lastError);
+  return { status: 'SENDING' as const, fileName: prepared.fileName, error: 'The bank took the file, but it couldn’t be recorded as sent. It stays marked “sending”: check with the bank, then resolve it.' };
 }

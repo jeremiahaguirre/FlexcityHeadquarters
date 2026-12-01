@@ -15,7 +15,8 @@ import { z } from 'zod';
 import { authOf, requireFeature, requirePermission, requireWholeOrganization } from '../auth/middleware.js';
 import { allow } from '../auth/rateLimit.js';
 import { type Tx, audit, withTenant } from '../lib/db.js';
-import { HttpError, conflict, notFound } from '../lib/errors.js';
+import { HttpError, conflict, invalid, notFound } from '../lib/errors.js';
+import { assertMayTake } from '../services/programs/sales.js';
 import { notify, usersWithPermission } from '../services/notifications/notifier.js';
 import { ageInMonths, fitsAge } from '../services/programs/levels.js';
 import { sessionDates } from '../services/lessons/lessons.js';
@@ -164,11 +165,18 @@ publicSignupRouter.post(
       if (!fitsAge(age, set.minAgeMonths, set.maxAgeMonths)) throw new HttpError(409, 'AGE_OUTSIDE_LEVEL', 'The participant’s age doesn’t fit this program. Pick another, or call the facility.');
       // The same person in the same program twice (a double click, a second parent).
       const swimmerName = `${b.participant.firstName} ${b.participant.lastName}`;
-      const dup = await tx.lessonEnrollment.findFirst({ where: { classId: set.id, swimmerName: { equals: swimmerName, mode: 'insensitive' }, status: { not: 'CANCELLED' }, source: 'ONLINE' } });
-      if (dup) {
-        // Answered like a new registration, so the form can't be used to find out who is enrolled;
-        // the address that was typed is told instead (only its owner reads that).
-        await tx.emailOutbox.create({ data: { tenantId: req.tenantId!, toEmail: b.guardian.email.toLowerCase(), template: 'signup_already_registered', locale: b.locale, params: { organization: s.name, participant: swimmerName, set: set.name, campaign: b.locale === 'fr-CA' && c.nameFr ? c.nameFr : c.name } } });
+      const email = b.guardian.email.toLowerCase();
+      const dups = await tx.lessonEnrollment.findMany({ where: { classId: set.id, swimmerName: { equals: swimmerName, mode: 'insensitive' }, status: { not: 'CANCELLED' }, source: 'ONLINE' }, orderBy: { createdAt: 'asc' } });
+      // Only a family already on file is told the person is registered: the form must never confirm
+      // to a stranger that a named child is in a given class (SEC-27). "On file" means a member of the
+      // household of ANY enrolment with that name, so a stranger's own earlier try answers the same
+      // way whether or not someone else registered the name too. Anyone else's sign-up goes ahead
+      // like any other (the same answer, email and spots left), and staff see it flagged.
+      const households = dups.map((d) => d.householdId).filter((x): x is string => !!x);
+      const onFile = households.length ? await tx.member.findFirst({ where: { householdId: { in: households }, email: { equals: email, mode: 'insensitive' } }, select: { householdId: true } }) : null;
+      const dup = onFile ? dups.find((d) => d.householdId === onFile.householdId) : dups[0];
+      if (dup && onFile) {
+        await tx.emailOutbox.create({ data: { tenantId: req.tenantId!, toEmail: email, template: 'signup_already_registered', locale: b.locale, params: { organization: s.name, participant: swimmerName, set: set.name, campaign: b.locale === 'fr-CA' && c.nameFr ? c.nameFr : c.name } } });
         await audit(tx, { tenantId: req.tenantId!, actorId: null, action: 'registration.online_duplicate', entity: 'LessonEnrollment', entityId: dup.id, after: { setId: set.id } });
         const enrolledNow = await tx.lessonEnrollment.count({ where: { classId: set.id, status: 'ENROLLED' } });
         return { reference: reference('R'), status: enrolledNow >= set.maxSwimmers ? 'WAITLISTED' : 'ENROLLED', priceCents: set.priceCents ?? 0 };
@@ -176,6 +184,7 @@ publicSignupRouter.post(
       const household = await tx.household.create({
         data: { tenantId: req.tenantId!, name: b.guardian.lastName, address: b.address || null, emergencyName: b.emergency.name, emergencyPhone: b.emergency.phone, source: 'ONLINE', notes: `Signed up online ${now.toISOString().slice(0, 10)}; terms and privacy accepted; confirmed ${majorityAge} or older${b.participant.self ? '' : '; parent or guardian consent given for the child'}${b.consents.photo ? '; photo consent given' : ''}.` },
       });
+      if (dup) await audit(tx, { tenantId: req.tenantId!, actorId: null, action: 'registration.online_duplicate_other_family', entity: 'LessonEnrollment', entityId: dup.id, after: { setId: set.id, householdId: household.id } });
       const guardian = await tx.member.create({ data: { tenantId: req.tenantId!, householdId: household.id, role: b.participant.self ? 'ADULT' : 'GUARDIAN', firstName: b.guardian.firstName, lastName: b.guardian.lastName, email: b.guardian.email.toLowerCase(), phone: b.guardian.phone, ...(b.participant.self ? { dateOfBirth: new Date(b.participant.dateOfBirth), safetyNote: b.participant.safetyNote || null, photoConsent: b.consents.photo } : {}) } });
       const participant = b.participant.self
         ? guardian
@@ -374,8 +383,13 @@ signupRouter.patch(
     const id = uuid.parse(req.params.id);
     const b = serviceBody.partial().parse(req.body);
     await withTenant(a.tenantId, async (tx) => {
-      if (!(await tx.bookableService.findUnique({ where: { id } }))) throw notFound('Service');
+      const before = await tx.bookableService.findUnique({ where: { id } });
+      if (!before) throw notFound('Service');
+      if ((b.closeMinute ?? before.closeMinute) <= (b.openMinute ?? before.openMinute)) throw new HttpError(400, 'BAD_TIMES', 'Closing time must be after opening time.');
       await tx.bookableService.update({ where: { id }, data: b });
+      // Before and after for every field sent.
+      const was = before as unknown as Record<string, unknown>;
+      await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'bookable_service.update', entity: 'BookableService', entityId: id, before: Object.fromEntries(Object.keys(b).map((k) => [k, was[k]])), after: b });
     });
     res.json({ ok: true });
   }),
@@ -410,13 +424,20 @@ signupRouter.post(
       const r = await tx.bookingRequest.findUnique({ where: { id: uuid.parse(req.params.id) } });
       if (!r) throw notFound('Booking');
       if (r.status !== 'REQUESTED' && !(r.status === 'CONFIRMED' && b.decision === 'CANCELLED')) throw conflict('ALREADY_DECIDED', 'This booking was already handled.');
-      await tx.bookingRequest.update({ where: { id: r.id }, data: { status: b.decision, decidedById: a.userId, decidedAt: new Date(), decisionNote: b.note || null } });
+      if (b.decision === 'CANCELLED' && r.status === 'CONFIRMED') {
+        // The person is told why, and only about something still to come.
+        if (!b.note) throw invalid('NOTE_REQUIRED', 'Say why the booking is cancelled: the note goes in the email.');
+        if (r.endsAt <= new Date()) throw conflict('BOOKING_OVER', 'This booking has already happened.');
+      }
+      // Only from the status just read: of two staff deciding at once, one wins and the other is told (one email).
+      const { count } = await tx.bookingRequest.updateMany({ where: { id: r.id, status: r.status }, data: { status: b.decision, decidedById: a.userId, decidedAt: new Date(), decisionNote: b.note || null } });
+      if (!count) throw conflict('ALREADY_DECIDED', 'This booking was already handled.');
       const v = await tx.bookableService.findUniqueOrThrow({ where: { id: r.serviceId } });
       const f = await tx.facility.findUniqueOrThrow({ where: { id: v.facilityId }, select: { timezone: true } });
-      // In the language they booked in: the date, the service's name and the message.
-      const fr = r.locale === 'fr-CA';
-      const when = DateTime.fromJSDate(r.startsAt, { zone: f.timezone }).setLocale(r.locale).toLocaleString(DateTime.DATETIME_MED);
-      await tx.emailOutbox.create({ data: { tenantId: a.tenantId, toEmail: r.email, template: 'booking_decided', locale: r.locale, params: { service: fr && v.nameFr ? v.nameFr : v.name, when, reference: r.reference, confirmed: b.decision === 'CONFIRMED', note: b.note } } });
+      const locale = r.locale === 'fr-CA' ? 'fr-CA' : 'en-CA';
+      const when = DateTime.fromJSDate(r.startsAt, { zone: f.timezone }).setLocale(locale).toLocaleString(DateTime.DATETIME_MED);
+      const service = locale === 'fr-CA' && v.nameFr ? v.nameFr : v.name;
+      await tx.emailOutbox.create({ data: { tenantId: a.tenantId, toEmail: r.email, template: 'booking_decided', locale, params: { service, when, reference: r.reference, confirmed: b.decision === 'CONFIRMED', decision: b.decision, note: b.note } } });
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: `booking.${b.decision.toLowerCase()}`, entity: 'BookingRequest', entityId: r.id });
     });
     res.json({ ok: true });
@@ -444,7 +465,16 @@ signupRouter.get(
       const desk = await tx.lessonEnrollment.findMany({ where: { id: { in: unpaid.map((u) => u.id) } }, include: { lessonClass: true } });
       const paid = new Set((await tx.sale.findMany({ where: { enrollmentId: { in: online.map((e) => e.id) }, refundedAt: null }, select: { enrollmentId: true } })).map((p) => p.enrollmentId));
       const list = [...online, ...desk].sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime());
-      return list.map((e) => ({ id: e.id, reference: e.reference, source: e.source, swimmerName: e.swimmerName, householdId: e.householdId, status: e.status, priceCents: e.priceCents, set: e.lessonClass.name, createdAt: e.createdAt, paid: paid.has(e.id) }));
+      // The same name in the same program from more than one family (SEC-27): a second parent, or
+      // someone who shouldn't be signing the child up. Staff check with both before taking payment.
+      const same = await tx.lessonEnrollment.findMany({ where: { source: 'ONLINE', status: { not: 'CANCELLED' }, classId: { in: [...new Set(online.map((e) => e.classId))] } }, select: { classId: true, swimmerName: true, householdId: true } });
+      const families = new Map<string, Set<string | null>>();
+      for (const e of same) {
+        const k = `${e.classId}|${e.swimmerName.toLowerCase()}`;
+        families.set(k, (families.get(k) ?? new Set()).add(e.householdId));
+      }
+      const otherFamily = (e: { source: string; classId: string; swimmerName: string }) => e.source === 'ONLINE' && (families.get(`${e.classId}|${e.swimmerName.toLowerCase()}`)?.size ?? 0) > 1;
+      return list.map((e) => ({ id: e.id, reference: e.reference, source: e.source, swimmerName: e.swimmerName, householdId: e.householdId, status: e.status, priceCents: e.priceCents, set: e.lessonClass.name, createdAt: e.createdAt, paid: paid.has(e.id), otherFamily: otherFamily(e) }));
     });
     res.json(out);
   }),
@@ -456,6 +486,7 @@ signupRouter.post(
   h(async (req, res) => {
     const a = authOf(req);
     const { paymentMethod } = z.object({ paymentMethod: z.enum(['CASH', 'DEBIT', 'CREDIT', 'ON_ACCOUNT', 'COMPLIMENTARY']) }).parse(req.body);
+    assertMayTake(a, paymentMethod);
     await withTenant(a.tenantId, async (tx) => {
       const id = uuid.parse(req.params.id);
       // One payment per spot: two desks taking it at once wait here, and the second finds it paid.

@@ -159,6 +159,13 @@ enum OfferStatus {
   CANCELLED
 }
 
+/// The default words for the built-in roles: pool words, neutral municipal words, or workplace words.
+enum RoleVocabulary {
+  AQUATIC
+  MUNICIPAL
+  PRIVATE
+}
+
 enum TimeOffType {
   VACATION
   SICK // statutory sick leave — protected
@@ -229,6 +236,11 @@ enum PayCodeKey {
   STANDBY_PAY
   /// Call-back minimum top-up when someone on call is called in.
   CALLBACK_PAY
+  /// Approved expense claims paid back (not taxed), when payroll runs through a provider.
+  REIMBURSEMENT
+
+  /// Paid hours of an organization's own leave types (bereavement, jury duty…).
+  LEAVE_PAY
 }
 
 enum VacationPayMode {
@@ -324,6 +336,10 @@ model Tenant {
   payCodeMappings   PayCodeMapping[]
   /// Dev console per-role customization: { ROLE: { grant: [], revoke: [], hideMenu: [] } }.
   roleOverrides     Json             @default("{}")
+  /// The organization's own names for the built-in roles: { STAFF: { en, fr }, … } (services/people/vocabulary.ts).
+  roleLabels        Json             @default("{}")
+  /// Which default words the screens use for the built-in roles; null = worked out (services/people/vocabulary.ts).
+  roleVocabulary    RoleVocabulary?
   /// Overtime equalization: { countRefusals, clause, periodStartMonth }.
   overtimePolicy    Json             @default("{}")
   /// Care after critical incidents: { eap: "Employee assistance: 1-800-…" }.
@@ -524,6 +540,9 @@ model RuleOverride {
 // ------------------------------------------------------------------
 
 model User {
+  /// Goes up each time the person's sessions are ended (a password change, a passkey removal or a
+  /// reset). Access tokens carry it (`sv`); one with an older version no longer works.
+  sessionsVersion Int @default(0)
   id               String           @id @default(uuid()) @db.Uuid
   tenantId         String           @db.Uuid
   roles            AccessRole[]
@@ -548,6 +567,9 @@ model User {
   adultConfirmedNote String?
   /// Identity-provider subject this account is bound to after its first single sign-on ("issuer|subject").
   ssoSubject         String?
+  /// A new sign-in email waiting for the person to confirm it from that address (services/people/emailChange.ts).
+  pendingEmail       String?
+  pendingEmailAt     DateTime? @db.Timestamptz(3)
   /// Mobile number confirmed with a texted code (E.164), for urgent texts and calls when the city turns them on.
   smsPhone           String?
   smsVerifiedAt      DateTime? @db.Timestamptz(3)
@@ -610,6 +632,7 @@ model User {
   directReports       User[]               @relation("ReportsTo")
   positions           UserPosition[]
   payRates            PayRate[]
+  customFieldValues   CustomFieldValue[]
   certifications      UserCertification[]
   availability        Availability[]
   timeOffRequests     TimeOffRequest[]
@@ -654,6 +677,11 @@ model RefreshToken {
   /// When this session proved a second factor (a passkey), carried through
   /// rotation. Null = password only.
   mfaAt           DateTime? @db.Timestamptz(3)
+  /// Signed in by single sign-on: what the provider proved ('weak', 'phr' = phishing-resistant,
+  /// 'phr_fresh' = phishing-resistant within 15 minutes). Null for other sign-ins, and cleared once
+  /// a passkey is used in the session. requireAuth applies the passkey rule from it on every
+  /// request. Carried through rotation.
+  ssoStrength     String?
   expiresAt       DateTime  @db.Timestamptz(3)
   revokedAt       DateTime? @db.Timestamptz(3)
   createdAt       DateTime  @default(now()) @db.Timestamptz(3)
@@ -672,6 +700,8 @@ enum AuthTokenPurpose {
   SSO_MFA
   /// A code texted to confirm a mobile number.
   SMS_VERIFY
+  /// A link sent to a new sign-in email, to confirm it before it replaces the old one.
+  EMAIL_CHANGE
 }
 
 /// One-time links for invitations and password resets. Only a hash is stored.
@@ -684,6 +714,8 @@ model AuthToken {
   expiresAt DateTime         @db.Timestamptz(3)
   usedAt    DateTime?        @db.Timestamptz(3)
   createdAt DateTime         @default(now()) @db.Timestamptz(3)
+  /// SSO hand-off codes only: what the provider proved (see RefreshToken.ssoStrength).
+  ssoStrength String?
 
   user User @relation(fields: [userId], references: [id], onDelete: Restrict)
 
@@ -854,6 +886,8 @@ model OvertimeEntry {
   occurredAt   DateTime          @db.Timestamptz(3)
   recordedById String            @db.Uuid
   note         String?
+  /// Set on a reversing entry made when someone voids a call-out: the entry it cancels (one reversal each).
+  reversesId   String?           @unique @db.Uuid
   createdAt    DateTime          @default(now()) @db.Timestamptz(3)
 
   @@index([userId, occurredAt])
@@ -1053,8 +1087,57 @@ model TimeOffRequest {
   /// (their shifts are released when it's approved); weekdays × 8 h when nothing was scheduled.
   chargedHours Decimal? @db.Decimal(8, 2)
   chargedBasis String?
+  /// Shifts approving it took them off and posted to the board; cancelling or shortening the leave
+  /// gives back the ones nobody has taken.
+  releasedShiftIds String[] @default([]) @db.Uuid
+
+  /// With chargedBasis SHIFTS: the hours charged on each local day of the shifts taken off,
+  /// [{ day: "YYYY-MM-DD", hours }], so payroll pays them on those days (services/payroll/leavePay.ts).
+  chargedDays  Json?
+  /// The kind of leave (LeaveType). A city type's requests have type OTHER; null only on rows from
+  /// before leave types (read by their TimeOffType's system type).
+  leaveTypeId  String?    @db.Uuid
+  leaveType    LeaveType? @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+  /// Steps of the type's approval chain already approved (0 = waiting for the first).
+  approvalStep Int        @default(0)
 
   @@index([userId, startsAt, endsAt])
+  @@index([leaveTypeId])
+}
+
+/// A kind of leave the organization offers (services/people/leaveTypes.ts). The six system types
+/// (one per TimeOffType) are seeded for every organization and keep their built-in behaviour; an
+/// organization adds its own (bereavement, union leave, jury duty…).
+model LeaveType {
+  id                String       @id @default(uuid()) @db.Uuid
+  tenantId          String       @db.Uuid
+  /// The TimeOffType a system type stands for; null for the organization's own.
+  system            TimeOffType?
+  /// Stable code (system: the TimeOffType name; the organization's own: from its name).
+  code              String
+  name              String
+  nameFr            String
+  paid              Boolean      @default(false)
+  hasBalance        Boolean      @default(false)
+  /// Yearly entitlement in hours when HR hasn't set one for the person (null: none, or the built-in default for system types).
+  yearlyHours       Decimal?     @db.Decimal(8, 2)
+  /// The most HR may carry over into the next year; null = no limit.
+  carryOverMaxHours Decimal?     @db.Decimal(8, 2)
+  /// Refusing needs a written reason (statutory sick days, protected leave).
+  protectedLeave    Boolean      @default(false)
+  /// Who decides, in order: [] = whoever approves time off for the person; ["MANAGER", "HR"] = the manager, then HR.
+  approvalChain     Json         @default("[]")
+  /// The provider export's code for paid hours of the organization's own types (else the LEAVE_PAY mapping).
+  payCode           String?
+  sortOrder         Int          @default(100)
+  archivedAt        DateTime?    @db.Timestamptz(3)
+  createdAt         DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime     @updatedAt @db.Timestamptz(3)
+  requests          TimeOffRequest[]
+  entitlements      LeaveEntitlement[]
+
+  @@unique([tenantId, code])
+  @@unique([tenantId, system])
 }
 
 // ------------------------------------------------------------------
@@ -2451,7 +2534,7 @@ model BookingRequest {
   decidedById  String?       @db.Uuid
   decidedAt    DateTime?     @db.Timestamptz(3)
   decisionNote String?
-  /// The language the resident booked in (en-CA or fr-CA): the answer is emailed in it.
+  /// The language the person booked in: the decision email is written in it.
   locale       String        @default("en-CA")
   createdAt    DateTime      @default(now()) @db.Timestamptz(3)
 
@@ -2722,6 +2805,8 @@ model PayrollTaxTable {
 enum TransmissionStatus {
   SENT
   FAILED
+  /// Being uploaded: recorded before the upload starts, so a void can't slip in while the bank receives it.
+  SENDING
 }
 
 /// Every attempt to send a pay run's deposit file to the city's bank.
@@ -2807,14 +2892,18 @@ model LeaveEntitlement {
   tenantId  String      @db.Uuid
   userId    String      @db.Uuid
   year      Int
-  type      TimeOffType
+  /// The system type's TimeOffType; null for the organization's own types (leaveTypeId).
+  type      TimeOffType?
   hours     Decimal     @db.Decimal(8, 2)
   carryover Decimal     @default(0) @db.Decimal(8, 2)
   note      String?
   updatedAt DateTime    @updatedAt @db.Timestamptz(3)
   user      User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  leaveTypeId String?   @db.Uuid
+  leaveType LeaveType?  @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
 
   @@unique([userId, year, type])
+  @@unique([userId, year, leaveTypeId])
 }
 
 enum ReviewStatus {
@@ -3333,6 +3422,68 @@ model EmergencyContact {
   @@index([tenantId, userId])
 }
 
+enum CustomFieldType {
+  TEXT
+  NUMBER
+  DATE
+  CHOICE
+  BOOLEAN
+}
+
+/// Who may see (or change) a custom field: HR only, or also a manager whose department includes the person.
+enum CustomFieldAccess {
+  HR
+  MANAGER
+}
+
+/// A field an organization keeps on people that the app has no column for (badge number, cost centre…).
+model CustomFieldDefinition {
+  id         String            @id @default(uuid()) @db.Uuid
+  tenantId   String            @db.Uuid
+  /// Stable machine name (snake_case), used by imports and the public API.
+  key        String
+  label      String
+  labelFr    String
+  type       CustomFieldType
+  /// CHOICE: [{ value, label, labelFr }].
+  choices    Json              @default("[]")
+  required   Boolean           @default(false)
+  viewAccess CustomFieldAccess @default(HR)
+  editAccess CustomFieldAccess @default(HR)
+  sortOrder  Int               @default(0)
+  /// Hidden from screens and the API; values are kept.
+  archivedAt DateTime?         @db.Timestamptz(3)
+  createdAt  DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime          @updatedAt @db.Timestamptz(3)
+  values     CustomFieldValue[]
+
+  @@unique([tenantId, key])
+}
+
+/// One person's value for one custom field, stored as canonical text (see services/people/customFields.ts).
+model CustomFieldValue {
+  id              String                @id @default(uuid()) @db.Uuid
+  tenantId        String                @db.Uuid
+  fieldId         String                @db.Uuid
+  userId          String                @db.Uuid
+  /// A manager-level field's value, as text. Null when sealed (an HR-only field): exactly one of the two is set.
+  value           String?
+  /// An HR-only field's value, sealed with the organization's key (services/people/customFields.ts).
+  valueCiphertext Bytes?
+  valueIv         Bytes?
+  valueAuthTag    Bytes?
+  valueWrappedKey Bytes?
+  valueKekId      String?
+  updatedById     String?               @db.Uuid
+  createdAt       DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime              @updatedAt @db.Timestamptz(3)
+  field           CustomFieldDefinition @relation(fields: [fieldId], references: [id], onDelete: Restrict)
+  user            User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([fieldId, userId])
+  @@index([tenantId, userId])
+}
+
 enum SmsKind {
   TEXT
   CALL
@@ -3457,6 +3608,12 @@ model ExpenseClaim {
   decidedAt    DateTime?     @db.Timestamptz(3)
   decisionNote String?
   payRunId     String?       @db.Uuid
+  /// Through a payroll provider: the send or download (PayrollSync) that included it. While the claim is
+  /// still APPROVED, it is held for that send (providerReservedAt set) or downloaded file (until it's
+  /// marked reimbursed or put back); once PAID, it's the file that paid it.
+  payrollSyncId String?       @db.Uuid
+  /// When a send in progress took the claim (a send that never finishes lets go after 10 minutes).
+  providerReservedAt DateTime? @db.Timestamptz(3)
   items        ExpenseItem[]
 
   @@index([tenantId, status])

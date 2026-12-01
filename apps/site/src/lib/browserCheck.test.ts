@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import ts from 'typescript';
+import { parse } from 'acorn';
 import { describe, expect, it } from 'vitest';
 import * as app from '../../../web/src/lib/browserCheck';
 import { copy } from '../content/copy';
@@ -34,8 +34,9 @@ describe('browser check (site)', () => {
   });
 
   it('is plain ES5', () => {
-    const out = (target: ts.ScriptTarget) => ts.transpileModule(BROWSER_CHECK_SCRIPT, { compilerOptions: { target, module: ts.ModuleKind.None } }).outputText;
-    expect(out(ts.ScriptTarget.ES5)).toBe(out(ts.ScriptTarget.ESNext));
+    // An ES5 parser (acorn, ecmaVersion 5) accepts it; any ES2015+ syntax would be a parse error.
+    expect(() => parse(BROWSER_CHECK_SCRIPT, { ecmaVersion: 5 })).not.toThrow();
+    expect(() => parse('const a = () => 1;', { ecmaVersion: 5 })).toThrow();
   });
 
   it('keeps the hidden notice out of search snippets (the site is indexed)', () => {

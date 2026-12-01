@@ -3,6 +3,7 @@
 //
 //   node --env-file=.env scripts/union-admin.mjs create-local <subdomain> "<Local name>" <kms-key-id>
 //   node --env-file=.env scripts/union-admin.mjs add-steward <local-id> <staff email>
+//   node --env-file=.env scripts/union-admin.mjs remove-member <local-id> <staff email>
 import pg from 'pg';
 
 const [cmd, ...args] = process.argv.slice(2);
@@ -27,8 +28,19 @@ try {
       [localId, u.rows[0].id],
     );
     console.log(`${email} is now a steward of ${localId}`);
+  } else if (cmd === 'remove-member') {
+    // For when no steward can (the last steward left): stewards remove members in the app.
+    const [localId, email] = args;
+    const l = await c.query('SELECT tenant_id FROM union_hub.local WHERE id = $1', [localId]);
+    if (!l.rowCount) throw new Error('Unknown local');
+    const u = await c.query('SELECT id FROM "User" WHERE "tenantId" = $1 AND email = $2', [l.rows[0].tenant_id, String(email).toLowerCase()]);
+    if (!u.rowCount) throw new Error('No staff member with that email in this organization');
+    const r = await c.query('DELETE FROM union_hub.member_access WHERE local_id = $1 AND user_id = $2', [localId, u.rows[0].id]);
+    if (!r.rowCount) throw new Error(`${email} is not a member of ${localId}`);
+    await c.query("INSERT INTO union_hub.access_log (local_id, user_id, action) VALUES ($1, $2, 'removedByOperator')", [localId, u.rows[0].id]);
+    console.log(`${email} is no longer a member of ${localId}`);
   } else {
-    throw new Error('commands: create-local, add-steward');
+    throw new Error('commands: create-local, add-steward, remove-member');
   }
 } finally {
   await c.end();

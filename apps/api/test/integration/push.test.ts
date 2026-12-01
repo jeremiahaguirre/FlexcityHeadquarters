@@ -6,15 +6,14 @@ process.env.VAPID_PUBLIC_KEY = 'BB-0ItfoI9mjTOzZl7pubSkT6T7GEo5yuL6q6VoFbnzS72ht
 process.env.VAPID_PRIVATE_KEY = '-mDBL3w-m4zwmJSW6O1hpEgwAJBxxO7F98ocPKC9edI';
 
 const sent = vi.hoisted(() => ({ calls: [] as Array<{ endpoint: string; payload: Record<string, unknown> }>, fail: new Map<string, number>() }));
+// web-push 4 has named exports only, so the mock has the same shape.
 vi.mock('web-push', () => ({
-  default: {
-    setVapidDetails: () => undefined,
-    sendNotification: async (sub: { endpoint: string }, body: string) => {
-      const status = sent.fail.get(sub.endpoint);
-      if (status) throw Object.assign(new Error('push failed'), { statusCode: status });
-      sent.calls.push({ endpoint: sub.endpoint, payload: JSON.parse(body) });
-      return { statusCode: 201 };
-    },
+  setVapidDetails: () => undefined,
+  sendNotification: async (sub: { endpoint: string }, body: string) => {
+    const status = sent.fail.get(sub.endpoint);
+    if (status) throw Object.assign(new Error('push failed'), { statusCode: status });
+    sent.calls.push({ endpoint: sub.endpoint, payload: JSON.parse(body) });
+    return { statusCode: 201 };
   },
 }));
 
@@ -88,16 +87,20 @@ describe('push subscriptions', () => {
 
 describe('delivery', () => {
   it('sends each new notification once, in the person’s language, with nothing sensitive on the lock screen', async () => {
+    // A second apart: deliveries go oldest first, and two rows made in one insert share a timestamp,
+    // so their order would depend on what else is in the table.
+    const at = Date.now();
     await owner.notification.createMany({
       data: [
-        { tenantId: t.tenant.id, userId: id.a, type: 'shift_assigned', link: '/schedule', params: {} },
-        { tenantId: t.tenant.id, userId: id.a, type: 'discipline_issued', link: '/profile', params: { reason: 'Late three times' } },
+        { tenantId: t.tenant.id, userId: id.a, type: 'shift_assigned', link: '/schedule', params: {}, createdAt: new Date(at - 2000) },
+        { tenantId: t.tenant.id, userId: id.a, type: 'discipline_issued', link: '/profile', params: { reason: 'Late three times' }, createdAt: new Date(at - 1000) },
       ],
     });
     expect(await run()).toBe(2);
     const bodies = sent.calls.map((c) => c.payload);
-    expect(bodies[0]).toMatchObject({ title: 'Nouveau quart', link: '/schedule' });
-    expect(bodies[1]).toMatchObject({ title: 'FlexcityHeadquarters', body: 'Vous avez un nouveau message.' });
+    // Both rows share a creation time, so the send order isn't fixed: find each by its link.
+    expect(bodies.find((x) => x.link === '/schedule')).toMatchObject({ title: 'Nouveau quart', link: '/schedule' });
+    expect(bodies.find((x) => x.link === '/profile')).toMatchObject({ title: 'FlexcityHeadquarters', body: 'Vous avez un nouveau message.' });
     expect(JSON.stringify(bodies)).not.toContain('Late three times');
     expect(await run()).toBe(0);
   });

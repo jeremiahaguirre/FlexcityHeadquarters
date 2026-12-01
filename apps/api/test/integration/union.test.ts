@@ -1,10 +1,16 @@
 import { randomBytes } from 'node:crypto';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import express from 'express';
 import pg from 'pg';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { signAccessToken } from '../../src/auth/tokens.js';
 import { closeUnionHub } from '../../src/routes/union.js';
+import { forgetFeatures } from '../../src/services/platform/features.js';
+import { UnionHub } from '../../src/services/union/unionHub.js';
+import type { KeyProvider } from '../../src/services/crypto/envelope.js';
 import { createUnionApp } from '../../src/unionApp.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
@@ -22,6 +28,7 @@ let hr: string;
 const call = (token: string, sub = SUB) => ({
   get: (p: string) => request(server).get(p).set('x-tenant-subdomain', sub).auth(token, { type: 'bearer' }),
   post: (p: string, b: object) => request(server).post(p).set('x-tenant-subdomain', sub).auth(token, { type: 'bearer' }).send(b),
+  del: (p: string) => request(server).delete(p).set('x-tenant-subdomain', sub).auth(token, { type: 'bearer' }),
 });
 
 beforeAll(async () => {
@@ -54,6 +61,8 @@ describe('union hub', () => {
     expect(th.status).toBe(201);
     threadId = th.body.id;
     expect((await call(member).get(`/api/union/locals/${localId}/threads`)).status).toBe(403);
+    // HR marks union members on the staff record; that flag is what gives them the Union menu.
+    await owner.user.update({ where: { id: t.users[1]!.id }, data: { unionMember: true } });
     expect((await call(steward).post(`/api/union/locals/${localId}/members`, { userId: t.users[1]!.id })).status).toBe(204);
   });
 
@@ -88,6 +97,29 @@ describe('union hub', () => {
     expect((await call(member).get(`/api/union/locals/${localId}/directory`)).status).toBe(403);
   });
 
+  it('lists and adds only staff HR marked as union members, so every member gets the Union menu', async () => {
+    const newcomer = await owner.user.create({ data: { tenantId: t.tenant.id, roles: ['STAFF'], employmentStatus: 'PART_TIME', firstName: 'Newcomer', lastName: 'xi', email: 'newcomer@xi.test' } });
+    const listed = async () => (await call(steward).get(`/api/union/locals/${localId}/directory`)).body.some((p: { id: string }) => p.id === newcomer.id);
+    expect(await listed()).toBe(false);
+    const refused = await call(steward).post(`/api/union/locals/${localId}/members`, { userId: newcomer.id });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('NOT_UNION_MEMBER');
+    const tok = await signAccessToken({ sub: newcomer.id, tid: t.tenant.id, roles: ['STAFF'] });
+    expect((await call(tok).get('/api/union/locals')).body).toEqual([]);
+    // HR sets the flag: listed, added, and the menu permission follows.
+    await owner.user.update({ where: { id: newcomer.id }, data: { unionMember: true } });
+    expect(await listed()).toBe(true);
+    expect((await call(steward).post(`/api/union/locals/${localId}/members`, { userId: newcomer.id })).status).toBe(204);
+    expect((await call(tok).get('/api/me')).body.permissions).toContain('union.hub');
+    // People already in the hub stay listed, so a steward still sees everyone with access.
+    await owner.user.update({ where: { id: newcomer.id }, data: { unionMember: false } });
+    expect(await listed()).toBe(true);
+    // …and a current member can still be made a steward: the flag rule is for adding people.
+    expect((await call(steward).post(`/api/union/locals/${localId}/members`, { userId: newcomer.id, isSteward: true })).status).toBe(204);
+    const dir = (await call(steward).get(`/api/union/locals/${localId}/directory`)).body as Array<{ id: string; isSteward: boolean }>;
+    expect(dir.find((p) => p.id === newcomer.id)?.isSteward).toBe(true);
+  });
+
   it('shows the seniority roster to members', async () => {
     await owner.user.update({ where: { id: t.users[1]!.id }, data: { unionMember: true, seniorityDate: new Date('2019-05-01') } });
     const r = await call(member).get(`/api/union/locals/${localId}/seniority`);
@@ -95,33 +127,247 @@ describe('union hub', () => {
   });
 });
 
+describe('stewards remove members (SEC-23)', () => {
+  let local2: string;
+  let person: string;
+  let personTok: string;
+  const members = (l: string) => `/api/union/locals/${l}/members`;
+
+  beforeAll(async () => {
+    const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await db.connect();
+    local2 = (await db.query("INSERT INTO union_hub.local (tenant_id, name, kek_id) VALUES ($1, 'CUPE Local 500', 'local:cupe500') RETURNING id", [t.tenant.id])).rows[0].id;
+    await db.query('INSERT INTO union_hub.member_access (local_id, user_id, is_steward) VALUES ($1, $2, true)', [local2, t.users[0]!.id]);
+    await db.end();
+    person = (await owner.user.create({ data: { tenantId: t.tenant.id, roles: ['STAFF'], employmentStatus: 'FULL_TIME', firstName: 'Promoted', lastName: 'xi', email: 'promoted@xi.test', unionMember: true } })).id;
+    personTok = await signAccessToken({ sub: person, tid: t.tenant.id, roles: ['STAFF'] });
+    expect((await call(steward).post(members(local2), { userId: person })).status).toBe(204);
+    // A second ordinary member, to show that members can't remove anyone.
+    expect((await call(steward).post(members(local2), { userId: t.users[1]!.id })).status).toBe(204);
+  });
+
+  it('a steward removes a member: access ends at once, and the removal is logged', async () => {
+    expect((await call(personTok).get(`/api/union/locals/${local2}/threads`)).status).toBe(200);
+    expect((await call(member).del(`${members(local2)}/${person}`)).status).toBe(403);
+    expect((await call(steward).del(`${members(local2)}/${person}`)).status).toBe(204);
+    expect((await call(personTok).get(`/api/union/locals/${local2}/threads`)).status).toBe(403);
+    expect((await call(personTok).get('/api/union/locals')).body.some((l: { id: string }) => l.id === local2)).toBe(false);
+    expect((await call(steward).del(`${members(local2)}/${person}`)).status).toBe(404);
+    const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await db.connect();
+    const log = await db.query("SELECT 1 FROM union_hub.access_log WHERE local_id = $1 AND user_id = $2 AND action = 'removedFromLocal'", [local2, person]);
+    await db.end();
+    expect(log.rowCount).toBe(1);
+  });
+
+  it('the local always keeps a steward', async () => {
+    const last = await call(steward).del(`${members(local2)}/${t.users[0]!.id}`);
+    expect([last.status, last.body.code]).toEqual([409, 'LAST_STEWARD']);
+    const demoted = await call(steward).post(members(local2), { userId: t.users[0]!.id, isSteward: false });
+    expect([demoted.status, demoted.body.code]).toEqual([409, 'LAST_STEWARD']);
+  });
+
+  it('shows stewards which members now hold a supervisor or HR role', async () => {
+    expect((await call(steward).post(members(local2), { userId: person })).status).toBe(204);
+    const flag = async () => (await call(steward).get(`/api/union/locals/${local2}/directory`)).body.find((p: { id: string }) => p.id === person)?.managesStaff;
+    expect(await flag()).toBe(false);
+    await owner.user.update({ where: { id: person }, data: { roles: ['AQUATIC_SUPERVISOR'] } });
+    expect(await flag()).toBe(true);
+  });
+
+  it('refuses a member who is no longer on the staff, whatever reaches the hub', async () => {
+    const hub = UnionHub.fromUrl(process.env.UNION_DATABASE_URL!, {} as KeyProvider);
+    try {
+      await expect(hub.listThreads(t.tenant.id, local2, person)).resolves.toEqual([]);
+      await owner.user.update({ where: { id: person }, data: { status: 'TERMINATED' } });
+      await expect(hub.listThreads(t.tenant.id, local2, person)).rejects.toMatchObject({ status: 403 });
+    } finally {
+      await hub.close();
+    }
+  });
+});
+
+describe('stewards: who counts, taking turns, who is flagged (SEC-23, review of #159)', () => {
+  const members = (l: string) => `/api/union/locals/${l}/members`;
+  const newLocal = async (name: string, stewards: string[]) => {
+    const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await db.connect();
+    const id = (await db.query('INSERT INTO union_hub.local (tenant_id, name, kek_id) VALUES ($1, $2, $3) RETURNING id', [t.tenant.id, name, `local:${name}`])).rows[0].id as string;
+    for (const s of stewards) await db.query('INSERT INTO union_hub.member_access (local_id, user_id, is_steward) VALUES ($1, $2, true)', [id, s]);
+    await db.end();
+    return id;
+  };
+  const stewardsOf = async (l: string) => {
+    const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await db.connect();
+    const r = await db.query('SELECT user_id FROM union_hub.member_access WHERE local_id = $1 AND is_steward', [l]);
+    await db.end();
+    return r.rows.map((x) => x.user_id as string);
+  };
+  const staffer = (first: string, extra: object = {}) => owner.user.create({ data: { tenantId: t.tenant.id, roles: ['STAFF'], employmentStatus: 'FULL_TIME', firstName: first, lastName: 'xi', email: `${first.toLowerCase()}@xi.test`, unionMember: true, ...extra } });
+
+  it('a co-steward who has left the staff doesn’t count: the last working steward stays', async () => {
+    const gone = await staffer('Former');
+    const l = await newLocal('Local 600', [t.users[0]!.id, gone.id]);
+    await owner.user.update({ where: { id: gone.id }, data: { status: 'TERMINATED' } });
+    const self = await call(steward).del(`${members(l)}/${t.users[0]!.id}`);
+    expect([self.status, self.body.code]).toEqual([409, 'LAST_STEWARD']);
+    const demoted = await call(steward).post(members(l), { userId: t.users[0]!.id, isSteward: false });
+    expect([demoted.status, demoted.body.code]).toEqual([409, 'LAST_STEWARD']);
+  });
+
+  it('two stewards removing each other at once: one goes, never both, and nobody gets a server error', async () => {
+    const other = await staffer('Costeward');
+    const otherTok = await signAccessToken({ sub: other.id, tid: t.tenant.id, roles: ['STAFF', 'UNION_STEWARD'] });
+    const l = await newLocal('Local 700', [t.users[0]!.id, other.id]);
+    for (let round = 0; round < 6; round++) {
+      const [a, b] = await Promise.all([call(steward).del(`${members(l)}/${other.id}`), call(otherTok).del(`${members(l)}/${t.users[0]!.id}`)]);
+      expect([a.status, b.status].filter((x) => x === 204)).toHaveLength(1);
+      expect([a.status, b.status].every((x) => [204, 403, 409].includes(x))).toBe(true);
+      expect(await stewardsOf(l)).toHaveLength(1);
+      const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+      await db.connect();
+      await db.query('INSERT INTO union_hub.member_access (local_id, user_id, is_steward) VALUES ($1, $2, true), ($1, $3, true) ON CONFLICT (local_id, user_id) DO UPDATE SET is_steward = true', [l, t.users[0]!.id, other.id]);
+      await db.end();
+    }
+  });
+
+  it('a steward removed while their own removal of someone was waiting can’t then remove them (review of #159)', async () => {
+    const b = await staffer('Waitingb');
+    const c = await staffer('Waitingc');
+    const bTok = await signAccessToken({ sub: b.id, tid: t.tenant.id, roles: ['STAFF', 'UNION_STEWARD'] });
+    const l = await newLocal('Local 750', [t.users[0]!.id, b.id, c.id]);
+    // Another change to this local is under way: both removals wait for it.
+    const holder = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await holder.connect();
+    await holder.query('BEGIN');
+    await holder.query('SELECT 1 FROM pg_advisory_xact_lock(hashtext($1))', [`union-stewards:${l}`]);
+    const first = call(steward).del(`${members(l)}/${b.id}`).then((r) => r.status);
+    await new Promise((r) => setTimeout(r, 300));
+    const second = call(bTok).del(`${members(l)}/${t.users[0]!.id}`).then((r) => r.status);
+    await new Promise((r) => setTimeout(r, 300));
+    await holder.query('COMMIT');
+    await holder.end();
+    // Whichever ran second found its caller already removed.
+    expect([await first, await second].sort()).toEqual([204, 403]);
+    expect(await stewardsOf(l)).toHaveLength(2);
+  });
+
+  it('a steward can make a co-steward an ordinary member again', async () => {
+    const co = await staffer('Demoted');
+    const l = await newLocal('Local 760', [t.users[0]!.id, co.id]);
+    expect((await call(steward).post(members(l), { userId: co.id, isSteward: false })).status).toBe(204);
+    const dir = (await call(steward).get(`/api/union/locals/${l}/directory`)).body as Array<{ id: string; member: boolean; isSteward: boolean }>;
+    expect(dir.find((p) => p.id === co.id)).toMatchObject({ member: true, isSteward: false });
+    expect(await stewardsOf(l)).toEqual([t.users[0]!.id]);
+  });
+
+  it('flags department managers and people whose custom role acts on others, not other custom roles', async () => {
+    const l = await newLocal('Local 800', [t.users[0]!.id]);
+    const manager = await staffer('Deptmgr');
+    const lead = await staffer('Customlead');
+    const plain = await staffer('Customplain');
+    for (const p of [manager, lead, plain]) expect((await call(steward).post(members(l), { userId: p.id })).status).toBe(204);
+    const dept = await owner.department.create({ data: { tenantId: t.tenant.id, name: 'Arenas' } });
+    await owner.departmentManager.create({ data: { tenantId: t.tenant.id, departmentId: dept.id, userId: manager.id } });
+    const leadRole = await owner.customRole.create({ data: { tenantId: t.tenant.id, name: 'Shift lead', permissions: ['schedule.read', 'schedule.write'] } });
+    const plainRole = await owner.customRole.create({ data: { tenantId: t.tenant.id, name: 'Lifeguard plus', permissions: ['schedule.read', 'lessons.teach'] } });
+    await owner.userCustomRole.create({ data: { tenantId: t.tenant.id, userId: lead.id, customRoleId: leadRole.id } });
+    await owner.userCustomRole.create({ data: { tenantId: t.tenant.id, userId: plain.id, customRoleId: plainRole.id } });
+    const dir = (await call(steward).get(`/api/union/locals/${l}/directory`)).body as Array<{ id: string; managesStaff: boolean }>;
+    const flag = (id: string) => dir.find((p) => p.id === id)?.managesStaff;
+    expect([flag(manager.id), flag(lead.id), flag(plain.id)]).toEqual([true, true, false]);
+  });
+});
+
 describe('Union Hub as its own service', () => {
-  const unionServer = createUnionApp();
+  // The main API, listening, in separate mode: the hub checks every sign-in there (lib/unionAccess.ts).
+  let api: Server;
+  let apiUrl = '';
+  const checks: string[] = [];
+  let unionServer: ReturnType<typeof createUnionApp>;
   const viaService = (token: string) => request(unionServer).get(`/api/union/locals/${localId}/threads`).set('x-tenant-subdomain', SUB).auth(token, { type: 'bearer' });
 
-  it('answers the hub with the same sign-in, and nothing else', async () => {
+  beforeAll(async () => {
+    const main = createApp();
+    const counted = express();
+    counted.use((req, _res, next) => {
+      if (req.header('x-fh-union-check')) checks.push(`${req.method} ${req.originalUrl}`);
+      next();
+    });
+    counted.use(main);
+    api = counted.listen(0);
+    apiUrl = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
+    unionServer = createUnionApp({ apiUrl });
+    process.env.UNION_HUB_MODE = 'separate';
+  });
+  afterAll(() => {
+    delete process.env.UNION_HUB_MODE;
+    api.close();
+  });
+
+  it('answers the hub with the same sign-in, checked by the main API, and nothing else', async () => {
+    checks.length = 0;
     const r = await viaService(steward);
     expect(r.status).toBe(200);
     expect(r.body.length).toBeGreaterThan(0);
+    // The API was asked, with the request's own method and path (review of #75).
+    expect(checks).toEqual([`GET /api/union/locals/${localId}/threads`]);
     expect((await request(unionServer).get('/api/union/locals').set('x-tenant-subdomain', SUB).auth(steward, { type: 'bearer' })).body[0]).toMatchObject({ id: localId, isSteward: true });
     // Membership still decides, here too.
     expect((await viaService(hr)).status).toBe(403);
-    expect((await request(unionServer).get(`/api/union/locals/${localId}/threads`).set('x-tenant-subdomain', SUB)).status).toBe(401);
+    const anon = await request(unionServer).get(`/api/union/locals/${localId}/threads`).set('x-tenant-subdomain', SUB);
+    expect(anon.status).toBe(401);
+    expect(anon.body.code).toBe('UNAUTHENTICATED');
     // Not a second door into the main API.
     expect((await request(unionServer).get('/api/me').set('x-tenant-subdomain', SUB).auth(steward, { type: 'bearer' })).status).toBe(404);
     expect((await request(unionServer).get('/healthz')).body).toMatchObject({ service: 'union-hub' });
   });
 
-  it('the main API stops answering for the hub once it runs separately', async () => {
-    process.env.UNION_HUB_MODE = 'separate';
+  it('the main API’s checks apply: a deactivated person, another organization’s token, the feature off', async () => {
+    const gone = await owner.user.create({ data: { tenantId: t.tenant.id, roles: ['STAFF'], employmentStatus: 'FULL_TIME', status: 'TERMINATED', firstName: 'Gone', lastName: 'Away', email: `gone-${randomBytes(3).toString('hex')}@xi.test` } });
+    const goneToken = await signAccessToken({ sub: gone.id, tid: t.tenant.id, roles: ['STAFF'] });
+    const r = await viaService(goneToken);
+    expect(r.status).toBe(401);
+    expect(r.body.code).toBe('ACCOUNT_INACTIVE');
+    // A token from another organization, on this organization's host.
+    const elsewhere = await signAccessToken({ sub: other.users[0]!.id, tid: other.tenant.id, roles: ['STAFF'] });
+    expect((await viaService(elsewhere)).status).toBe(403);
+    // The union feature switched off for the organization.
+    await owner.tenant.update({ where: { id: other.tenant.id }, data: { features: { union: false } } });
+    await forgetFeatures(other.tenant.id);
     try {
-      const r = await call(steward).get('/api/union/locals');
-      expect(r.status).toBe(404);
-      expect(r.body.code).toBe('UNION_ELSEWHERE');
+      const off = await request(unionServer).get('/api/union/locals').set('x-tenant-subdomain', 'omicron').auth(elsewhere, { type: 'bearer' });
+      expect(off.status).toBe(404);
+      expect(off.body.code).toBe('FEATURE_OFF');
     } finally {
-      delete process.env.UNION_HUB_MODE;
+      await owner.tenant.update({ where: { id: other.tenant.id }, data: { features: { union: true } } });
+      await forgetFeatures(other.tenant.id);
     }
-    expect((await call(steward).get('/api/union/locals')).status).toBe(200);
+  });
+
+  it('without the main API the hub refuses, rather than deciding on its own', async () => {
+    const down = createUnionApp({ apiUrl: 'http://127.0.0.1:9', timeoutMs: 1000 });
+    const r = await request(down).get(`/api/union/locals/${localId}/threads`).set('x-tenant-subdomain', SUB).auth(steward, { type: 'bearer' });
+    expect(r.status).toBe(503);
+    expect(r.body.code).toBe('BUSY');
+  });
+
+  it('the main API stops answering for the hub once it runs separately, except the hub’s check', async () => {
+    const r = await call(steward).get('/api/union/locals');
+    expect(r.status).toBe(404);
+    expect(r.body.code).toBe('UNION_ELSEWHERE');
+    // The check answers who and which organization, nothing more.
+    const c = await call(steward).get('/api/union/locals').set('x-fh-union-check', '1');
+    expect(c.status).toBe(200);
+    expect(Object.keys(c.body).sort()).toEqual(['authenticatedAt', 'mfa', 'permissions', 'roles', 'tenantId', 'userId']);
+    expect(c.body).toMatchObject({ userId: t.users[0]!.id, tenantId: t.tenant.id });
+    delete process.env.UNION_HUB_MODE;
+    try {
+      expect((await call(steward).get('/api/union/locals')).status).toBe(200);
+    } finally {
+      process.env.UNION_HUB_MODE = 'separate';
+    }
   });
 });
 

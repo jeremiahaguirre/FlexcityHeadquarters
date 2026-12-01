@@ -3,6 +3,7 @@
  * framework readiness, the overall score, the dashboard's counts, and snapshots over time.
  */
 import type { PrismaClient } from '../../generated/prisma/client.js';
+import { platformDb } from '../../lib/db.js';
 import { CONTROLS, FRAMEWORKS, type FrameworkKey } from './library.js';
 import { controlStatus, frameworkReadiness, postureScore, riskLevel, riskScore, vendorRisk, type ControlStatus, type TestStatus } from './scoring.js';
 
@@ -87,6 +88,12 @@ export async function snapshot(p: PrismaClient, now = new Date(), force = false)
   await p.trustScoreSnapshot.create({ data: { score: sum.score, frameworks: sum.frameworks, testsPass: n(['PASS']), testsFail: n(['FAIL', 'ERROR']), testsWarn: n(['WARN']), controls: { statuses, counts: sum.counts, kpis: k } as object, at: now } });
   return true;
 }
+
+/**
+ * The worker's hourly snapshot (worker.ts, after each round of trust tests). As FH's own role: the
+ * posture counts policy acknowledgements from PlatformAdmin, which the app role can't read (review of #61).
+ */
+export const hourlySnapshot = (now = new Date(), force = false) => snapshot(platformDb(), now, force);
 
 /** Daily points (the last snapshot of each day) over `days`, for the trend and the sparklines. */
 export async function trend(p: PrismaClient, days: number, now = new Date()) {

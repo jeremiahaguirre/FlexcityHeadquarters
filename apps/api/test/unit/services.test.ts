@@ -448,6 +448,66 @@ describe('Union Hub deployment settings', () => {
     await expect(run({ UNION_HUB_MODE: 'separate' })).resolves.toBeTruthy();
     vi.resetModules();
   });
+
+  it('the separate hub is given neither the app database role nor the token secret (review of #75)', async () => {
+    const { vi } = await import('vitest');
+    const keys = ['APP_DATABASE_URL', 'JWT_SECRET', 'UNION_HUB_MODE', 'UNION_DATABASE_URL', 'FLEXCITY_SERVICE', 'NODE_ENV', 'API_URL', 'KMS_KEY_ARN', 'AWS_REGION'] as const;
+    const tls = '?sslmode=verify-full&sslrootcert=/etc/ssl/rds/global-bundle.pem';
+    const run = async (env: Partial<Record<(typeof keys)[number], string>>) => {
+      const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+      for (const k of keys) delete process.env[k];
+      Object.assign(process.env, { NODE_ENV: 'production', AWS_REGION: 'ca-central-1', KMS_KEY_ARN: 'arn:aws:kms:ca-central-1:111122223333:key/x', FLEXCITY_SERVICE: 'union', UNION_HUB_MODE: 'separate', UNION_DATABASE_URL: `postgresql://flexcity_union@db/x${tls}`, API_URL: 'http://api.fh-production.internal:4000', ...env });
+      for (const k of keys) if (env[k] === undefined && k in env) delete process.env[k];
+      try {
+        vi.resetModules();
+        const m = await import('../../src/config.js');
+        return { cfg: m.config(), none: m.UNION_NO_APP_DB };
+      } finally {
+        for (const k of keys) {
+          if (saved[k] === undefined) delete process.env[k];
+          else process.env[k] = saved[k];
+        }
+      }
+    };
+    const ok = await run({});
+    expect(ok.cfg.APP_DATABASE_URL).toBe(ok.none);
+    expect(ok.cfg.JWT_SECRET.length).toBeGreaterThanOrEqual(32);
+    await expect(run({ APP_DATABASE_URL: `postgresql://flexcity_app@db/x${tls}` })).rejects.toThrow(/must not be given APP_DATABASE_URL/);
+    await expect(run({ JWT_SECRET: 'x'.repeat(40) })).rejects.toThrow(/must not be given JWT_SECRET/);
+    await expect(run({ API_URL: undefined })).rejects.toThrow(/needs API_URL/);
+    vi.resetModules();
+  });
+});
+
+describe('FH platform role settings (SEC-35, review of #61)', () => {
+  it('production refuses to start without PLATFORM_DATABASE_URL, or with one that doesn’t verify the database’s certificate', async () => {
+    const { vi } = await import('vitest');
+    const keys = ['APP_DATABASE_URL', 'PLATFORM_DATABASE_URL', 'JWT_SECRET', 'FLEXCITY_SERVICE', 'NODE_ENV', 'KMS_KEY_ARN', 'AWS_REGION', 'UNION_HUB_MODE', 'UNION_DATABASE_URL', 'API_URL'] as const;
+    const tls = '?sslmode=verify-full&sslrootcert=/etc/ssl/rds/global-bundle.pem';
+    const run = async (env: Partial<Record<(typeof keys)[number], string>>) => {
+      const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+      for (const k of keys) delete process.env[k];
+      Object.assign(process.env, { NODE_ENV: 'production', AWS_REGION: 'ca-central-1', KMS_KEY_ARN: 'arn:aws:kms:ca-central-1:111122223333:key/x', APP_DATABASE_URL: `postgresql://flexcity_app@db/x${tls}`, JWT_SECRET: 'x'.repeat(40), ...env });
+      for (const k of keys) if (env[k] === undefined && k in env) delete process.env[k];
+      try {
+        vi.resetModules();
+        const m = await import('../../src/config.js');
+        return m.config();
+      } finally {
+        for (const k of keys) {
+          if (saved[k] === undefined) delete process.env[k];
+          else process.env[k] = saved[k];
+        }
+      }
+    };
+    // The API and worker: required, and over verified TLS like every database URL.
+    await expect(run({})).rejects.toThrow(/PLATFORM_DATABASE_URL is required in production/);
+    await expect(run({ PLATFORM_DATABASE_URL: 'postgresql://flexcity_platform@db/x?sslmode=require' })).rejects.toThrow(/PLATFORM_DATABASE_URL must verify the database's certificate/);
+    await expect(run({ PLATFORM_DATABASE_URL: `postgresql://flexcity_platform@db/x${tls}` })).resolves.toMatchObject({ PLATFORM_DATABASE_URL: `postgresql://flexcity_platform@db/x${tls}` });
+    // The separate Union Hub holds no role but its own, so it starts without one.
+    await expect(run({ FLEXCITY_SERVICE: 'union', APP_DATABASE_URL: undefined, JWT_SECRET: undefined, UNION_HUB_MODE: 'separate', UNION_DATABASE_URL: `postgresql://flexcity_union@db/x${tls}`, API_URL: 'http://api.fh-production.internal:4000' })).resolves.toBeTruthy();
+    vi.resetModules();
+  });
 });
 
 describe('bonus method for one-time payments', async () => {
@@ -492,4 +552,31 @@ describe('several roles at once', async () => {
     const access = { perms: new Set(), roles: [{ perms: ['schedule.write'], positionIds: ['p1'], facilityIds: [] }] } as never;
     expect(scopeOf(new Set() as never, access, { roles: ['HR_ADMIN', 'STAFF'], managed: { hasDepartments: true, positionIds: [], aquatic: false } })).toBeNull();
   });
+});
+
+describe('Union Hub sign-in check (separate mode)', () => {
+  it('refuses an FH support visit itself, as unionRouter does in the embedded mode (SEC-24, review of #75)', async () => {
+    const express = (await import('express')).default;
+    const request = (await import('supertest')).default;
+    const { unionCheck } = await import('../../src/routes/union.js');
+    const { errorHandler } = await import('../../src/app.js');
+    const app = express();
+    // As if requireAuth had let a support visit through: the second layer must hold on its own.
+    app.use((req, _res, next) => {
+      (req as { auth?: unknown }).auth = { userId: 'u', tenantId: 't', support: { sessionId: 's', level: 'FULL', endsAt: new Date(), adminId: 'a' } };
+      next();
+    });
+    app.use('/api/union', unionCheck, (_req, res) => void res.json({ reached: true }));
+    app.use(errorHandler);
+    const saved = process.env.UNION_HUB_MODE;
+    process.env.UNION_HUB_MODE = 'separate';
+    try {
+      const r = await request(app).get('/api/union/locals').set('x-fh-union-check', '1');
+      expect(r.status).toBe(403);
+      expect(r.body.code).toBe('SUPPORT_NOT_RECORDS');
+    } finally {
+      if (saved === undefined) delete process.env.UNION_HUB_MODE;
+      else process.env.UNION_HUB_MODE = saved;
+    }
+  }, 30_000); // loads the whole app (routes/union.ts, app.ts) on first import
 });

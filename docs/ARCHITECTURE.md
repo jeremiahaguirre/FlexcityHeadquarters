@@ -17,6 +17,7 @@ Every tenant-scoped table has a `tenantId` column. Postgres row-level security (
 - The API connects as `flexcity_app`, which is **not** the table owner, so RLS always applies (`FORCE ROW LEVEL SECURITY` as well).
 - With no tenant set, every policy evaluates to false: a forgotten context returns **no rows**, never all rows.
 - `flexcity_app` has no `DELETE` on payroll-bearing tables, and audit logs are append-only.
+- FH's own side (the Dev console, billing and PAD, FH's books, leads, the worker's refreshes of reference data) connects as `flexcity_platform` (`platformDb()`, `PLATFORM_DATABASE_URL`): a member of `flexcity_app`, so the same city policies apply, plus FH's platform tables (console accounts, sessions and passkeys, books, invoice numbering, PAD batches, leads) and writes to the global reference tables (tax tables, holidays, weather, benchmarks). `flexcity_app` has no privilege on the platform tables and only reads the global ones, so a city's request, in its transaction or not, can't reach them (`db/rls.sql`). The shared rate limiter stays with `flexcity_app`.
 - The tenant is resolved from the request's subdomain before login through a `SECURITY DEFINER` function that exposes only public branding fields. Access tokens must belong to the same tenant as the subdomain.
 
 ## Roles vs. positions
@@ -87,7 +88,7 @@ Settings live in `Tenant.workRules` (breaks, call-in minimum, notice, standby, p
 
 ### Team messaging (`services/messaging/`, `routes/messages.ts`, web `components/messages/`, `lib/messages.ts`)
 
-- **Conversations** (`Conversation`, `ConversationMember`): one to one (`directKey`, one per pair), a shift's (`shiftKey`: everyone on published shifts overlapping it at the facility; read-only `shiftArchiveHours`, default 12, after it ends; people added to the shift join when it's opened again; a lead whose department has the shift may join), a department's (its people and managers only, kept in step each time it's opened) and groups a lead or HR makes (`messages.groups`; the maker is the owner and adds or removes people). HR who isn't on the shift or in the department can't join (`403`); they open it for an investigation. Anyone added after a conversation was made gets `ConversationMember.historyFrom` and sees only messages sent from then on, enforced on the server in `readConversation`, unread counts, files, push previews and their records export; joining a conversation someone else made is audited (`messages.join`).
+- **Conversations** (`Conversation`, `ConversationMember`): one to one (`directKey`, one per pair), a shift's (`shiftKey`: everyone on published shifts overlapping it at the facility; read-only `shiftArchiveHours`, default 12, after it ends; people added to the shift join when it's opened again; a lead whose department has the shift may join), a department's (its people and managers only, kept in step with the department each time anyone opens, reads or writes to it, so someone who leaves loses it at once) and groups a lead or HR makes (`messages.groups`; the maker is the owner and adds or removes people). HR who isn't on the shift or in the department can't join (`403`); they open it for an investigation. Anyone added after a conversation was made gets `ConversationMember.historyFrom` and sees only messages sent from then on, enforced on the server in `readConversation`, unread counts, files, push previews and their records export; joining a conversation someone else made is audited (`messages.join`).
 - **Who can message whom** (`policy.ts` `canReach`): never across organizations (RLS); HR reaches anyone and anyone reaches HR; leads reach the people they lead and back (reports-to, departments they manage, supervisor roles in their department); staff reach colleagues in their own departments while `staffDirect` is on (default). No departments yet = one department. Checked when a conversation is made and on every message.
 - **Rule of two** (`directSafe`, `groupSafe`): a minor never has a one-to-one conversation with an adult, whatever the adult's role; minor-to-minor one to one unless the organization turns `minorDirect` off; a group with a minor (or an unknown age) needs two adults or turns read-only. Minor = younger than the age of majority (`services/legal/ages.ts`: 19 in BC, NB, NL, NS, NT, NU, YT, 18 elsewhere; the highest of the organization's facilities' provinces). No birth date on file = possibly a minor (the app has no other proof of age), unless HR has confirmed on the person's record that they are of the age of majority or older (`User.adultConfirmedAt/ById/Note`, `services/people/adultConfirmation.ts`, `PUT/DELETE /users/:id/adult-confirmation`, `users.write` only; a short note of how is required, e.g. "ID checked at hire"; audited `user.adult_confirmed` / `user.adult_confirmation_removed`; shown only on HR's view of the person, next to the birth date; in the records export; cleared on anonymization). A birth date always wins: `ageClass()` uses the confirmation only when there is no birth date, and HR can't confirm someone whose birth date says minor (`409 BIRTH_DATE_MINOR`). Evaluated live, so a birthday or a corrected birth date lifts or applies it at once; a conversation it blocks is kept, read-only. The directory (`GET /messages/people`) leaves out anyone you can't message one to one, with no flag (the screen says some one-to-ones aren't available); opening one directly is still `403 MINOR_RULE`. A read-only conversation's reason (`readOnly`) is given only to HR; everyone else gets `readOnly` (or `archived` for a closed shift conversation, which is about time, not people), and sending into a group the rule of two blocks is `409 READ_ONLY` for them. Refusals are `403 MINOR_RULE` with the same words whoever asks, never an age, and are audited as `messages.blocked` `{ rule: 'minor rule', what }` in their own transaction (`inMessaging`).
 - **Sealing** (`crypto.ts`): each conversation has a data key wrapped by the organization's KMS key; message text, the first version of an edited message, files and file names (`MessageAttachment.nameCiphertext`; rows from before are sealed by the retention run, which clears the old `fileName`) are AES-256-GCM with an AAD naming organization, conversation, message and part. No fingerprint of files is kept (nothing used it). One unwrap per request, not per message. **No server-side search** of message text (it would need the text unsealed or indexed); people find conversations by name, and the browser can search what it shows.
@@ -320,17 +321,23 @@ By default the API serves `/api/union/*` itself. For stronger separation, run it
 1. Deploy the API with `UNION_HUB_MODE=separate` and **without** `UNION_DATABASE_URL` (the API refuses
    to start if it's given both). It then answers `/api/union/*` with `404 UNION_ELSEWHERE` and holds no
    way into the `union_hub` schema, so a flaw or a leaked secret in the main API can't reach union data.
+   It still answers one thing there: the hub's sign-in check (`x-fh-union-check: 1`, below).
 2. Deploy the same build a second time as the Union Hub service: `npm run start:union --workspace apps/api`
-   (`src/unionServer.ts`, port `UNION_PORT`, default 4100) with `UNION_DATABASE_URL` (the
-   `flexcity_union` role), `APP_DATABASE_URL`, `JWT_SECRET` and the KMS settings. It answers only
-   `/api/union/*` and `/healthz`; every other path is a 404.
+   (`src/unionServer.ts`, port `UNION_PORT`, default 4100, `FLEXCITY_SERVICE=union`) with
+   `UNION_DATABASE_URL` (the `flexcity_union` role), `API_URL` (the main API's private address) and the
+   KMS settings, and **without** `APP_DATABASE_URL` or `JWT_SECRET`: in production it refuses to start
+   if given either. It answers only `/api/union/*` and `/healthz`; every other path is a 404.
 3. Route `/api/union/*` to it at the load balancer (path rule above the general `/api/*` rule), or,
    for single-host set-ups, set `UNION_URL` for the web app so its rewrite sends those paths there.
    Same origin either way: no CORS, and the browser keeps one session.
 
-The hub service checks sign-ins exactly like the API (same tokens, account still active, organization
-open, signed agreement, support visits refused), reading those through the app role, which can't read
-the union schema. Give the two services separate secrets stores so each holds only its own credentials.
+The hub service has the main API check each request's sign-in (`src/lib/unionAccess.ts`): it sends the
+request's method, path, token and organization host to `API_URL` with `x-fh-union-check: 1` and no body,
+and the API runs the same chain as every route (genuine and current token, account still active,
+organization open, signed agreement, support visits refused, the union feature on). The API answers who
+and which organization, or the refusal, which the hub passes on unchanged; if the API can't be reached,
+the hub answers `503 BUSY`. So each service holds only its own credentials: the hub can't read the main
+app's data or mint a token, and the API can't read union data.
 Locally: `npm run dev:union --workspace apps/api` beside `npm run dev`.
 
 ## Feature switches

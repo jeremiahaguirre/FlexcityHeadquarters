@@ -11,11 +11,13 @@ import { ApiError } from './apiError';
 import { demoConsoleNotes, demoWhatsNew } from './demoUpdates';
 import { DEMO_ACCOUNTS, DEMO_PASSWORD, type DemoAccount } from './demo';
 import { type DemoRole, type Fixtures, loadFixtures } from './demoFixtures';
+import { demoLocale, frenchSample } from './demoFrench';
 import * as plan from './demoPlanner';
 import { loadSession, saveSession, sessionRead, sessionWrite } from './demoSession';
 import type { Board } from './planner';
 import type { FillWeek } from './fill';
 import type { TemplatesView } from './shiftTemplates';
+import { liveTimes } from './demoLive';
 
 const FACILITY = { name: 'Lakeview Aquatic Centre', timezone: 'America/Vancouver' };
 const OFFSET = '-07:00';
@@ -116,7 +118,13 @@ const SAMPLE_CSV = [
   'E103,VAC_PAY_4,0.00,0.00,47.25,CC-405-AQUATICS,{{start}},{{end}}',
 ].join('\r\n');
 
+/** Answers a request the way the API would, with the sample city's own words in French when the demo is in French. */
 export async function demoApi<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  const body = await answer<T>(path, init);
+  return demoLocale() === 'fr-CA' ? frenchSample(body) : body;
+}
+
+async function answer<T>(path: string, init: { method?: string; body?: unknown }): Promise<T> {
   await delay();
   const state = load();
   const method = init.method ?? 'GET';
@@ -146,6 +154,8 @@ export async function demoApi<T>(path: string, init: { method?: string; body?: u
     saveSession(null);
     return undefined as T;
   }
+  // Confirming a new sign-in email: the demo has no mailbox, so any link is accepted.
+  if (path === '/api/auth/email-change/confirm' && method === 'POST') return { ok: true } as T;
   if (path.startsWith('/api/auth/')) throw new ApiError(404, 'NOT_IN_DEMO', 'This feature is not available in the demo.');
 
   if (!state.signedIn || !state.account) throw new ApiError(401, 'UNAUTHENTICATED', 'Not signed in');
@@ -220,7 +230,8 @@ export async function demoApi<T>(path: string, init: { method?: string; body?: u
   if (method === 'GET') {
     const body = data.get(path);
     if (body === undefined) throw new ApiError(404, 'NOT_IN_DEMO', 'This feature is not available in the demo.');
-    return sessionRead(session, path, body) as T;
+    // An open punch or a running lone-work session runs up to now (the French sample text is applied in demoApi above).
+    return liveTimes(path, sessionRead(session, path, body)) as T;
   }
 
   // Changes look like they worked, but nothing is kept (the banner says so).

@@ -347,6 +347,10 @@ describe('time off', () => {
     expect(c.status).toBe(200);
     expect(c.body.status).toBe('cancelled');
     expect((await outbox('timeoff.cancelled')).map((e) => (e.payload as { data: { id: string } }).data.id)).toContain(ok.body.id);
+    // One audit row, credited to the API key (not to the employee).
+    const logged = await owner.auditLog.findMany({ where: { action: 'timeoff.cancel', entityId: ok.body.id } });
+    expect(logged).toHaveLength(1);
+    expect(logged[0]!.apiKeyId).toBe(writeKeyId);
     expect((await v1(writeKey).post(`/time-off/${ok.body.id}/cancel`)).body.code).toBe('NOT_ACTIVE');
   });
 

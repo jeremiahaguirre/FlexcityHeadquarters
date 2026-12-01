@@ -137,7 +137,7 @@ variable "app_secret_keys" {
     only once they are in the secret.
   EOT
   type        = list(string)
-  default     = ["JWT_SECRET", "APP_DATABASE_URL", "LISTEN_DATABASE_URL", "METRICS_TOKEN"]
+  default     = ["JWT_SECRET", "APP_DATABASE_URL", "PLATFORM_DATABASE_URL", "LISTEN_DATABASE_URL", "METRICS_TOKEN"]
 }
 
 variable "app_environment" {
@@ -162,6 +162,18 @@ variable "waf_bot_control" {
   description = "Add AWS's managed Bot Control rules (common level) to the app's firewall, for pages only (not /api/*). Off by default: it is charged per request on top of the firewall (see AWS WAF pricing)."
   type        = bool
   default     = false
+}
+
+variable "waf_sqli_block" {
+  description = "Block requests matching AWS's SQL injection rules on the app's firewall. false: count and log them only (check the WAF log for false positives first)."
+  type        = bool
+  default     = false
+}
+
+variable "waf_log_retention_days" {
+  description = "Days the app firewall's log of blocked and counted requests is kept."
+  type        = number
+  default     = 90
 }
 
 variable "site_waf_rate_limit" {

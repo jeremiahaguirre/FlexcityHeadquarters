@@ -5,14 +5,16 @@ import { consentRequired } from './consent.js';
 import { z } from 'zod';
 import { appUrl, issueAuthToken } from '../auth/authTokens.js';
 import { type AuthContext, accessOf, assertWholeOrganization, authOf, holdsForWholeOrganization, requirePermission, requireRecentAuth } from '../auth/middleware.js';
-import { hashPassword, verifyPassword } from '../auth/tokens.js';
+import { hashPassword, revokeOtherSessions, verifyPassword } from '../auth/tokens.js';
+import { forgetSessions } from '../services/people/customRoles.js';
 import { allow } from '../auth/rateLimit.js';
 import { refuseBreached } from '../auth/breachedPasswords.js';
-import { audit, type Tx, withTenant } from '../lib/db.js';
-import { db as rootDb } from '../lib/db.js';
+import { audit, type Tx, withTenant, platformDb } from '../lib/db.js';
 import { HttpError, badRequest, conflict, forbidden, invalid, notFound } from '../lib/errors.js';
 import { addDays } from '../lib/time.js';
+import { assertNotPaid } from '../services/payroll/periodLock.js';
 import { checkPersonalPassword, passwordRule } from './auth.js';
+import { vocabularyOf } from '../services/people/vocabulary.js';
 import { h, subdomainOf } from './context.js';
 import { FEATURES, type FeatureKey, tenantSettings } from '../services/platform/features.js';
 import { MENU } from '../auth/menu.js';
@@ -24,6 +26,7 @@ import { positionBody, savePosition } from '../services/people/positionAdmin.js'
 import { STARTER_CERTS, assertCertNameFree, catalogNames, certBody } from '../services/people/certCatalog.js';
 import { usersWithPermission } from '../services/notifications/notifier.js';
 import { createPerson, updatePerson } from '../services/people/staffAdmin.js';
+import { hasSignedIn } from '../services/people/emailChange.js';
 import { adultConfirmationView, confirmAdult, removeAdultConfirmation } from '../services/people/adultConfirmation.js';
 
 export const staffRouter = Router();
@@ -61,6 +64,8 @@ staffRouter.get(
       ]),
     );
     const { features, billing } = await tenantSettings(a.tenantId);
+    // The words for the built-in roles: aquatic, municipal or private-sector, and the organization's own names.
+    const vocabulary = await withTenant(a.tenantId, (tx) => vocabularyOf(tx, a.tenantId));
     const mustSign = a.support ? false : await withTenant(a.tenantId, (tx) => consentRequired(tx, a.userId));
     // For whoever handles billing: screens their roles would have if the plan included them.
     const lockedMenu = a.permissions.has('billing.manage')
@@ -81,8 +86,8 @@ staffRouter.get(
     if (features.union && me.unionMember && !a.support) permissions.add('union.hub');
     // An FH support visit shows as support, not as the person who allowed it.
     if (a.support) {
-      const admin = await rootDb().platformAdmin.findUnique({ where: { id: a.support.adminId }, select: { name: true } });
-      res.json({ id: me.id, firstName: 'FH', lastName: 'support', email: '', phone: null, locale: me.locale, timeFormat: tenant.timeFormat, roles: me.roles, customRoles: [], permissions: [...permissions].filter((p) => p !== 'union.hub').sort(), features, hiddenMenu: [], employmentStatus: me.employmentStatus, positions: [], certifications: [], mfaRequired: false, lockedMenu: [], billing: { stage: billing.stage, overdueSince: billing.overdueSince, suspendsOn: billing.suspendsOn, trialEndsAt: billing.trialEndsAt, canPay: false }, support: { admin: admin?.name ?? 'FH support', level: a.support.level, endsAt: a.support.endsAt } });
+      const admin = await platformDb().platformAdmin.findUnique({ where: { id: a.support.adminId }, select: { name: true } });
+      res.json({ id: me.id, firstName: 'FH', lastName: 'support', email: '', phone: null, locale: me.locale, timeFormat: tenant.timeFormat, roles: me.roles, customRoles: [], permissions: [...permissions].filter((p) => p !== 'union.hub').sort(), features, hiddenMenu: [], employmentStatus: me.employmentStatus, positions: [], certifications: [], mfaRequired: false, lockedMenu: [], vocabulary, billing: { stage: billing.stage, overdueSince: billing.overdueSince, suspendsOn: billing.suspendsOn, trialEndsAt: billing.trialEndsAt, canPay: false }, support: { admin: admin?.name ?? 'FH support', level: a.support.level, endsAt: a.support.endsAt } });
       return;
     }
     res.json({
@@ -108,6 +113,7 @@ staffRouter.get(
       // Limited to some departments, positions or facilities: whole-organization screens (payroll documents, settings) don't apply.
       scoped: !!a.scope,
       lockedMenu,
+      vocabulary,
       billing: { stage: billing.stage, overdueSince: billing.overdueSince, suspendsOn: billing.suspendsOn, trialEndsAt: billing.trialEndsAt, canPay: a.permissions.has('billing.manage') },
       // Offboarded: the app shows only the data export.
       ...(closed.disabledAt ? { closed: { exportUntil: closed.exportUntil } } : {}),
@@ -140,9 +146,15 @@ staffRouter.post(
       if (body.newPassword === body.currentPassword) throw new HttpError(400, 'PASSWORD_REUSED', 'Choose a password different from your current one.');
       checkPersonalPassword(body.newPassword, { ...u, organization: u.tenant.name, subdomain: u.tenant.subdomain });
       await tx.user.update({ where: { id: a.userId }, data: { passwordHash: hash } });
+      // Every other session ends (SEC-31): someone holding an old session loses it with the old
+      // password. This one stays signed in. The person is told by email.
+      const ended = await revokeOtherSessions(tx, a.userId, { raw: req.cookies?.fc_refresh as string | undefined, authenticatedAt: a.authenticatedAt });
+      await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'user.password_change', entity: 'User', entityId: a.userId, after: { sessionsEnded: ended } });
+      await tx.emailOutbox.create({ data: { tenantId: a.tenantId, toEmail: u.email, template: 'password_changed_alert', locale: u.locale, params: {} } });
       return true;
     });
     if (!ok) throw new HttpError(400, 'WRONG_PASSWORD', 'Your current password is incorrect.');
+    await forgetSessions(a.userId);
     res.json({ ok: true });
   }),
 );
@@ -159,7 +171,7 @@ const checkCertDates = (b: { issueDate: string; expiryDate: string | null }) => 
  */
 async function certVerifiers(tx: Tx, tenantId: string, subjectId: string): Promise<string[]> {
   const out: string[] = [];
-  for (const id of await usersWithPermission(tx, tenantId, 'certs.verify', [subjectId])) {
+  for (const id of await usersWithPermission(tx, tenantId, 'certs.verify', [subjectId], { userId: subjectId })) {
     const u = await tx.user.findUnique({ where: { id }, select: { roles: true } });
     const access = u ? await accessOf(tenantId, id, u.roles) : null;
     if (access?.permissions.has('certs.verify') && (await userInScope(tx, access.scope, subjectId))) out.push(id);
@@ -627,6 +639,8 @@ staffRouter.post(
       await assertUserInScope(tx, a, id);
       const u = await tx.user.findUnique({ where: { id } });
       if (!u || u.status !== 'ACTIVE') throw notFound('Active staff member');
+      // An invitation sets a first password; someone who already signed in uses Forgot password (SEC-01).
+      if (await hasSignedIn(tx, u)) throw conflict('ALREADY_SET_UP', 'This person has already set up their sign-in. They can use “Forgot password” on the sign-in page.');
       const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: a.tenantId } });
       const token = await issueAuthToken(tx, a.tenantId, id, 'INVITE');
       await tx.emailOutbox.create({ data: { tenantId: a.tenantId, toEmail: u.email, template: 'invite', locale: u.locale, params: { organization: tenant.name, url: appUrl(sub, `/reset?token=${token}&invite=1`) } } });
@@ -661,8 +675,8 @@ staffRouter.patch(
     const a = authOf(req);
     const id = uuid.parse(req.params.id);
     const body = hrPatch.parse(req.body);
-    await withTenant(a.tenantId, (tx) => updatePerson(tx, a, id, body));
-    res.json({ ok: true });
+    const out = await withTenant(a.tenantId, (tx) => updatePerson(tx, a, id, body));
+    res.json({ ok: true, emailPending: out.emailPending });
   }),
 );
 
@@ -735,6 +749,7 @@ staffRouter.post(
   h(async (req, res) => {
     const a = authOf(req);
     const id = uuid.parse(req.params.id);
+    if (id === a.userId) throw new HttpError(403, 'OWN_PAY_RATE', 'You can’t set or change your own pay rate. Another administrator has to.');
     const body = z.object({ positionId: uuid, hourlyRate: z.string().regex(/^\d{1,3}(\.\d{1,2})?$/), effectiveFrom: isoDate }).parse(req.body);
     if (Number(body.hourlyRate) < 10) throw badRequest('That rate is below any Canadian minimum wage. Check the amount.');
     const rate = await withTenant(a.tenantId, async (tx) => {
@@ -750,6 +765,79 @@ staffRouter.post(
       return r;
     });
     res.status(201).json({ id: rate.id });
+  }),
+);
+
+const hourlyRate = z.string().regex(/^\d{1,3}(\.\d{1,2})?$/);
+const today = () => new Date().toISOString().slice(0, 10);
+
+/** A person's pay rate, and the rate before it for the same position (the one it closed). */
+async function rateAndPrevious(tx: Tx, userId: string, rateId: string) {
+  const rate = await tx.payRate.findUnique({ where: { id: rateId } });
+  if (!rate || rate.userId !== userId) throw notFound('Pay rate');
+  const previous = await tx.payRate.findFirst({ where: { userId, positionId: rate.positionId, effectiveTo: d(addDays(iso(rate.effectiveFrom)!, -1)) } });
+  return { rate, previous };
+}
+const rateRow = (r: { hourlyRate: Prisma.Decimal; effectiveFrom: Date; effectiveTo: Date | null; positionId: string }) => ({ positionId: r.positionId, hourlyRate: r.hourlyRate.toString(), effectiveFrom: iso(r.effectiveFrom), effectiveTo: iso(r.effectiveTo) });
+
+/**
+ * Corrects a pay rate entered wrong (225.00 for 22.50, or the wrong start date). Not for a raise
+ * (that is a new rate). Refused when an approved or paid pay run already used the days it changes:
+ * those are corrected with a one-time item (retro pay or a recovery) instead.
+ */
+staffRouter.patch(
+  '/users/:id/pay-rates/:rateId',
+  requirePermission('users.write'),
+  requireRecentAuth,
+  h(async (req, res) => {
+    const a = authOf(req);
+    const id = uuid.parse(req.params.id);
+    const rateId = uuid.parse(req.params.rateId);
+    if (id === a.userId) throw new HttpError(403, 'OWN_PAY_RATE', 'You can’t set or change your own pay rate. Another administrator has to.');
+    const body = z.object({ hourlyRate: hourlyRate.optional(), effectiveFrom: isoDate.optional(), reason: z.string().trim().min(3).max(500) }).parse(req.body);
+    if (body.hourlyRate !== undefined && Number(body.hourlyRate) < 10) throw invalid('RATE_BELOW_MINIMUM', 'That rate is below any Canadian minimum wage. Check the amount.');
+    await withTenant(a.tenantId, async (tx) => {
+      await assertUserInScope(tx, a, id);
+      const { rate, previous } = await rateAndPrevious(tx, id, rateId);
+      const from = body.effectiveFrom ?? iso(rate.effectiveFrom)!;
+      const to = iso(rate.effectiveTo);
+      if (to && from > to) throw new HttpError(400, 'RATE_AFTER_END', 'The start must be on or before the day this rate ends.');
+      if (previous && from <= iso(previous.effectiveFrom)!) throw new HttpError(400, 'RATE_ORDER', 'The start must be after the previous rate’s start.');
+      // Every day whose rate this changes: the old and new start, up to the end (or today).
+      const first = [from, iso(rate.effectiveFrom)!].sort()[0]!;
+      await assertNotPaid(tx, id, first, to && to < today() ? to : today());
+      const after = await tx.payRate.update({ where: { id: rateId }, data: { ...(body.hourlyRate !== undefined ? { hourlyRate: body.hourlyRate } : {}), effectiveFrom: d(from)! } });
+      if (previous && from !== iso(rate.effectiveFrom)) await tx.payRate.update({ where: { id: previous.id }, data: { effectiveTo: d(addDays(from, -1)) } });
+      await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'payrate.correct', entity: 'PayRate', entityId: rateId, before: { ...rateRow(rate), userId: id }, after: { ...rateRow(after), reason: body.reason } });
+    });
+    res.json({ ok: true });
+  }),
+);
+
+/**
+ * Removes a rate entered by mistake; the rate before it (if any) carries on in its place. Refused
+ * when an approved or paid pay run already used it.
+ */
+staffRouter.post(
+  '/users/:id/pay-rates/:rateId/remove',
+  requirePermission('users.write'),
+  requireRecentAuth,
+  h(async (req, res) => {
+    const a = authOf(req);
+    const id = uuid.parse(req.params.id);
+    const rateId = uuid.parse(req.params.rateId);
+    if (id === a.userId) throw new HttpError(403, 'OWN_PAY_RATE', 'You can’t set or change your own pay rate. Another administrator has to.');
+    const { reason } = z.object({ reason: z.string().trim().min(3).max(500) }).parse(req.body);
+    await withTenant(a.tenantId, async (tx) => {
+      await assertUserInScope(tx, a, id);
+      const { rate, previous } = await rateAndPrevious(tx, id, rateId);
+      const to = iso(rate.effectiveTo);
+      await assertNotPaid(tx, id, iso(rate.effectiveFrom)!, to && to < today() ? to : today());
+      await tx.payRate.delete({ where: { id: rateId } });
+      if (previous) await tx.payRate.update({ where: { id: previous.id }, data: { effectiveTo: rate.effectiveTo } });
+      await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'payrate.remove', entity: 'PayRate', entityId: rateId, before: { ...rateRow(rate), userId: id }, after: { reason, previousExtended: previous?.id ?? null } });
+    });
+    res.json({ ok: true });
   }),
 );
 

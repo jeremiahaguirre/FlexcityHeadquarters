@@ -15,7 +15,7 @@ import { todayIso, useQuery } from '@/lib/useQuery';
 import { QuebecTraining, type Skills } from './QuebecTraining';
 
 interface RevenuQuebec { grossPayroll: number; qppEmployee: number; qppEmployer: number; qpipEmployee: number; qpipEmployer: number; quebecTax: number; total: number; due: string; hsf?: { rate: number; sector: string; estimatedAnnualPayroll: number; amount: number } | null }
-interface Remittance { month: string; due: string; statements: number; employeesLastPay: number; grossPayroll: number; cppEmployee: number; cppEmployer: number; eiEmployee: number; eiEmployer: number; incomeTax: number; total: number; revenuQuebec?: RevenuQuebec | null }
+interface Remittance { month: string; due: string; statements: number; employeesLastPay: number; grossPayroll: number; cppEmployee: number; cppEmployer: number; eiEmployee: number; eiEmployer: number; incomeTax: number; total: number; revenuQuebec?: RevenuQuebec | null; benefitsByPlan?: Array<{ planId: string; name: string; kind: string; employee: number; employer: number }> }
 interface Rl1Slip { userId: string; name: string; sin: string | null; boxA: number; boxBA: number; boxBB: number; boxC: number; boxD: number; boxE: number; boxF: number; boxG: number; boxH: number; boxI: number; boxL: number }
 interface Rl1 { year: number; slips: Rl1Slip[]; summary: { slips: number; boxA: number; boxBA: number; boxE: number; boxH: number; employerQpp: number; employerQpip: number; missingSin: string[]; contributions?: ({ sector: string; payroll: number; hsfRate: number; hsf: number; cnt: number } & Skills) | null }; employer: { name: string; quebecNumber: string | null } }
 interface Slip { userId: string; name: string; sin: string | null; province: string; box14EmploymentIncome: number; box16Cpp: number; box16aCpp2: number; box17Qpp?: number; box55Ppip?: number; box18Ei: number; box22IncomeTax: number; box24EiInsurable: number; box26CppPensionable: number }
@@ -34,7 +34,9 @@ export function PayDocuments() {
   const t4 = useQuery<T4>(`/api/payroll/t4?year=${year}`);
   const rl1 = useQuery<Rl1>(`/api/payroll/rl1?year=${year}`);
   const anyQc = !!t4.data?.slips.some((s) => s.box17Qpp);
-  const people = useQuery<{ people: Array<{ id: string; name: string }> }>('/api/payroll/people');
+  // Seasonal staff laid off at summer's end, and people who left, still need an ROE (and amended ones).
+  const [former, setFormer] = useState(false);
+  const people = useQuery<{ people: Array<{ id: string; name: string; status?: string }> }>(`/api/payroll/people${former ? '?include=former' : ''}`);
   const roe = useQuery<Roe>(person ? `/api/payroll/roe/${person}` : null);
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
@@ -93,6 +95,22 @@ export function PayDocuments() {
                   ) : null}
                   <dl className="flex justify-between gap-2 rounded-xl bg-brand/10 px-3 py-2 font-semibold"><dt>{t('payroll.rq.total')}</dt><dd>{money(rem.data.revenuQuebec.total + (rem.data.revenuQuebec.hsf?.amount ?? 0))}</dd></dl>
                   <p className="text-caption text-muted sm:col-span-3">{t('payroll.rq.note')}</p>
+                </div>
+              ) : null}
+              {rem.data.benefitsByPlan?.length ? (
+                <div className="grid gap-2 border-t border-line pt-3 sm:col-span-3">
+                  <p className="text-body-strong">{t('payroll.benefitRem.title')}</p>
+                  <p className="text-caption text-muted">{t('payroll.benefitRem.help')}</p>
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[28rem] text-left">
+                      <thead className="text-caption font-semibold text-muted"><tr><th className="py-1.5">{t('payroll.benefitRem.plan')}</th><th className="text-right">{t('payroll.benefitRem.employee')}</th><th className="text-right">{t('payroll.benefitRem.employer')}</th><th className="text-right">{t('payroll.benefitRem.total')}</th></tr></thead>
+                      <tbody className="divide-y divide-line">
+                        {rem.data.benefitsByPlan.map((b) => (
+                          <tr key={b.planId}><td className="py-1.5">{b.name}</td><td className="text-right">{money(b.employee)}</td><td className="text-right">{money(b.employer)}</td><td className="text-right font-semibold">{money(Math.round((b.employee + b.employer) * 100) / 100)}</td></tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               ) : null}
             </div>
@@ -168,10 +186,14 @@ export function PayDocuments() {
             {(p) => (
               <Select {...p} value={person} onChange={(e) => setPerson(e.target.value)}>
                 <option value="">{t('payroll.choosePerson')}</option>
-                {(people.data?.people ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                {(people.data?.people ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}{x.status && x.status !== 'ACTIVE' ? ` · ${t(`payroll.former.${x.status}`)}` : ''}</option>)}
               </Select>
             )}
           </Field>
+          <label className="flex items-center gap-2 text-small">
+            <input type="checkbox" checked={former} onChange={(e) => setFormer(e.target.checked)} className="h-5 w-5 accent-[rgb(var(--brand))]" />
+            {t('payroll.former.show')}
+          </label>
           {roe.data ? (
             <div className="grid gap-2 text-small tabular-nums">
               <p>{t('payroll.roeTotals', { hours: roe.data.totalInsurableHours, earnings: money(roe.data.totalInsurableEarnings), first: roe.data.firstDay ? formatDate(roe.data.firstDay, lng, 'dated') : '—', last: roe.data.lastPaidDay ? formatDate(roe.data.lastPaidDay, lng, 'dated') : '—' })}</p>

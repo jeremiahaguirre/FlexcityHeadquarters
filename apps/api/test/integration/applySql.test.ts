@@ -76,6 +76,33 @@ describe('applying rls.sql and union_hub.sql at deploy time', () => {
     }
   });
 
+  it('retries after a deadlock, which Postgres resolves by rolling the file back (autovacuum can cause one)', async () => {
+    const other = `${probe}_dl`;
+    await client.query(`CREATE TABLE ${other} (id int)`);
+    const holder = new pg.Client({ connectionString: url });
+    await holder.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query(`LOCK TABLE ${other} IN ACCESS EXCLUSIVE MODE`);
+      // The file takes the probe, then waits for the other table; the holder then asks for the probe.
+      // The file waited first, so its deadlock check runs first and Postgres rolls it back.
+      const second = new Promise<void>((resolve, reject) =>
+        setTimeout(() => void holder.query(`LOCK TABLE ${probe} IN ACCESS EXCLUSIVE MODE`).then(() => holder.query('COMMIT')).then(() => resolve(), reject), 300),
+      );
+      const logs: string[] = [];
+      const f = sqlFile(`LOCK TABLE ${probe} IN ACCESS EXCLUSIVE MODE; LOCK TABLE ${other} IN ACCESS EXCLUSIVE MODE; COMMENT ON TABLE ${other} IS 'after a deadlock'`);
+      const [r] = await applySqlFiles(client, [f], { lockTimeoutMs: 10_000, retries: 5, pauseMs: 100, log: (m: string) => logs.push(m) });
+      await second;
+      expect(r).toMatchObject({ status: 'applied' });
+      expect(r!.attempts).toBeGreaterThan(1);
+      expect(logs.some((l) => /deadlock/.test(l))).toBe(true);
+      expect((await client.query(`SELECT obj_description('${other}'::regclass) AS d`)).rows[0].d).toBe('after a deadlock');
+    } finally {
+      await holder.end();
+      await client.query(`DROP TABLE IF EXISTS ${other}`);
+    }
+  });
+
   it('fails with lock_not_available once the retries run out, and leaves nothing half-applied', async () => {
     const holder = new pg.Client({ connectionString: url });
     await holder.connect();

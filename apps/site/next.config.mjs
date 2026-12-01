@@ -20,9 +20,9 @@ const SITE_URL = (
 const nextConfig = {
   output: 'export',
   trailingSlash: true,
-  // Type-check like Next 15 (TypeScript API, *.test.* files skipped), not Next 16's default TypeScript CLI,
-  // which also checks tests (the same choice as apps/web/next.config.mjs).
-  experimental: { useTypeScriptCli: false },
+  // Type-check with the TypeScript CLI (TypeScript 7 has no compiler API) against tsconfig.build.json:
+  // tsconfig.json without the *.test.* files, as in apps/web/next.config.mjs.
+  typescript: { tsconfigPath: 'tsconfig.build.json' },
   reactStrictMode: true,
   poweredByHeader: false,
   images: { unoptimized: true },

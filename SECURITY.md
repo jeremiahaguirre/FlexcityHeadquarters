@@ -98,9 +98,9 @@ decisions.
 | Consistency rules (2.1.2, 2.2.3) | In services, with error codes: `ENDS_BEFORE_START` (`apps/api/src/services/scheduling/onCall.ts:65`, `apps/api/src/services/scheduling/planner.ts:51`); RLS keeps every id inside the caller's city. A deck station's pool must be one of its facility's pools (`POOL_BODY_UNKNOWN`, `apps/api/src/routes/deck.ts:29-34`). | Gap: one list of rules per domain, kept with the error codes. | - | - |
 | Per-person limits (2.3.2) | Per address, not per person: 1200 requests a minute signed in, 120 anonymous (`apps/api/src/lib/ipRateLimit.ts:147-149`). Per-action caps where abuse was seen: messages 30 a minute and 600 a day, 20 files an hour (`apps/api/src/services/messaging/conversations.ts:51-57`). | Gap: no per-person mutation cap. | D-4. | Punches, lone-work check-ins and help requests must never be refused (WorkSafeBC working alone). |
 | Per-city limits (2.4.1) | None (no limiter keyed on the organization). | Gap. | D-5. | Same as above. |
-| Workflow order (2.3.1) | State checks in services, for example pay runs (`apps/api/src/services/payroll/payRuns.ts:477`) and shift trades (`apps/api/src/services/shiftboard/trades.ts`). Known weak spots: a sent pay run can be voided, approval is not bound to the prepared totals, and approve can race (open PR #71, planned work package WP-5). | Gap until WP-5. | - | - |
+| Workflow order (2.3.1) | State checks in services, for example pay runs and shift trades (`apps/api/src/services/shiftboard/trades.ts`). Pay runs: recalculate, approve, mark paid, void, the deposit file and the bank send each read the run under its row lock (`apps/api/src/services/payroll/payRuns.ts:480`; `apps/api/src/routes/payroll.ts:169,360,381`), so they run one after another. A run whose deposit file was created can't be voided (`VOID_AFTER_FILE`, SEC-19, `apps/api/src/routes/payroll.ts:392`), and the void and the deposit file's hash are conditional writes on the run's row (`apps/api/src/routes/payroll.ts:395`, `apps/api/src/services/payroll/payRuns.ts:605`); a run whose file is sent or on its way can't be voided or sent again (`apps/api/src/services/payroll/payRuns.ts:489`). Voiding needs a recent sign-in and gives the run's expense claims back. A send is recorded SENDING before the upload, FAILED only when the upload itself fails, and an upload that stops part-way stays SENDING (`apps/api/src/services/payroll/payRuns.ts:632`); payroll resolves it by hand after 15 minutes, with a reason (`apps/api/src/routes/payroll.ts:275`, `apps/api/src/services/payroll/payRuns.ts:486`). Approval is bound to what was prepared (2.3.5 below). | Done for pay-run state changes. | - | - |
 | Human-timing floor (2.4.2) | None; the public enquiry form has a honeypot (`apps/api/src/routes/marketing.ts`). | Gap. | D-6. | A floor on signed-in flows would refuse password managers, passkeys and offline replays. |
-| Two-person approval (2.3.5) | Pay runs only: the preparer can't approve when `twoPersonApproval` is on (`apps/api/src/services/payroll/payRuns.ts:477`); one person can switch it off with a passkey (`apps/api/src/routes/payroll.ts:839-848`). | **Decided (decision 3):** two-person approval, with a designated second approver as the fallback. **Pending (D-38):** which actions it covers (organization-wide permission changes, bulk export or deletion, billing and contract changes, production overrides), and FH support co-approving when a city has no second approver. **Planned** (WP-18). | D-7 (who may switch pay-run approval off). | - |
+| Two-person approval (2.3.5) | Pay runs: the preparer can't approve when `twoPersonApproval` is on (`apps/api/src/services/payroll/payRuns.ts:523`); one person can switch it off with a passkey (`apps/api/src/routes/payroll.ts:839-848`). The approval pays exactly what was prepared and reviewed: a fingerprint of the statements and totals (`apps/api/src/services/payroll/payRuns.ts:503`) must be unchanged by the approval's recalculation and match the one the approver opened, or it's refused (`RUN_CHANGED`, `apps/api/src/services/payroll/payRuns.ts:531,536`). Whoever recalculates a run or adds or removes a one-time item becomes its preparer (`apps/api/src/routes/payroll.ts:173`, `apps/api/src/routes/payrollFull.ts:135,155`). While it's on, nobody changes their own salary, tax profile or court or CRA deduction order through HR's screens (`SELF_PAY_CHANGE`, `apps/api/src/services/payroll/payRuns.ts:554`); your own pay rate is refused outright (`OWN_PAY_RATE`, `apps/api/src/routes/staff.ts:748,792,825`). Front desk (SEC-28): the clerk who rang a sale up can't refund it (`SELF_REFUND`, `apps/api/src/services/programs/sales.ts:17`, `apps/api/src/routes/members.ts:321,475`; cancel locks the registration first, as taking payment does, `apps/api/src/routes/members.ts:316`), every refund has a reason, a program's sale is refunded only by cancelling the registration, or once its registration is cancelled (`apps/api/src/routes/members.ts:472`), and a complimentary or on-account sale needs `fees.manage` (`COMP_NEEDS_SUPERVISOR`, `apps/api/src/services/programs/sales.ts:10`, `apps/api/src/routes/members.ts:253,429`, `apps/api/src/routes/signup.ts:489`). | **Decided (decision 3):** two-person approval, with a designated second approver as the fallback. **Pending (D-38):** which actions it covers (organization-wide permission changes, bulk export or deletion, billing and contract changes, production overrides), and FH support co-approving when a city has no second approver. **Planned** (WP-18). | D-7 (who may switch pay-run approval off). | - |
 
 ### 2.2 Browser baseline and external assets (ASVS 3.1.1, 3.6.1)
 
@@ -119,7 +119,7 @@ metadata stripping, no pixel cap and no per-person quota (gap; D-16).
 
 | Surface | Who uploads | Types | Stated limit | Effective limit today | Storage |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Employee documents | HR, supervisors (department), the person | PDF, images | 10 MB (`apps/api/src/routes/documents.ts:26`) | 10 MB (14 MB JSON parser, `apps/api/src/app.ts:72,75`) | Sealed rows (`EmployeeDocument`, `apps/api/prisma/schema.prisma:3065`) |
+| Employee documents | HR, supervisors (department), the person | PDF, images | 10 MB (`apps/api/src/routes/documents.ts:26`) | 10 MB (14 MB JSON parser, `apps/api/src/app.ts:72,75`) | Sealed rows (`EmployeeDocument`, `apps/api/prisma/schema.prisma:3163`) |
 | Message attachments | Staff in a conversation | PDF, images | 10 MB (`apps/api/src/services/messaging/conversations.ts:40`) | 10 MB, 20 files an hour per person | Sealed rows |
 | Résumés (careers page) | Anyone, no sign-in | PDF | 5 MB (`apps/api/src/routes/applications.ts:30`) | About 70 kB: the route is behind the 100 kB parser (`apps/api/src/app.ts:71-76,86`) | Sealed rows (`JobApplication`) |
 | Expense receipts | Staff | PDF, images | 14 MB of base64 (`apps/api/src/routes/expenses.ts:31`) | About 70 kB (100 kB parser) | Sealed rows, as an employee document |
@@ -146,36 +146,37 @@ stewards (D-17e), attestation (D-36).
 doubling to 24 hours; 50 across networks lock the account for 15 minutes, doubling to 1 hour, except
 for networks it recently signed in from; an address failing on 10 accounts is blocked for an hour
 (`apps/api/src/auth/bruteForce.ts:61`). Dev console: 3, 20 and 3 (`apps/api/src/auth/bruteForce.ts:63`).
-Nothing is ever locked for good. The design is in `docs/ARCHITECTURE.md:259`. Locks are audited and
-the person is emailed once per account lock (`apps/api/src/routes/auth.ts:142-151`); network and
+Nothing is ever locked for good. The design is in `docs/ARCHITECTURE.md:260`. Locks are audited and
+the person is emailed once per account lock (`apps/api/src/routes/auth.ts:143-153`); network and
 console locks aren't sent to the person (gap).
 
 **Passwords.** At least 12 characters, at most 128, letters with digits or symbols, 5 different
-characters, not on the common list (`apps/api/src/routes/auth.ts:28-35`), not containing the
+characters, not on the common list (`apps/api/src/routes/auth.ts:30-37`), not containing the
 person's names, email or the organization's name or subdomain (`apps/api/src/auth/commonPasswords.ts:30-41`).
-Hashed with scrypt at Node's default cost (`apps/api/src/auth/tokens.ts:101-105`). The breached-password
+Hashed with scrypt at Node's default cost (`apps/api/src/auth/tokens.ts:151-155`). The breached-password
 check against HIBP is off unless `PASSWORD_BREACH_CHECK=on` (`apps/api/src/auth/breachedPasswords.ts:1-17`).
 
 | Blocklist item | Current | Decided target |
 | :--- | :--- | :--- |
 | Common and product words | Inline list (`apps/api/src/auth/commonPasswords.ts:6-11`), matched whole after trimming digits and symbols at the ends | **Decided (decision 4):** FH's own names (flexcity, flexcityheadquarters). **Pending (D-38):** the role words admin, root, supervisor, guard, lifeguard, hr, steward, frontdesk, waterworks, dev, staging, prod, production, operator. **Planned** (WP-8). How 2-3 letter words are matched is open (D-34). |
-| Each city's name and subdomain | Only the person's own organization, at reset and change (`apps/api/src/routes/auth.ts:280`) | **Decided (decision 4):** each city's own names. **Pending (D-38):** its subdomain too. **Planned** (WP-8). |
+| Each city's name and subdomain | Only the person's own organization, at reset and change (`apps/api/src/routes/auth.ts:296`) | **Decided (decision 4):** each city's own names. **Pending (D-38):** its subdomain too. **Planned** (WP-8). |
 | Excluded words | `kelowna` is on today's list (`apps/api/src/auth/commonPasswords.ts:9`) | **Decided (decision 4):** kelo, kelobot, lakeview, okanagan, kelowna and hcos are not FH's and are not on the list. **Planned:** remove `kelowna` (WP-8). |
 
 | Pathway | Factors today (verified) | Output | Decided target | Gaps |
 | :--- | :--- | :--- | :--- | :--- |
-| Org password (`apps/api/src/routes/auth.ts:102`) | Password; a second factor only for roles the city lists in `mfaRoles`, or for anyone with admin-level powers when HR is listed (`apps/api/src/auth/middleware.ts:103-107`). Built-in roles holding `tenant.configure` can still sign in with a password to a closed organization or past enforced single sign-on (`apps/api/src/routes/auth.ts:158-163`) | 15-minute access token and refresh cookie (2.5) | Passkey for the mandatory roles (planned) | Single factor for most roles |
-| Org passkey (`apps/api/src/routes/passkeys.ts:38-84`) | Passkey with user verification required (`apps/api/src/services/auth/passkeys.ts:78,95`); no attestation (`apps/api/src/services/auth/passkeys.ts:75`) | Same; counts as a second factor | Unchanged; synced passkeys accepted (recommended) | Accepts RS1 credentials (`apps/api/src/services/auth/passkeys.ts:58`) |
-| Email or text code (`apps/api/src/routes/mfaCodes.ts:59-131`) | 6 digits, 10 minutes, stored as an HMAC (`apps/api/src/services/auth/mfaCodes.ts:4,14,23`); a city can turn codes off | Marks the session as having a second factor | **Pending (D-38):** never the factor for the passkey-mandatory roles (planned, WP-9) | Counts for every role today |
-| Step-up (`apps/api/src/routes/passkeys.ts:99-120`) | Passkey or password; sensitive actions need one in the last 10 minutes (`apps/api/src/auth/middleware.ts:187-200`) | New access token; a passkey also marks a second factor | Passkey only and 5 minutes for admin-level actions (open, D-17g) | Password accepted for admin-level actions |
-| Single sign-on, OIDC and SAML (`apps/api/src/routes/sso.ts:21-82`) | The city's IdP; counted as a second factor when the IdP sends any `mfa` amr or the city ticks `idpMfa` (`apps/api/src/services/auth/sso.ts:222-223,294,332`) | One-time code exchanged for the normal session | **Derived** from decision 1 by the gap analysis (not stated in it): for the mandatory roles, counts only with IdP proof of a phishing-resistant method, else an FH passkey step-up (planned, WP-38) | Any `mfa` amr or the switch counts today |
-| Password reset and invitation (`apps/api/src/routes/auth.ts:236-290`) | Emailed one-time link | Sets a password; ends every session (`apps/api/src/routes/auth.ts:284`) and sends a `password_changed` notification (`apps/api/src/routes/auth.ts:285`) | - | An email on every reset is planned (WP-4) |
+| Org password (`apps/api/src/routes/auth.ts:104`) | Password; a second factor only for roles the city lists in `mfaRoles`, or for anyone with admin-level powers when HR is listed (`apps/api/src/auth/middleware.ts:151-152`). Built-in roles holding `tenant.configure` can still sign in with a password to a closed organization or past enforced single sign-on (`apps/api/src/routes/auth.ts:160-164`) | 15-minute access token and refresh cookie (2.5) | Passkey for the mandatory roles (planned) | Single factor for most roles |
+| Org passkey (`apps/api/src/routes/passkeys.ts:39-85`) | Passkey with user verification required (`apps/api/src/services/auth/passkeys.ts:78,95`); no attestation (`apps/api/src/services/auth/passkeys.ts:75`) | Same; counts as a second factor. Where codes are allowed, a session that still owes a second factor confirms a code before adding a first passkey (`MFA_CODE_FIRST`), except a session that really signed in through single sign-on and owes a passkey, which can't use codes (`apps/api/src/routes/passkeys.ts:143`); the person is emailed on every passkey added or removed (`apps/api/src/routes/passkeys.ts:190,232`) | Unchanged; synced passkeys accepted (recommended) | Accepts RS1 credentials (`apps/api/src/services/auth/passkeys.ts:58`); a password-only session of someone who owes no second factor, or in a passkeys-only city, can still add a first passkey (owner decision, PR #86) |
+| Email or text code (`apps/api/src/routes/mfaCodes.ts:62-136`) | 6 digits, 10 minutes, stored as an HMAC (`apps/api/src/services/auth/mfaCodes.ts:4,14,23`); a city can turn codes off | Marks the session as having a second factor | **Pending (D-38):** never the factor for the passkey-mandatory roles (planned, WP-9) | Counts for every role today |
+| Step-up (`apps/api/src/routes/passkeys.ts:102-124`) | Passkey or password; sensitive actions need one in the last 10 minutes (`apps/api/src/auth/middleware.ts:261-274`) | New access token; a passkey also marks a second factor | Passkey only and 5 minutes for admin-level actions (open, D-17g) | Password accepted for admin-level actions |
+| Single sign-on, OIDC and SAML (`apps/api/src/routes/sso.ts:21-100`) | The city's IdP. For people holding a manager- or admin-level permission (`apps/api/src/auth/middleware.ts:53-71`), it counts as the second factor only with the IdP's proof of a phishing-resistant method (amr `hwk`, `swk` or `fido`, or acr `phr`/`phrh`, `apps/api/src/services/auth/sso.ts:229`), and for admin-level powers only within 15 minutes of `auth_time`; SAML never counts for them (`apps/api/src/services/auth/sso.ts:349`). The proof is kept on the session (`RefreshToken.ssoStrength`), and `requireAuth` applies the rule on every request, so powers given after sign-in are covered (`apps/api/src/auth/middleware.ts:145-150`). Without the proof the session owes a passkey whatever the city's `mfaRoles`, and codes are refused for any session that owes a passkey (`apps/api/src/routes/mfaCodes.ts:67,108`). Others: any `mfa` amr, or the city's `idpMfa` switch. Only an HR administrator for the whole organization, after a recent sign-in with a second factor (a passkey, or an emailed or texted code where the city allows codes; passkey-only is planned under D-17g/WP-9), configures or removes it (`SSO_HR_ONLY`, `apps/api/src/routes/sso.ts:149-153`). An account that keeps its password under enforced sign-on (HR_ADMIN or `tenant.configure`, `apps/api/src/services/auth/sso.ts:380`) is linked to a directory account only from its own session in the same browser with a second factor in the last 10 minutes (`apps/api/src/routes/sso.ts:27-34`); otherwise `SSO_LINK_FIRST` (`apps/api/src/services/auth/sso.ts:403`). Every refusal is an `auth.sso.refused` audit row (`apps/api/src/services/auth/sso.ts:411`) | One-time code exchanged for the normal session | **Derived** from decision 1 by the gap analysis (not stated in it); done (WP-38). Which roles count beyond admin, HR and payroll is pending (D-38) | A session that owes a passkey can still enrol a first passkey (SEC-02, until WP-4/WP-9); this is audited and the person and the HR admins are told (`apps/api/src/routes/passkeys.ts:189-203`). A built-in `tenant.configure` holder's first passkey, enrolled from an unproven SSO session, then signs in on its own under enforced single sign-on (`apps/api/src/routes/passkeys.ts:67-71`); open decision D-35. Every session open at the release for a person linked to single sign-on, with or without a second factor, is marked 'legacy' by its migration, so it comes under the rule too; unlike a real SSO sign-in, it may still need a code before its first passkey (`MFA_CODE_FIRST`) (`apps/api/prisma/migrations/20261124170000_sso_strength/migration.sql`). During a rolling deploy, a refresh served by a task on older code drops the recorded proof. Custom-role administrators still link on first use, and links made before PR #107 are kept (follow-ups) |
+| Password reset and invitation (`apps/api/src/routes/auth.ts:283-311`) | Emailed one-time link. An invitation is sent again only to an account that was never set up (`ALREADY_SET_UP`, `apps/api/src/routes/staff.ts:639`), and links go to the sign-in email, which only someone covering the person's access can change (2.6) | Sets a password; ends every session and every access token issued before it, under the sessions lock (`apps/api/src/routes/auth.ts:301-303`), and sends a `password_changed` notification (`apps/api/src/routes/auth.ts:304`) | - | An email on every reset is planned (WP-4) |
+| Email change confirmation (`apps/api/src/routes/auth.ts:271`, `apps/api/src/services/people/emailChange.ts:62-81`) | For an account that has signed in before, a new sign-in email is a one-time link sent to the new address (`EMAIL_CHANGE`); the old address is told at once and again when it changes. A never-used account changes directly | Replaces the email and ends every session as a reset does: under the sessions lock, refresh tokens revoked and the sessions version raised so earlier access tokens stop working, and unused links end (`apps/api/src/services/people/emailChange.ts:51-59`) | - | The link is a bearer secret until used or expired |
 | Facility kiosk (`apps/api/src/routes/kiosk.ts:164-297`) | Paired tablet secret, employee number and a 4-6 digit PIN, scrypt-hashed; lock rules in section 5 | A punch only, no session | **Pending (D-38):** kiosk keeps its device sign-in | Reduced-assurance pathway by design; 6-digit PINs open (D-17j) |
 | Dev console (`apps/api/src/routes/platform/auth.ts:28`, `apps/api/src/routes/platform/passkeys.ts`) | Password, then a passkey, required in production (`apps/api/src/auth/platform.ts:30-33,126`) | 8-hour console session (2.5) | **Pending (D-38):** passkey mandatory | First passkey can be added from a password-only session; no password blocklist in `apps/api/scripts/platform-admin.ts` |
 | FH support visit (`apps/api/src/services/platform/support.ts:19-35`, `apps/api/src/routes/support.ts:24-48`) | Console session with step-up, plus the city's written consent; 2-minute one-time code | Read-only session of up to 30 minutes | Unchanged | The code is a bearer secret for 2 minutes |
 | Public API key (`apps/api/src/services/integrations/apiKeys.ts:56-62`, `apps/api/src/routes/publicApi.ts`) | 256-bit key, SHA-256 stored, optional expiry and IP ranges | Each call checked | Default 12-month expiry, IP ranges for write keys (recommended, D-17i) | Expiry optional |
 | Calendar feed link (`apps/api/src/routes/calendar.ts:40-47,96`) | 192-bit secret in the URL, SHA-256 stored | Read-only feed of the person's shifts | Keep (recommended, D-20d) | No expiry |
-| Union Hub (`apps/api/src/unionApp.ts:32`) | The organization's access token | Same session | Steward passkey (recommended, D-17e) | Hub assurance equals the employer app's |
+| Union Hub (`apps/api/src/unionApp.ts:35`, `apps/api/src/lib/unionAccess.ts:71`) | The organization's access token, checked by the main API at its private address with the same chain as every API route; the separate hub holds neither the signing secret nor the app database role | Same session | Steward passkey (recommended, D-17e) | Hub assurance equals the employer app's |
 
 ### 2.5 Sessions (ASVS 7.1.1, 7.1.2, 7.1.3)
 
@@ -188,17 +189,20 @@ personal phone is open (D-33).
 
 | Session type | Current (verified) | Decided target | Open decision | Deviation and compensating control |
 | :--- | :--- | :--- | :--- | :--- |
-| Organization (staff and admins) | HS256 access token, 15 minutes, kept in memory in the page (`apps/api/src/config.ts:57`, `apps/api/src/auth/tokens.ts:28-35`, `apps/web/src/lib/api.ts:30`); opaque refresh token in the HttpOnly, SameSite=Strict cookie `fc_refresh`, path `/api/auth`, 14 days, renewed on each rotation so the window slides (`apps/api/src/config.ts:58`, `apps/api/src/routes/auth.ts:42-48`, `apps/api/src/auth/tokens.ts:47-92`). Only the hash is stored; a reused token revokes its family. No idle or absolute cap, no session count. Logout revokes the presented family (`apps/api/src/routes/auth.ts:221-228`). | Staff 30 min / 12 h / 3; admins 15 min / 4 h / 1 (planned) | D-12 (cookie prefix; bearer token kept as a deviation, recommended) | The 15-minute access token can't be revoked before it expires; `requireAuth` re-reads the person's status on every request (`apps/api/src/auth/middleware.ts:93`). |
+| Organization (staff and admins) | HS256 access token, 15 minutes, kept in memory in the page (`apps/api/src/config.ts:67`, `apps/api/src/auth/tokens.ts:42-49`, `apps/web/src/lib/api.ts:30`); opaque refresh token in the HttpOnly, SameSite=Strict cookie `fc_refresh`, path `/api/auth`, 14 days, renewed on each rotation so the window slides (`apps/api/src/config.ts:68`, `apps/api/src/routes/auth.ts:44-50`, `apps/api/src/auth/tokens.ts:62-113`). Only the hash is stored; a reused token revokes its family. No idle or absolute cap, no session count. Logout revokes the presented family (`apps/api/src/routes/auth.ts:224-232`). | Staff 30 min / 12 h / 3; admins 15 min / 4 h / 1 (planned) | D-12 (cookie prefix; bearer token kept as a deviation, recommended) | Access tokens carry the person's sessions version (`sv`); ending their sessions raises it, and `requireAuth` refuses an older token with 401 `SESSION_ENDED` (`apps/api/src/auth/middleware.ts:134`), cached up to 30 s and cleared in every API process after the change. A refresh reads the version under the same lock as the change (`apps/api/src/auth/tokens.ts:99,139`). |
 | Dev console | Opaque token in the `fh_platform` cookie, path `/api/platform`, 8 hours, no idle check (`apps/api/src/auth/platform.ts:20-57`) | Admin values (planned) | - | - |
-| FH support visit | Read-only, at most 30 minutes and never past the city's grant (`apps/api/src/services/platform/support.ts:19,34`); cookie `fh_support`, path `/api/auth/support` (`apps/api/src/routes/support.ts:19-20`); every page audited (`apps/api/src/auth/middleware.ts:126`) | Unchanged | - | Logout clears the cookie only; the visit's own end time still holds (`apps/api/src/routes/support.ts:63-68`) |
+| FH support visit | Read-only, at most 30 minutes and never past the city's grant (`apps/api/src/services/platform/support.ts:19,34`); cookie `fh_support`, path `/api/auth/support` (`apps/api/src/routes/support.ts:19-20`); every page audited (`apps/api/src/auth/middleware.ts:176`) | Unchanged | - | Logout clears the cookie only; the visit's own end time still holds (`apps/api/src/routes/support.ts:63-68`) |
 | Kiosk tablet | Device secret, SHA-256 stored, in the `fh_kiosk` cookie, path `/api/kiosk`, 400 days, until someone with `timeclock.review` unpairs it (`apps/api/src/routes/kiosk.ts:142-145`, `apps/api/src/routes/kiosk.ts:67`) | **Pending (D-38):** keeps its device sign-in | D-18d (re-pairing interval; recommended: no forced expiry, show last-seen) | Reduced assurance by design: a punch only, no session |
-| Union Hub | Same access token as the organization (`apps/api/src/unionApp.ts:32`) | Follows the organization's | - | - |
-| Single sign-on | Ends in a normal organization session; the IdP session isn't followed and there is no back-channel or SAML logout (`apps/api/src/routes/sso.ts:62-82`) | - | D-18 | - |
+| Union Hub | Same access token as the organization, checked by the main API on each request (`apps/api/src/unionApp.ts:35`, `apps/api/src/lib/unionAccess.ts:71`) | Follows the organization's | - | - |
+| Single sign-on | Ends in a normal organization session; the IdP session isn't followed and there is no back-channel or SAML logout (`apps/api/src/routes/sso.ts:77-100`) | - | D-18 | - |
 | GitHub Pages demo | No server session: the demo answers from sample data in the page (`apps/web/src/lib/demoApi.ts`) | n/a | - | - |
 
-Credential and factor changes: a password reset ends every session (`apps/api/src/routes/auth.ts:284`);
-changing a password, adding or removing a passkey, or changing a text number doesn't yet end other
-sessions (gap; open PR #86, WP-4). Sign-out clears what the app keeps on the phone except the
+Credential and factor changes: a password reset ends every session (`apps/api/src/routes/auth.ts:301-303`).
+Changing a password or removing a passkey ends every other session, refresh and access tokens alike,
+and emails the person (`apps/api/src/routes/staff.ts:147-148`, `apps/api/src/routes/passkeys.ts:230`,
+`apps/api/src/auth/tokens.ts:121`). Adding a passkey emails the person but leaves other sessions
+(gap), and so does changing a text number (gap, WP-4). Re-enabling or resetting a console admin ends
+their console sessions (`apps/api/src/auth/platform.ts:59`). Sign-out clears what the app keeps on the phone except the
 offline lesson-attendance queue (gap); FH doesn't send `Clear-Site-Data` (D-11).
 
 ### 2.6 Authorization: permission matrix, scope and route inventory (ASVS 8.1.1, 8.1.2)
@@ -217,6 +221,12 @@ offline lesson-attendance queue (gap); FH doesn't send `Clear-Site-Data` (D-11).
   (`apps/api/src/services/people/scope.ts`) handler by handler. There is no central policy point
   (gap) and no route refuses a department-limited holder of an organization-wide permission
   (`requireWholeOrganization` is not on main; open PRs #50 and #54; WP-3).
+- **Sign-in identity (SEC-01/05/12/17):** a person's sign-in email, status and offboarding change only by
+  an editor whose access covers theirs: an HR administrator for the whole organization, or someone holding
+  every supervisory or administrator capability the person holds. Never an HR administrator's or union
+  steward's by anyone else (`ACCOUNT_PROTECTED`, `apps/api/src/services/people/emailChange.ts:29`, called from
+  `apps/api/src/services/people/staffAdmin.ts:150,203`). A public API key can't change the email of anyone with
+  supervisory or administrator access (`KEY_CANNOT_CHANGE_EMAIL`, `apps/api/src/routes/publicApiWrite.ts:266`).
 - **Field-level rules (8.1.2):** response shapes are hand-picked per route (`apps/api/src/routes/serializers.ts`);
   there is no per-model table of readable and writable fields (gap).
 - **Dev console:** every console admin can do every console action, except Trust (`trust.read`,
@@ -235,21 +245,22 @@ those the file names in `requirePermission(...)` or checks inline.
 | Route file | Reached through | Permissions checked | Notes |
 | :--- | :--- | :--- | :--- |
 | `apps/api/src/routes/accommodation.ts` | org | accommodation.manage | |
-| `apps/api/src/routes/accounting.ts` | org | accounting.manage | |
+| `apps/api/src/routes/accounting.ts` | org | accounting.manage | The pay runs finance posts (`/accounting/runs`, `apps/api/src/routes/accounting.ts:20-24`) need it for the whole organization, like the journal |
 | `apps/api/src/routes/applications.ts` | public, org | jobs.manage, users.write | Anonymous résumé upload |
-| `apps/api/src/routes/attendance.ts` | org | availability.self, schedule.write, timeclock.review, timeoff.approve, timeoff.self | |
+| `apps/api/src/routes/attendance.ts` | org | availability.self, leave.manage, schedule.write, timeclock.review, timeoff.approve, timeoff.self | A request with an approval chain: the manager step needs timeoff.approve, the HR step leave.manage (`apps/api/src/services/people/timeOff.ts` decideTimeOff, LEAVE_STEP_NOT_YOURS) |
 | `apps/api/src/routes/auth.ts` | public | none (sign-in); `tenant.configure` decides who may still sign in with a password to a closed or single-sign-on-only organization (`apps/api/src/routes/auth.ts:158`) | 2.4 |
 | `apps/api/src/routes/benchmarks.ts` | org | reliability.read, tenant.configure | |
-| `apps/api/src/routes/benefits.ts` | org | benefits.manage | |
+| `apps/api/src/routes/benefits.ts` | org | benefits.manage | For the whole organization on every route, including the people to enrol (`/benefits/people`, `apps/api/src/routes/benefits.ts:22-24`) |
 | `apps/api/src/routes/bidding.ts` | org | bidding.bid, bidding.manage, bidding.observe, tenant.configure | |
 | `apps/api/src/routes/billing.ts` | anon (Stripe webhook, signed), org | billing.manage | |
 | `apps/api/src/routes/calendar.ts` | org, anon (feed link) | shifts.self | 2.4 |
-| `apps/api/src/routes/care.ts` | org | care.manage | |
+| `apps/api/src/routes/care.ts` | org | care.manage, deck.rotate | A break request (`/me/care/:id/break`) goes to deck.rotate holders on shift at the facility, else care.manage holders, each only if their department scope reaches the person and the facility (`usersWithPermission` with `about`, `apps/api/src/services/notifications/notifier.ts`) |
 | `apps/api/src/routes/communication.ts` | org | announcements.post, logbook.write | |
 | `apps/api/src/routes/consent.ts` | org | none (each person's own agreement) | |
-| `apps/api/src/routes/context.ts` | helper | none | Finds the organization from the address |
+| `apps/api/src/routes/context.ts` | helper | none | Finds the organization from the address: only a subdomain that is one DNS label is looked up (`apps/api/src/routes/context.ts:33,59`), and only organizations that exist are cached, at most 5,000 for a minute (`apps/api/src/routes/context.ts:29,35`), so made-up host names can't grow the cache (SEC-16) |
 | `apps/api/src/routes/coverage.ts` | org | coverage.manage, schedule.write | |
-| `apps/api/src/routes/dataExport.ts` | org | tenant.configure | Whole-organization export by one person (2.1, two-person approval planned) |
+| `apps/api/src/routes/customFields.ts` | org | tenant.configure, users.read | Definitions: tenant.configure, whole organization only (403 for a department-limited role). Values on the staff file: users.read to see, then each field by its access (HR-only fields need users.write and never reach FH support; manager-level fields users.read, users.scheduling to change), the person reached through department scope (`apps/api/src/services/people/customFields.ts` canView, canEdit); HR-only values are sealed with the organization key |
+| `apps/api/src/routes/dataExport.ts` | org | tenant.configure | Whole-organization export by one person (2.1, two-person approval planned). One export per organization at a time across API processes, held by a session-level advisory lock on a connection outside any transaction, so no idle timeout ends it part-way; at most two per process (`EXPORT_RUNNING`, `apps/api/src/services/platform/cityExport.ts:135-143`, `apps/api/src/routes/dataExport.ts:79`) |
 | `apps/api/src/routes/deck.ts` | org | compliance.report, deck.rotate, ops.configure, schedule.write | The facility guard reads only the query and refuses a repeated `facilityId` (`apps/api/src/routes/deck.ts:17-28`); rotate, close and station creation check the body's facility (`apps/api/src/routes/deck.ts:55,106,124`), and PATCH checks the stored station's (`apps/api/src/routes/deck.ts:78-79`). Tested in `apps/api/test/integration/deckScope.test.ts` (WP-2). Gap: a facility limit on a custom role applies only when the role also holds a supervisory permission (`apps/api/src/services/people/customRoles.ts:107-112`), so a deck-only role limited to one pool reaches every pool (WP-3). |
 | `apps/api/src/routes/departments.ts` | org | tenant.configure, users.read | |
 | `apps/api/src/routes/discipline.ts` | org | discipline.read, discipline.write, users.write | |
@@ -257,32 +268,33 @@ those the file names in `requirePermission(...)` or checks inline.
 | `apps/api/src/routes/emailPrefs.ts` | anon (signed unsubscribe link) | none | |
 | `apps/api/src/routes/emergencyContacts.ts` | org | lonework.monitor, users.write | |
 | `apps/api/src/routes/expenses.ts` | org | expenses.approve, expenses.self | |
-| `apps/api/src/routes/features.ts` | org | incidents.create, incidents.read, ops.chemical.record, ops.page_head_guard, ops.pool.close, ops.status.read, payroll.export, reliability.read, schedule.assist, shiftboard.approve, shiftboard.assign_emergency, shiftboard.claim, shiftboard.post, timeclock.punch, timeclock.review, users.privacy | Mounts the signed-in API |
+| `apps/api/src/routes/features.ts` | org | incidents.create, incidents.read, ops.chemical.record, ops.page_head_guard, ops.pool.close, ops.status.read, payroll.export, reliability.read, schedule.assist, shiftboard.approve, shiftboard.assign_emergency, shiftboard.claim, shiftboard.post, timeclock.punch, timeclock.review, users.privacy | Mounts the signed-in API. Taking an offer off the board: the person who posted it, or someone with the shift in their scope (`apps/api/src/routes/features.ts:291`) |
 | `apps/api/src/routes/fill.ts` | org | availability.self, schedule.assist, schedule.write, tenant.configure | |
 | `apps/api/src/routes/fleet.ts` | org | fleet.inspect, fleet.manage | |
 | `apps/api/src/routes/forecastEvents.ts` | org | schedule.write | |
 | `apps/api/src/routes/hr.ts` | org | grievances.manage, leave.manage, performance.manage, timeoff.approve, training.manage, users.write; the HR dashboard counts also check accommodation.manage, benefits.manage, injury.manage, jobs.manage, payroll.export, reliability.read inline | |
-| `apps/api/src/routes/injury.ts` | org | injury.manage | |
+| `apps/api/src/routes/injury.ts` | org | injury.manage | A related incident report must be one the caller can see: this organization and their scope (`apps/api/src/routes/injury.ts:66`) |
 | `apps/api/src/routes/integrations.ts` | org | tenant.configure | API keys and webhooks |
 | `apps/api/src/routes/jobs.ts` | public, org | jobs.manage | |
 | `apps/api/src/routes/kiosk.ts` | device, org | timeclock.punch, timeclock.review | 2.4, 2.5 |
+| `apps/api/src/routes/leaveTypes.ts` | org | leave.manage, payroll.approve, tenant.configure | Kinds of leave: whole organization only (a department-limited role gets 403); changing a pay code also needs tenant.configure or payroll.approve (LEAVE_PAY_CODE_NOT_YOURS) |
 | `apps/api/src/routes/lessons.ts` | org | schedule.write | |
 | `apps/api/src/routes/lieu.ts` | org | leave.manage, payroll.export | |
-| `apps/api/src/routes/loneWork.ts` | org | lonework.monitor, lonework.self | |
+| `apps/api/src/routes/loneWork.ts` | org | lonework.monitor, lonework.self | A position is kept only while the worker shares it: at start (`apps/api/src/routes/loneWork.ts:66`), and on check-in, help and live updates (`apps/api/src/routes/loneWork.ts:100`, `apps/api/src/routes/loneWork.ts:165`, `apps/api/src/routes/loneWork.ts:149`) through one write that itself requires the session to be open and sharing (`apps/api/src/services/safety/loneWork.ts:122`), so an end or sharing turned off that commits first wins. Turning sharing off, ending the session or a monitor closing it removes the position (`apps/api/src/services/safety/loneWork.ts:115`, `apps/api/src/routes/loneWork.ts:128`, `apps/api/src/routes/loneWork.ts:183`, `apps/api/src/routes/loneWork.ts:256`), and so does deactivating or offboarding the worker (`apps/api/src/services/safety/loneWork.ts:129`, `apps/api/src/services/people/staffAdmin.ts:181`, `apps/api/src/routes/hr.ts:556`). The daily retention run, in each organization's own context, clears anything left (`apps/api/src/services/privacy/retention.ts:75-78`). |
 | `apps/api/src/routes/marketing.ts` | anon | none | Enquiry form |
-| `apps/api/src/routes/members.ts` | org | fees.manage, lessons.plan, members.manage | |
-| `apps/api/src/routes/messages.ts` | org | messages.groups, messages.investigate, messages.use, tenant.configure | |
+| `apps/api/src/routes/members.ts` | org | fees.manage, lessons.plan, members.manage; refunds and registration cancellations with a refund need someone other than the seller and a reason; complimentary and on-account sales need fees.manage | The cash-out shows the day's refunds and each clerk's sales (`apps/api/src/routes/members.ts:487`) |
+| `apps/api/src/routes/messages.ts` | org | messages.groups, messages.investigate, messages.use, tenant.configure | A department's conversation follows the department: people who left it, or whose manager row was removed, are taken out (`apps/api/src/services/messaging/conversations.ts:269`) before every list, read, send, read receipt, file and push preview (`apps/api/src/services/messaging/conversations.ts:374`, `apps/api/src/services/messaging/conversations.ts:400`, `apps/api/src/services/messaging/conversations.ts:460`, `apps/api/src/services/messaging/conversations.ts:559`, `apps/api/src/services/messaging/conversations.ts:581`, `apps/api/src/services/messaging/conversations.ts:689`). A shift's conversation keeps the people who were on the shift; it goes read-only after the shift |
 | `apps/api/src/routes/mfaCodes.ts` | public (signed in) | none (own account) | 2.4 |
 | `apps/api/src/routes/notifications.ts` | org | none (own notifications) | Server-Sent Events |
 | `apps/api/src/routes/observability.ts` | anon | none | `/metrics` needs `METRICS_TOKEN`; client error reports |
 | `apps/api/src/routes/onboarding.ts` | org | onboarding.configure, onboarding.hr, onboarding.lead | |
 | `apps/api/src/routes/ops.ts` | org | incidents.read, ops.chemical.record, ops.chemical.signoff, ops.configure, ops.headcount.record, ops.status.read | |
 | `apps/api/src/routes/overtime.ts` | org | overtime.manage, seniority.read, shiftboard.approve | |
-| `apps/api/src/routes/passkeys.ts` | public (sign-in), org | tenant.configure | 2.4 |
+| `apps/api/src/routes/passkeys.ts` | public (sign-in), org | tenant.configure; users.write chooses who hears of a first passkey added after an unproven single sign-on | 2.4 |
 | `apps/api/src/routes/payees.ts` | org | payroll.export | |
-| `apps/api/src/routes/payroll.ts` | org | pay.self, payroll.approve, payroll.export | SIN, pay profile and bank routes (`apps/api/src/routes/payroll.ts:424-488`) rely on the central person guard only |
-| `apps/api/src/routes/payrollFull.ts` | org | payroll.approve, payroll.export | |
-| `apps/api/src/routes/payrollProvider.ts` | org | payroll.approve, payroll.export | |
+| `apps/api/src/routes/payroll.ts` | org | pay.self, payroll.approve, payroll.export; void needs a recent sign-in; your own tax profile is someone else's to change while pay runs need two people (`apps/api/src/routes/payroll.ts:502`) | SIN, pay profile and bank routes (`apps/api/src/routes/payroll.ts:492-578`) rely on the central person guard only. Resolving a stuck bank send (`POST /payroll/runs/:id/transmissions/:tid/resolve`, `apps/api/src/routes/payroll.ts:275`) needs `payroll.approve`, a recent sign-in, the run's scope and a reason |
+| `apps/api/src/routes/payrollFull.ts` | org | payroll.approve, payroll.export; your own salary and court or CRA deduction orders are someone else's to set or end (`apps/api/src/routes/payrollFull.ts:56,80,210,230`) | |
+| `apps/api/src/routes/payrollProvider.ts` | org | payroll.approve, payroll.export | Whole organization only (`holdsForWholeOrganization`, also for the claims download, `apps/api/src/routes/features.ts:521`). Expense claims in a downloaded provider file are held, then marked reimbursed or put back (`apps/api/src/routes/payrollProvider.ts:250`), with a recent sign-in, under the organization's provider lock (`apps/api/src/routes/payrollProvider.ts:189,260`) so two sends never pay a claim twice |
 | `apps/api/src/routes/people.ts` | org | reliability.read, reliability.write | |
 | `apps/api/src/routes/planner.ts` | org | schedule.write | |
 | `apps/api/src/routes/platform/auth.ts` | anon (console sign-in) | none | 2.4 |
@@ -303,25 +315,25 @@ those the file names in `requirePermission(...)` or checks inline.
 | `apps/api/src/routes/preferences.ts` | org | preferences.self, schedule.write | |
 | `apps/api/src/routes/programs.ts` | org | lessons.plan, or members.manage where either may (`anyOf`) | |
 | `apps/api/src/routes/publicApi.ts` | key | key scopes | [docs/PUBLIC-API.md](docs/PUBLIC-API.md) |
-| `apps/api/src/routes/publicApiShared.ts` | helper | none | Shared by the key routes |
+| `apps/api/src/routes/publicApiShared.ts` | helper | users.write | Shared by the key routes. `assertKeyOwnerSeesEveryone`: a key reads or writes custom fields only while its maker is active and holds users.write for the whole organization (KEY_OWNER_INACTIVE, KEY_OWNER_LACKS_PERMISSION) |
 | `apps/api/src/routes/publicApiWrite.ts` | key | write scopes; timeoff.approve of the key's maker | |
 | `apps/api/src/routes/publicLogo.ts` | anon | none | |
 | `apps/api/src/routes/reporting.ts` | org | users.read | Reporting lines |
 | `apps/api/src/routes/reports.ts` | org | per report, in `apps/api/src/services/reports/catalog.ts` | |
 | `apps/api/src/routes/roles.ts` | org | roles.manage, tenant.configure, users.read | |
-| `apps/api/src/routes/rotations.ts` | org | schedule.write, winter.callout | |
+| `apps/api/src/routes/rotations.ts` | org | schedule.write, winter.callout | The people to schedule (`/schedule/people`, `apps/api/src/routes/rotations.ts:22-28`) are only those in the caller's departments (`peopleWhere`) |
 | `apps/api/src/routes/scheduling.ts` | org | schedule.read, schedule.write, shiftboard.approve, shiftboard.assign_emergency, shiftboard.claim | |
 | `apps/api/src/routes/serializers.ts` | helper | none | Response shapes |
 | `apps/api/src/routes/settings.ts` | org | tenant.configure | |
 | `apps/api/src/routes/shiftTemplates.ts` | org | schedule.templates, tenant.configure | |
-| `apps/api/src/routes/signup.ts` | public, org | bookings.manage, members.manage | |
+| `apps/api/src/routes/signup.ts` | public, org | bookings.manage, members.manage; a complimentary or on-account payment needs fees.manage (`apps/api/src/routes/signup.ts:489`) | Anonymous sign-up. A repeat sign-up of the same person is told "already registered" only when the address typed belongs to a family on file for any enrolment with that name in the program (`apps/api/src/routes/signup.ts:169-178`), so a stranger's own earlier try answers the same way whether or not the child is enrolled; anyone else's goes ahead like a new one (`apps/api/src/routes/signup.ts:184-187`), and staff see the two families' sign-ups flagged before taking payment (`apps/api/src/routes/signup.ts:476-477`). So the form doesn't confirm to a stranger that a named child is enrolled. Remaining: someone who already knows the family's own address sees the spots left unchanged, and the family is emailed |
 | `apps/api/src/routes/sms.ts` | org | none (own text number) | |
-| `apps/api/src/routes/sso.ts` | public (sign-in), org | tenant.configure | 2.4 |
-| `apps/api/src/routes/staff.ts` | org | billing.manage, certs.verify, discipline.write, positions.manage, users.read, users.scheduling, users.write | Adds `union.hub` to `/api/me` for the menu (`apps/api/src/routes/staff.ts:81`), not a check |
+| `apps/api/src/routes/sso.ts` | public (sign-in), org | tenant.configure for the whole organization to read (`requireWholeOrganization`); HR_ADMIN for the whole organization, recent sign-in and a second factor to change or remove (`apps/api/src/routes/sso.ts:149-153`) | 2.4 |
+| `apps/api/src/routes/staff.ts` | org | billing.manage, certs.verify, discipline.write, positions.manage, users.read, users.scheduling, users.write |  Adds `union.hub` to `/api/me` for the menu (`apps/api/src/routes/staff.ts:83`), not a check. Correcting or removing a pay rate (`apps/api/src/routes/staff.ts:785,818`) needs `users.write` and the person in scope, never your own, and is refused in a paid period |
 | `apps/api/src/routes/support.ts` | public (code exchange), org | tenant.configure | |
 | `apps/api/src/routes/surveys.ts` | org | surveys.department, surveys.manage, surveys.respond, tenant.configure | |
 | `apps/api/src/routes/trades.ts` | org | shiftboard.approve, shiftboard.post | |
-| `apps/api/src/routes/union.ts` | org, hub | membership of the local (database role) | `union.hub` is in the matrix but no route checks it |
+| `apps/api/src/routes/union.ts` | org, hub | membership of the local (database role) | `union.hub` is in the matrix but no route checks it; it only shows the menu item, from HR's union-member flag (`apps/api/src/routes/staff.ts:86`). Stewards add only staff with that flag (`apps/api/src/services/union/unionHub.ts:71`); their directory lists flagged staff and current members (`apps/api/src/services/union/unionHub.ts:107`) and marks members who manage staff in the employer's app: an HR or supervisor role, a department, or a custom role that acts on other people (`apps/api/db/union_hub.sql:88-92`, `apps/api/src/services/union/unionHub.ts:113`). Stewards remove members (`apps/api/src/routes/union.ts:120`, `apps/api/src/services/union/unionHub.ts:86`), and the operator can too (`apps/api/scripts/union-admin.mjs:31`); a local always keeps one steward who is still on the staff (`apps/api/src/services/union/unionHub.ts:232`), and changes to its members take turns, with the caller's own steward status read after the lock (`apps/api/src/services/union/unionHub.ts:224`). A member no longer on the staff is refused (`apps/api/src/services/union/unionHub.ts:135`). Gap: a member whose flag is cleared later keeps hub access without the menu item until a steward removes them; a member who comes to manage staff is flagged to stewards, not suspended |
 | `apps/api/src/routes/updates.ts` | public (maintenance notice), org | tenant.configure | |
 | `apps/api/src/routes/winter.ts` | org | winter.callout, winter.manage, winter.patrol, winter.records | |
 | `apps/api/src/routes/workRules.ts` | org | payroll.export, positions.manage, schedule.assist, schedule.write, tenant.configure | |
@@ -335,12 +347,17 @@ those the file names in `requirePermission(...)` or checks inline.
   rotation on (`apps/api/src/services/crypto/envelope.ts:166-175`), plus FH's own keys in Terraform
   (`ops/terraform/kms.tf`) and one key per union local, which operations creates
   (`apps/api/db/union_hub.sql:24`). Production refuses to start without `KMS_KEY_ARN`, and refuses a
-  KMS replica region outside Canada (`apps/api/src/config.ts:163-168`).
+  KMS replica region outside Canada (`apps/api/src/config.ts:190-195`).
+- **Union locals' keys, by tag.** With the separate Union Hub (`union_hub_separate`), a union
+  local's key carries the tag `fh:union-local = true`. The hub's task role may use only keys with
+  that tag (`UseUnionLocalKeys`, `ops/terraform/union.tf:114-125`), and the API and worker's role
+  is denied them (`NoUnionLocalKeys`, `ops/terraform/union.tf:134-153`). Operations tags each
+  local's key when it creates it.
 - **Data keys.** A data key (DEK) is generated by KMS for each sealed record and wiped after use
   (`apps/api/src/services/crypto/envelope.ts:29-52`).
 - **Secrets in memory.** Some secrets only work as raw values, so they are held in the app's
   memory: `JWT_SECRET`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `TWILIO_AUTH_TOKEN`,
-  `VAPID_PRIVATE_KEY` and `METRICS_TOKEN` (`apps/api/src/config.ts:56,88-89,109,114,117`),
+  `VAPID_PRIVATE_KEY` and `METRICS_TOKEN` (`apps/api/src/config.ts:66,98-99,119,124,127`),
   `INTERNAL_API_TOKEN` (`apps/api/src/lib/ipRateLimit.ts:151`) and the role passwords inside the
   database URLs, all read from the environment. So are each city's SSO, webhook and bank
   credentials, unsealed when they are used.
@@ -348,8 +365,8 @@ those the file names in `requirePermission(...)` or checks inline.
   (recommended: it stands for third-party secrets and DEKs, and FH's own token signing moves into
   KMS).
 - **Key separation (gap).** One `JWT_SECRET` serves six purposes:
-  - access tokens (`apps/api/src/auth/tokens.ts:26`);
-  - SSO state (`apps/api/src/services/auth/sso.ts:32`);
+  - access tokens (`apps/api/src/auth/tokens.ts:40`);
+  - SSO state (`apps/api/src/services/auth/sso.ts:35`);
   - sign-in codes (`apps/api/src/services/auth/mfaCodes.ts:23`);
   - text-number codes (`apps/api/src/routes/sms.ts:21`);
   - brute-force network ids (`apps/api/src/auth/bruteForce.ts:107`);
@@ -363,18 +380,18 @@ ES256 token-signing keys don't exist at FH.
 | Asset | Purpose | Algorithm and size | Where it is kept | Rotation in force |
 | :--- | :--- | :--- | :--- | :--- |
 | City KEK | Wraps that city's data keys | KMS `SYMMETRIC_DEFAULT` (AES-256-GCM in KMS); FH can't choose AES-KW/KWP | KMS, multi-region copy in `ca-west-1` | KMS yearly rotation, enabled at creation (`apps/api/src/services/crypto/envelope.ts:175`); stored data keys aren't re-wrapped |
-| FH's KMS keys | Platform key, also used for FH's own sealed data (`alias/flexcity-trust`, `ops/terraform/kms.tf:9-45`); database, backups and secrets key (`ops/terraform/kms.tf:53`); logs key (`ops/terraform/kms.tf:115`) | KMS `SYMMETRIC_DEFAULT` | KMS; only the platform key is multi-region with a replica in the recovery region (`ops/terraform/kms.tf:12,22`); the recovery region has its own separate data key (`ops/terraform/kms.tf:64`), and the logs key has none | Yearly (`ops/terraform/kms.tf:13,55,68,117`) |
-| Union local KEK | Wraps that local's data keys (union messages, `apps/api/src/services/union/unionHub.ts:121`) | KMS `SYMMETRIC_DEFAULT` | KMS, one per local, created by operations (`apps/api/db/union_hub.sql:24`); not in Terraform | Not set in code or Terraform (gap) |
+| FH's KMS keys | Platform key, also used for FH's own sealed data (`alias/flexcity-trust`, `ops/terraform/kms.tf:9-45`); database, backups and secrets key (`ops/terraform/kms.tf:97`); logs key (`ops/terraform/kms.tf:160`) | KMS `SYMMETRIC_DEFAULT` | KMS; only the platform key is multi-region with a replica in the recovery region (`ops/terraform/kms.tf:12,22`); the recovery region has its own separate data key (`ops/terraform/kms.tf:109`), and the logs key has none | Yearly (`ops/terraform/kms.tf:13,99,113,162`) |
+| Union local KEK | Wraps that local's data keys (union messages, `apps/api/src/services/union/unionHub.ts:157`) | KMS `SYMMETRIC_DEFAULT` | KMS, one per local, created by operations (`apps/api/db/union_hub.sql:24`); not in Terraform | Not set in code or Terraform (gap) |
 | Record data keys | Seal SINs, bank accounts, documents, narratives, résumés, Trust evidence | AES-256-GCM, 96-bit random IV, AAD (`apps/api/src/services/crypto/envelope.ts:29-52`) | Wrapped beside the record | A new key for every seal |
 | Conversation data keys | Seal messages and files | AES-256-GCM, a fresh IV per part (`apps/api/src/services/messaging/crypto.ts:38-51`) | Wrapped on the conversation | One per conversation, never rotated (gap) |
-| `JWT_SECRET` | The six purposes above; HS256 for tokens | HMAC-SHA-256, at least 32 characters (`apps/api/src/config.ts:56`) | Secrets Manager, injected as an environment variable | Only as an incident action. Rotating it ends every access token (`apps/api/src/auth/tokens.ts:26`); voids SSO sign-ins, sign-in codes and text-number codes in progress (`apps/api/src/services/auth/sso.ts:32`, `apps/api/src/services/auth/mfaCodes.ts:23`, `apps/api/src/routes/sms.ts:21`); makes every stored known-network id unrecognisable, so each person's next sign-in looks new (`apps/api/src/auth/bruteForce.ts:107`); and breaks unsubscribe links already sent ([docs/COMPLIANCE.md](docs/COMPLIANCE.md)) |
-| Password and kiosk PIN hashes | Sign-in | scrypt at Node's default cost, 16-byte salt, 64-byte key (`apps/api/src/auth/tokens.ts:101-105`); no pepper | Database | Not re-hashed when parameters change (gap; WP-16) |
+| `JWT_SECRET` | The six purposes above; HS256 for tokens | HMAC-SHA-256, at least 32 characters (`apps/api/src/config.ts:66`) | Secrets Manager, injected as an environment variable | Only as an incident action. Rotating it ends every access token (`apps/api/src/auth/tokens.ts:40`); voids SSO sign-ins, sign-in codes and text-number codes in progress (`apps/api/src/services/auth/sso.ts:35`, `apps/api/src/services/auth/mfaCodes.ts:23`, `apps/api/src/routes/sms.ts:21`); makes every stored known-network id unrecognisable, so each person's next sign-in looks new (`apps/api/src/auth/bruteForce.ts:107`); and breaks unsubscribe links already sent ([docs/COMPLIANCE.md](docs/COMPLIANCE.md)) |
+| Password and kiosk PIN hashes | Sign-in | scrypt at Node's default cost, 16-byte salt, 64-byte key (`apps/api/src/auth/tokens.ts:151-155`); no pepper | Database | Not re-hashed when parameters change (gap; WP-16) |
 | Bearer secrets (refresh, console, kiosk, calendar, API keys, invitation links) | Sessions and links | 192 to 256 random bits, stored as SHA-256 | Database (hash only) | Per secret: rotation or expiry in 2.4 and 2.5 |
 | Webhook signing secrets | Signing deliveries | HMAC-SHA-256 (`apps/api/src/services/integrations/signing.ts`) | Sealed with the city's key | A rotation keeps the previous secret for an overlap |
 | Stripe webhook secret | Checking Stripe's signature | HMAC-SHA-256, constant-time compare (`apps/api/src/services/billing/stripe.ts:81-85`) | Secrets Manager | By hand |
 | VAPID key | Web Push | P-256 ECDSA; content encryption is AES-128-GCM by RFC 8291 (`apps/api/src/services/notifications/push.ts:25`) | Secrets Manager | By hand |
 | Bank SFTP and PGP keys | Deposit files | SSH host key pinned by SHA-256, OpenPGP encryption to the bank's key when one is set (`apps/api/src/services/payroll/bankLink.ts:62-88`) | The SSH password or private key is sealed with the city's key; the bank's PGP public key and host-key fingerprint are stored as given (`apps/api/src/services/payroll/bankLink.ts:20-35`) | The city's, quarterly per [docs/SECURITY-OPERATIONS.md](docs/SECURITY-OPERATIONS.md) |
-| Database TLS | API to Postgres | `verify-full` against the checksum-pinned RDS bundle (`apps/api/src/config.ts:172-178`, `Dockerfile:21`); RDS CA `rds-ca-rsa2048-g1` (`ops/terraform/database.tf:73`) | - | AWS-managed |
+| Database TLS | API to Postgres | `verify-full` against the checksum-pinned RDS bundle (`apps/api/src/config.ts:199-207`, `Dockerfile:21`); RDS CA `rds-ca-rsa2048-g1` (`ops/terraform/database.tf:73`) | - | AWS-managed |
 | Edge TLS | Browsers to the load balancer | `ELBSecurityPolicy-TLS13-1-2-2021-06` (`ops/terraform/edge.tf:73`); certificate from ACM (`ops/terraform/variables.tf:35-38`) | ACM | ACM renewal |
 | HIBP lookup | Breached-password check (off by default) | SHA-1; only 5 hex characters leave the server (`apps/api/src/auth/breachedPasswords.ts:26`) | - | - |
 
@@ -383,7 +400,7 @@ parties it talks to. Microsoft Entra ID signs ID tokens with RS256, SAML IdPs si
 RSA-SHA256, Windows Hello passkeys are usually RS256, and banks hold RSA PGP keys. Today FH accepts:
 
 - passkeys with EdDSA, ES256, ES512, PS256/384/512, RS256/384/512 and RS1 (`apps/api/src/services/auth/passkeys.ts:57-58`);
-- SAML signatures with no restriction of FH's own: the library's RSA-SHA1/256/512 defaults apply (`apps/api/src/services/auth/sso.ts:249-267`);
+- SAML signatures with no restriction of FH's own: the library's RSA-SHA1/256/512 defaults apply (`apps/api/src/services/auth/sso.ts:303-321`);
 - the SSH library's default lists, since FH sets none (`apps/api/src/services/payroll/bankLink.ts:77-88`): they include `ssh-rsa` (SHA-1) host keys, AES-CTR ciphers and `hmac-sha1`.
 
 The recommended answer to D-22 keeps RS256, RSA-SHA256 and RSA PGP as listed exceptions and removes
@@ -396,7 +413,7 @@ RS1, SHA-1 SAML signatures, SSH `ssh-rsa` host keys, CTR modes and HMAC-SHA1 (pl
   at the edge waits on AWS support in `ca-central-1` (D-39).
 - **Stage 2:** ML-KEM between services, once internal TLS exists (today the load balancer and the
   web service reach the API over plain HTTP inside the VPC: `ops/terraform/edge.tf:18-24` and
-  `ops/terraform/compute.tf:203-205`).
+  `ops/terraform/compute.tf:205-207`).
 - **Stage 3:** FH owns no asymmetric signing keys or internal PKI to migrate. Passkeys don't offer
   ML-DSA (`apps/api/src/services/auth/passkeys.ts:52-58`).
 
@@ -415,20 +432,22 @@ allows all outbound traffic; D-30).
 
 | Service | Authentication | Pool or concurrency | Timeouts and retries | When it fails |
 | :--- | :--- | :--- | :--- | :--- |
-| Postgres, app role | Password over TLS `verify-full` (`apps/api/src/config.ts:172-178`); least-privilege role checked at startup (`apps/api/src/lib/dbRole.ts`) | 25 per process by default (`apps/api/src/config.ts:19`) | Pool wait 20 s (`apps/api/src/config.ts:20`, `apps/api/src/lib/prismaClient.ts:54`); statements 120 s (`apps/api/db/rls.sql:172`); no retry | 503 `BUSY` with `Retry-After` |
-| Postgres, Union Hub role | Same | 5 (`apps/api/src/services/union/unionHub.ts:22`), no connect or queue timeout (gap) | Statements 30 s (`apps/api/db/rls.sql:167`) | Waits with no deadline (gap) |
+| Postgres, app role | Password over TLS `verify-full` (`apps/api/src/config.ts:199-207`); least-privilege role checked at startup (`apps/api/src/lib/dbRole.ts`) | 25 per process by default (`apps/api/src/config.ts:27`) | Pool wait 20 s (`apps/api/src/config.ts:28`, `apps/api/src/lib/prismaClient.ts:54`); statements 120 s (`apps/api/db/rls.sql:172`); no retry | 503 `BUSY` with `Retry-After` |
+| Postgres, platform role (`flexcity_platform`: Dev console, billing, the worker's FH jobs) | Same; `PLATFORM_DATABASE_URL`, required in production (`apps/api/src/config.ts:201-203`); least-privilege, a different role from the app's, and the app role not a member of it, checked every 15 minutes by the Trust `db_role` test (`apps/api/src/services/trust/monitors.ts:231-237`, `apps/api/src/lib/dbRole.ts:54-61`) | Its own pool, same settings (`apps/api/src/lib/db.ts:28-41`) | Same as the app role | Same as the app role |
+| Postgres, Union Hub role | Same | 5 (`apps/api/src/services/union/unionHub.ts:23`), no connect or queue timeout (gap) | Statements 30 s (`apps/api/db/rls.sql:167`) | Waits with no deadline (gap) |
+| Main API, from the separate Union Hub | The caller's own access token and organization host, forwarded with `x-fh-union-check`, plus `INTERNAL_API_TOKEN` when set (`apps/api/src/lib/unionAccess.ts:57-71`) | One request per hub request | 5 s (`apps/api/src/lib/unionAccess.ts:71`), no retry | 503 `BUSY` with `Retry-After: 5` (`apps/api/src/lib/unionAccess.ts:99-101`); the API's own refusals are passed on unchanged |
 | Postgres, LISTEN and worker lock | Same | One connection each, no connect timeout (gap) | - | - |
 | AWS KMS | IAM task role | SDK defaults | SDK defaults | The request fails |
 | AWS Secrets Manager | IAM execution role | At task start only | - | The task doesn't start |
-| City identity provider (OIDC discovery, token, JWKS; SAML) | **city**; client secret sealed with the city's key, PKCE, issuer pinned (`apps/api/src/services/auth/sso.ts:153-216`) | No cap; a new connection per call | 8 s and 1 MB per call, no retry (`apps/api/src/services/auth/sso.ts:113`); JWKS cached 10 minutes | Sign-in refused with an SSO error code |
-| City webhooks | **city**; HMAC signature | Worker queue, one run per city per worker | 10 s per delivery by default (`apps/api/src/config.ts:40`), up to 8 tries with back-off, redirects not followed | Endpoint disabled after 20 failures in a row (`apps/api/src/config.ts:39`) |
-| City bank (SFTP) | **city**; SSH key, pinned host key (`apps/api/src/services/payroll/bankLink.ts:81-88`) | One per send | 20 s handshake only; transfer has no deadline (gap) | - |
+| City identity provider (OIDC discovery, token, JWKS; SAML) | **city**; client secret sealed with the city's key, PKCE, issuer pinned (`apps/api/src/services/auth/sso.ts:158-221`) | No cap; a new connection per call | 8 s and 1 MB per call, no retry (`apps/api/src/services/auth/sso.ts:118`); JWKS cached 10 minutes | Sign-in refused with an SSO error code |
+| City webhooks | **city**; HMAC signature | Worker queue, one run per city per worker | 10 s per delivery by default (`apps/api/src/config.ts:48`), up to 8 tries with back-off, redirects not followed | Endpoint disabled after 20 failures in a row (`apps/api/src/config.ts:47`) |
+| City bank (SFTP) | **city**; SSH key, pinned host key (`apps/api/src/services/payroll/bankLink.ts:81-88`) | One per send | 20 s handshake, keepalive every 10 s (3 missed ends it), and 5 minutes for the whole upload, after which the connection is destroyed (`apps/api/src/services/payroll/bankLink.ts:83,118-132`) | - |
 | ADP, Dayforce, Wagepoint | **city** credentials (client secret, ADP client certificate, Wagepoint API key), sealed | One per send | 30 s of socket inactivity, no total deadline (`apps/api/src/services/payroll/providers.ts:79-84`) | - |
-| Amazon SES (email; only when `MAIL_PROVIDER=ses`, else the console mailer, `apps/api/src/config.ts:98-101`) | AWS SDK default credentials; no SES permission is granted in Terraform yet (gap) | One client per process | 3 s connect, 10 s per request, at most 2 attempts (`apps/api/src/services/notifications/sesMailer.ts:52-54`) | - |
+| Amazon SES (email; only when `MAIL_PROVIDER=ses`, else the console mailer, `apps/api/src/config.ts:108-111`) | AWS SDK default credentials; no SES permission is granted in Terraform yet (gap) | One client per process | 3 s connect, 10 s per request, at most 2 attempts (`apps/api/src/services/notifications/sesMailer.ts:52-54`) | - |
 | Twilio | Account SID and auth token | - | 15 s (`apps/api/src/services/notifications/sms.ts:108`) | - |
 | Web Push services | VAPID | - | No timeout (gap) | - |
 | Stripe | Secret key | - | No timeout, redirects followed (`apps/api/src/services/billing/stripe.ts:58`) (gap) | - |
-| Environment and Climate Change Canada | None (open data, `apps/api/src/config.ts:46`) | Worker only | 10 s by default (`apps/api/src/config.ts:47`) | The forecast runs without weather |
+| Environment and Climate Change Canada | None (open data, `apps/api/src/config.ts:54`) | Worker only | 10 s by default (`apps/api/src/config.ts:55`) | The forecast runs without weather |
 | HIBP (off by default) | None | - | 2 s, fails open (`apps/api/src/auth/breachedPasswords.ts:1-17`) | Password accepted |
 | Error tracking (off unless `SENTRY_DSN`) | DSN; host checked as public, not pinned (`apps/api/src/lib/errorReporter.ts:182`) | - | 5 s (`apps/api/src/lib/errorReporter.ts:207`) | - |
 | Rate-limit store | Postgres `RateLimitHit` rows (`apps/api/src/auth/rateLimit.ts`); the per-address limiter is in memory (`apps/api/src/lib/ipRateLimit.ts`) | Shares the app pool | Same as the app role | 503; no Redis or Valkey (D-29) |
@@ -438,21 +457,23 @@ The target's 3 s statement timeout and 250 ms pool wait would break city-wide pa
 application circuit breaker (gap; WP-48).
 
 **Secrets.** The app secret in Secrets Manager holds `JWT_SECRET`, `APP_DATABASE_URL`,
-`LISTEN_DATABASE_URL` and `METRICS_TOKEN` by default, `FLEXCITY_APP_PASSWORD` (read by the roles
-task, `ops/terraform/README.md:66`, `ops/terraform/compute.tf:150`) and, when set,
+`PLATFORM_DATABASE_URL` (FH's own role, required in production: `ops/terraform/variables.tf:140`,
+`ops/terraform/README.md:85`), `LISTEN_DATABASE_URL` and `METRICS_TOKEN` by default,
+`FLEXCITY_APP_PASSWORD` and `FLEXCITY_PLATFORM_PASSWORD` (read by the roles task,
+`ops/terraform/README.md:82,84`, `ops/terraform/compute.tf:152`) and, when set,
 `FLEXCITY_UNION_PASSWORD`, plus optional provider keys
 (`ops/terraform/variables.tf:132-141`) and the optional `INTERNAL_API_TOKEN`, the only key the web
-tasks also receive (`ops/terraform/compute.tf:36`). The database owner password is not in it: RDS manages and
-rotates it (`ops/terraform/README.md:74`). Only that password and the KMS keys rotate on a
-schedule. `JWT_SECRET`, `METRICS_TOKEN`, `INTERNAL_API_TOKEN`, the app and union role passwords, VAPID, Stripe, Twilio
+tasks also receive (`ops/terraform/compute.tf:38`). The database owner password is not in it: RDS manages and
+rotates it (`ops/terraform/README.md:92`). Only that password and the KMS keys rotate on a
+schedule. `JWT_SECRET`, `METRICS_TOKEN`, `INTERNAL_API_TOKEN`, the app, platform and union role passwords, VAPID, Stripe, Twilio
 and Sentry have no rotation schedule (gap; D-31 and WP-53).
 
 ### 2.9 Data classification (ASVS 14.1.1, 14.1.2)
 
 | Level | FH data (examples, verified) | Current protection | Decided target | Open decision | Deviation and compensating control |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| L3 restricted | Password and PIN hashes (`apps/api/src/auth/tokens.ts:101-105`); refresh, console, kiosk, calendar and API key hashes; SINs (`apps/api/prisma/schema.prisma:2601`); bank account numbers (`apps/api/prisma/schema.prisma:2621`); incident narratives (`apps/api/prisma/schema.prisma:1400`); employee documents (`apps/api/prisma/schema.prisma:3078`); messages (`apps/api/prisma/schema.prisma:4368`); webhook and SSO secrets; encryption keys | Secrets stored only as hashes; records sealed with AES-256-GCM under a per-record key wrapped by the city's KMS key (`apps/api/src/services/crypto/envelope.ts:29-52`); RLS; TLS | Unchanged | D-20a (which other fields to seal) | Health-adjacent notes stay plaintext columns today: lesson and member safety notes (`apps/api/prisma/schema.prisma:1650`, `apps/api/prisma/schema.prisma:2336`) |
-| L2 personal | Names, emails, phones, date of birth (`apps/api/prisma/schema.prisma:542`), addresses, schedules, pay, check-in locations (`apps/api/prisma/schema.prisma:2122`), audit logs | RLS and volume encryption (RDS with KMS); the service worker caches only the person's own `/api/me`, rosters, open punch, shifts and facilities (`apps/web/public/sw.js:20-27`) | Column encryption of all L2 is not planned | D-20a, D-11 (offline data on shared phones) | Schedules and payroll are queried in SQL; RLS plus volume encryption is the control |
+| L3 restricted | Password and PIN hashes (`apps/api/src/auth/tokens.ts:151-155`); refresh, console, kiosk, calendar and API key hashes; SINs (`apps/api/prisma/schema.prisma:2684`); bank account numbers (`apps/api/prisma/schema.prisma:2704`); incident narratives (`apps/api/prisma/schema.prisma:1494`); employee documents (`apps/api/prisma/schema.prisma:3154`); messages (`apps/api/prisma/schema.prisma:4534`); webhook and SSO secrets; encryption keys | Secrets stored only as hashes; records sealed with AES-256-GCM under a per-record key wrapped by the city's KMS key (`apps/api/src/services/crypto/envelope.ts:29-52`); RLS; TLS | Unchanged | D-20a (which other fields to seal) | Health-adjacent notes stay plaintext columns today: lesson and member safety notes (`apps/api/prisma/schema.prisma:1733`, `apps/api/prisma/schema.prisma:2419`) |
+| L2 personal | Names, emails, phones, date of birth (`apps/api/prisma/schema.prisma:561`), addresses, schedules, pay, working-alone positions, kept only while the worker shares them (`apps/api/prisma/schema.prisma:2205-2206`), audit logs | RLS and volume encryption (RDS with KMS); the service worker caches only the person's own `/api/me`, rosters, open punch, shifts and facilities (`apps/web/public/sw.js:20-27`) | Column encryption of all L2 is not planned | D-20a, D-11 (offline data on shared phones) | Schedules and payroll are queried in SQL; RLS plus volume encryption is the control |
 | L1 internal | Settings, shift templates, ids | RLS | - | - | Kept as live configuration, not on a 90-day clock |
 | L0 public | Marketing site, public job postings, logos | TLS | - | - | No `security.txt` yet: the reporting address is a placeholder |
 
@@ -483,6 +504,13 @@ The current targets don't say whether they cover development dependencies (D-37)
   Terraform (`.github/dependabot.yml`).
 - The lockfile pins every package by sha512 integrity. `package.json:16-21` lists the packages
   whose install scripts are allowed.
+- New versions wait at least 14 days after publication before they are adopted. Exceptions are
+  approved one at a time by the owner and listed here:
+  - cross-spawn 7.1.2 (published 2026-11-29), for critical GHSA-ghv9-86vm-4v8m (command injection
+    on Windows through batch files, 7.0.0 to 7.0.6). Approved 2026-12-01. It reaches the tree only
+    through the Prisma CLI's dev server (`prisma` → `@prisma/dev` → `foreground-child`). The
+    published tarball was diffed against 7.0.6 before adoption: the same runtime dependencies, no
+    install scripts, and only cmd.exe escaping and a file-descriptor fix changed.
 - The Docker base image is pinned by digest (`Dockerfile:13`) and the RDS certificate bundle by
   checksum (`Dockerfile:21`).
 - No SBOM is produced (gap; WP-45).
@@ -493,8 +521,8 @@ The current targets don't say whether they cover development dependencies (D-37)
 | :--- | :--- | :--- | :--- |
 | Pay runs and payroll-provider exports | In the request, with a 120 s transaction limit ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)); 7-15 s for a city-wide run ([docs/SCALABILITY.md](docs/SCALABILITY.md)) | Transaction limit | Not a background job (D-32) |
 | Fill the schedule (solver) | In the request (`apps/api/src/routes/fill.ts:80-88`), on the event loop | A time budget per week | One city's solve blocks that API process for every city (D-32) |
-| City data export | Streamed in the request (`apps/api/src/routes/dataExport.ts`) | Whole-organization permission | No back-pressure |
-| Password and PIN hashing | scrypt on the libuv pool (`apps/api/src/auth/tokens.ts:101-113`) | Sign-in rate limits (2.4) | - |
+| City data export | Streamed in the request (`apps/api/src/routes/dataExport.ts`); tables holding files (documents, message files) are read 20 rows at a time (`apps/api/src/services/platform/cityExport.ts:112,193`) | Whole-organization permission; one export per organization at a time, at most two per API process (`apps/api/src/services/platform/cityExport.ts:135`) | Each file waits for the reader to take what was sent (`apps/api/src/services/platform/cityExport.ts:270,279,309`, `apps/api/src/routes/dataExport.ts:37`); a reader that takes nothing for 2 minutes, or an export past an hour, is cut off and frees its slot, a closed download stops the export inside a file table (`apps/api/src/services/platform/cityExport.ts:284`), and the lock is let go only once the end of the zip has gone out (`apps/api/src/routes/dataExport.ts:98`) (SEC-18); building it in the worker to object storage is not done |
+| Password and PIN hashing | scrypt on the libuv pool (`apps/api/src/auth/tokens.ts:151-163`) | Sign-in rate limits (2.4) | - |
 | Upload parsing | 14 MB JSON parser on four POST routes: employee documents (two) and conversation messages (`apps/api/src/app.ts:71-76`), and Trust evidence (`apps/api/src/routes/platform/index.ts:23`) | Size caps (2.3) | - |
 | PDF generation | pdfkit in the request (`apps/api/src/services/privacy/recordsPdf.ts`, `apps/api/src/services/privacy/consentCertificate.ts`, `apps/api/src/services/trust/exports.ts`) | - | - |
 | Notifications, emails, texts, push, webhooks, scheduled reports, retention, weather | Worker ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)) | Outbox with retries | - |
@@ -504,7 +532,7 @@ API container is the boundary (target 15.2.5: gap).
 
 | Component (`apps/api/package.json`) | Why it is risky | Where it is used |
 | :--- | :--- | :--- |
-| `@node-saml/node-saml` 5.2.0 | Parses and checks XML signatures from city IdPs | `apps/api/src/services/auth/sso.ts:251-294` |
+| `@node-saml/node-saml` 5.2.0 | Parses and checks XML signatures from city IdPs | `apps/api/src/services/auth/sso.ts:303-350` |
 | `openpgp` 6.3.2 | Parses keys a city pastes in | `apps/api/src/services/payroll/bankLink.ts:51,63` |
 | `ssh2` 1.17.0 | Talks to bank servers | `apps/api/src/services/payroll/bankLink.ts:77-88` |
 | `pdfkit` | Decodes an uploaded PNG signature into a PDF | `apps/api/src/services/privacy/consentCertificate.ts`, `apps/api/src/services/privacy/recordsPdf.ts`, `apps/api/src/services/trust/exports.ts` |
@@ -516,12 +544,14 @@ API container is the boundary (target 15.2.5: gap).
 
 | Layer | What is recorded (verified) | Where and how long | Gaps |
 | :--- | :--- | :--- | :--- |
-| Load balancer | Access logs: addresses, paths, status (no bodies) (`ops/terraform/edge.tf:10`) | S3 bucket, 90 days (`ops/terraform/storage.tf:170-200`) | WAF requests aren't logged (no WAF logging configuration in Terraform) |
+| Load balancer | Access logs: addresses, paths, status (no bodies) (`ops/terraform/edge.tf:10`) | S3 bucket, 90 days (`ops/terraform/storage.tf:171-201`) | Allowed requests reach only these logs, not the firewall's (next row) |
+| App firewall (WAF) | Requests the app firewall blocked or counted, never allowed ones (`logging_filter`, `ops/terraform/edge.tf:509-525`): the rule that matched, its labels, host, method, address and country. The Authorization, Cookie, X-Kiosk-Token and Referer headers (the Referer carries the previous page's URL), every query string and every path are redacted (`ops/terraform/edge.tf:481-508`), so sign-in codes, unsubscribe tokens and calendar-feed secrets never reach it (`ops/terraform/edge.tf:464-471`) | `aws_cloudwatch_log_group.waf` (`aws-waf-logs-fh-<env>`, `ops/terraform/edge.tf:472-476`), `waf_log_retention_days` (default 90, `ops/terraform/variables.tf:173-177`); CloudWatch Logs' default encryption, no KMS key of FH's own (no `kms_key_id`) | Not encrypted under FH's KMS key, unlike `aws_cloudwatch_log_group.svc`; the paths being redacted, a blocked request's URL can't be read back |
 | Application output | Errors cut to their code and first line, no request data (`apps/api/src/lib/log.ts:9-22`) | CloudWatch log groups `aws_cloudwatch_log_group.svc` for api, worker, web and migrate, 90 days, KMS-encrypted (`ops/terraform/compute.tf:9-14`) | No line per denied request (gap, WP-10b) |
+| Union Hub output | The separate hub's output, the same lines as the API's (`apps/api/src/lib/log.ts:9-22`) | `aws_cloudwatch_log_group.union`, only with `union_hub_separate`, 90 days, KMS-encrypted under the logs key (`ops/terraform/union.tf:155-160`) | - |
 | Database | Slow statements and errors (`ops/terraform/database.tf:25`) | `aws_cloudwatch_log_group.postgresql`, `db_log_retention_days` (default 30, `ops/terraform/variables.tf:121-124`) | - |
-| City audit log | `AuditLog` rows (`apps/api/prisma/schema.prisma:1520`): sign-in locks and address blocks (`apps/api/src/routes/auth.ts:142,150,180`), single sign-on and refusals (`apps/api/src/services/auth/sso.ts:333,337`), codes (`apps/api/src/routes/mfaCodes.ts:121,131`), passkeys added and removed (`apps/api/src/routes/passkeys.ts:170,196`), each support-visit page (`apps/api/src/auth/middleware.ts:126`), and business changes | Postgres, under RLS, for the life of the account | Successful sign-ins, session start and end, refresh-token reuse and denied requests aren't recorded (WP-10); no request id or address column |
-| Dev console audit | `PlatformAudit` rows (`apps/api/prisma/schema.prisma:1777`), including console locks (`apps/api/src/routes/platform/auth.ts:55-63`) | Postgres | Same as above |
-| Union Hub | `union_hub.access_log` (`apps/api/db/union_hub.sql:66-72`), written on each hub action (`apps/api/src/services/union/unionHub.ts:104`) | Postgres, append-only for the hub role (`apps/api/db/union_hub.sql:74`) | No address or request id; nobody reads it in the app |
+| City audit log | `AuditLog` rows (`apps/api/prisma/schema.prisma:1603`): refunds with their reason, amount, method and who sold them (`sale.refund`, `apps/api/src/routes/members.ts:479`) and registration cancellations with the refund's reason, sign-in email changes requested and confirmed (`user.email_change_requested`, `user.email_change_confirmed`, `apps/api/src/services/people/emailChange.ts:68,79`), bank sends resolved by hand and results that arrive after one (`payroll.bank.resolved`, `payroll.bank.late_result`, `apps/api/src/routes/payroll.ts:291,234`), sign-in locks and address blocks (`apps/api/src/routes/auth.ts:144,152,182`), single sign-on and refusals, `SSO_LINK_FIRST` included (`apps/api/src/services/auth/sso.ts:407,411`), codes (`apps/api/src/routes/mfaCodes.ts:126,136`), passkeys added and removed, with how many other sessions ended (`apps/api/src/routes/passkeys.ts:189,231`), password changes with the same count (`apps/api/src/routes/staff.ts:148`), each support-visit page (`apps/api/src/auth/middleware.ts:176`), and business changes | Postgres, under RLS, for the life of the account | Successful sign-ins, session start and end, refresh-token reuse and denied requests aren't recorded (WP-10); no request id or address column |
+| Dev console audit | `PlatformAudit` rows (`apps/api/prisma/schema.prisma:1860`), including console locks (`apps/api/src/routes/platform/auth.ts:55-63`) | Postgres | Same as above |
+| Union Hub | `union_hub.access_log` (`apps/api/db/union_hub.sql:66-72`), written on each hub action (`apps/api/src/services/union/unionHub.ts:140`), and on a member's removal (`apps/api/src/services/union/unionHub.ts:95`) | Postgres, append-only for the hub role (`apps/api/db/union_hub.sql:74`); the only rows it deletes are memberships (`apps/api/db/union_hub.sql:78`) | No address or request id; nobody reads it in the app |
 | Metrics | Sign-in failures, locks and blocks (`apps/api/src/lib/metrics.ts`) | `/metrics` with `METRICS_TOKEN` (`apps/api/src/routes/observability.ts:41-43`) | Alerts in [docs/SECURITY-OPERATIONS.md](docs/SECURITY-OPERATIONS.md) aren't deployed yet |
 | Error tracking | Server and browser errors, scrubbed (`apps/api/src/lib/errorReporter.ts`, `apps/api/src/lib/scrub.ts`) | Only when `SENTRY_DSN` is set (`apps/api/src/lib/errorReporter.ts:173`) | - |
 
