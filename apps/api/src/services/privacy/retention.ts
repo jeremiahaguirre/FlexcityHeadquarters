@@ -69,9 +69,9 @@ export async function applyRetention(tx: Tx, now = new Date()): Promise<number> 
   // Sign-in codes are useless once expired; kept 30 days only so a wrong-try lockout can be looked into.
   const mc = await tx.mfaCode.deleteMany({ where: { expiresAt: { lt: old } } });
   const g = await tx.loneWorkSession.updateMany({ where: { status: { not: 'ACTIVE' }, lastCheckInAt: { lt: old }, OR: [{ latitude: { not: null } }, { longitude: { not: null } }] }, data: { latitude: null, longitude: null } });
-  // A position is kept only while the worker shares it (SEC-22). Here, in the organization's own
-  // context, rather than in a migration that row-level security would hide every row from: positions
-  // left on ended sessions or with sharing off, and open sessions of people who no longer work here.
+  // A position is kept only while the worker shares it (SEC-22). Every day rather than once, so it
+  // also catches what a write racing an end left behind: positions on ended sessions or with sharing
+  // off, and open sessions of people who no longer work here.
   const leftOpen = await tx.loneWorkSession.findMany({ where: { status: { not: 'ENDED' } }, select: { userId: true } });
   const leavers = await tx.user.findMany({ where: { id: { in: [...new Set(leftOpen.map((x) => x.userId))] }, status: { not: 'ACTIVE' } }, select: { id: true } });
   if (leavers.length) await tx.loneWorkSession.updateMany({ where: { userId: { in: leavers.map((u) => u.id) }, status: { not: 'ENDED' } }, data: { status: 'ENDED', endedAt: now, shareLocation: false } });
