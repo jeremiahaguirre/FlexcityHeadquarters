@@ -326,7 +326,7 @@ those the file names in `requirePermission(...)` or checks inline.
 | `apps/api/src/routes/serializers.ts` | helper | none | Response shapes |
 | `apps/api/src/routes/settings.ts` | org | tenant.configure | |
 | `apps/api/src/routes/shiftTemplates.ts` | org | schedule.templates, tenant.configure | |
-| `apps/api/src/routes/signup.ts` | public, org | bookings.manage, members.manage | |
+| `apps/api/src/routes/signup.ts` | public, org | bookings.manage, members.manage | Anonymous sign-up. A repeat sign-up of the same person is told "already registered" only when the address typed belongs to the family on file (`apps/api/src/routes/signup.ts:173-174`); anyone else's goes ahead like a new one, with a note for staff (`apps/api/src/routes/signup.ts:181-183`), so the form never confirms that a named child is enrolled. Remaining: someone who already knows the family's own address sees the spots left unchanged, and the family is emailed |
 | `apps/api/src/routes/sms.ts` | org | none (own text number) | |
 | `apps/api/src/routes/sso.ts` | public (sign-in), org | tenant.configure for the whole organization to read (`requireWholeOrganization`); HR_ADMIN for the whole organization, recent sign-in and a second factor to change or remove (`apps/api/src/routes/sso.ts:149-153`) | 2.4 |
 | `apps/api/src/routes/staff.ts` | org | billing.manage, certs.verify, discipline.write, positions.manage, users.read, users.scheduling, users.write |  Adds `union.hub` to `/api/me` for the menu (`apps/api/src/routes/staff.ts:83`), not a check. Correcting or removing a pay rate (`apps/api/src/routes/staff.ts:785,818`) needs `users.write` and the person in scope, never your own, and is refused in a paid period |

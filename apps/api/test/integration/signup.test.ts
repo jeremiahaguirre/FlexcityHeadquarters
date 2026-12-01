@@ -115,6 +115,25 @@ describe('public sign-up portal', () => {
     expect(log?.after).toMatchObject({ consents: { adult: true, guardian: true }, termsSha256: expect.stringMatching(/^[0-9a-f]{64}$/), consentAt: expect.any(String) });
   });
 
+  it('a stranger can’t use the duplicate check to learn that a named child is enrolled (SEC-27)', async () => {
+    // Léa Tremblay is registered by marie@example.ca (above). Someone else types her name with their
+    // own address; then a name nobody registered. Everything they can see is the same both times.
+    const seen = async (email: string, firstName: string) => {
+      const before = await owner.lessonEnrollment.count({ where: { tenantId: t.tenant.id } });
+      const r = await pub.post('/api/public/registrations', form({ guardian: { firstName: 'Sam', lastName: 'Stranger', email, phone: '250-555-0100' }, participant: { firstName, lastName: 'Tremblay', dateOfBirth: yearsAgo(4.5) } }));
+      const mail = await owner.emailOutbox.findMany({ where: { tenantId: t.tenant.id, toEmail: email }, select: { template: true } });
+      return { code: r.status, status: r.body.status, keys: Object.keys(r.body).sort(), added: (await owner.lessonEnrollment.count({ where: { tenantId: t.tenant.id } })) - before, mail: mail.map((m) => m.template) };
+    };
+    const hit = await seen('stranger@example.net', 'Léa');
+    const miss = await seen('stranger2@example.net', 'Nobody');
+    expect(hit).toEqual(miss);
+    expect(hit).toMatchObject({ code: 201, added: 1, mail: ['signup_confirmation'] });
+    // Staff are asked to check with both families before confirming the second one.
+    const other = await owner.household.findFirst({ where: { tenantId: t.tenant.id, members: { some: { email: 'stranger@example.net' } } }, select: { notes: true } });
+    expect(other?.notes).toMatch(/Léa Tremblay is already registered in this program by another family/);
+    expect(await owner.auditLog.count({ where: { tenantId: t.tenant.id, action: 'registration.online_duplicate_other_family' } })).toBe(1);
+  });
+
   it('facility bookings: free times, a request, then staff confirm', async () => {
     const day = inDays(10);
     const dow = new Date(`${day}T12:00:00Z`).getUTCDay();

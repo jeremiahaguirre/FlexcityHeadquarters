@@ -164,18 +164,23 @@ publicSignupRouter.post(
       if (!fitsAge(age, set.minAgeMonths, set.maxAgeMonths)) throw new HttpError(409, 'AGE_OUTSIDE_LEVEL', 'The participant’s age doesn’t fit this program. Pick another, or call the facility.');
       // The same person in the same program twice (a double click, a second parent).
       const swimmerName = `${b.participant.firstName} ${b.participant.lastName}`;
+      const email = b.guardian.email.toLowerCase();
       const dup = await tx.lessonEnrollment.findFirst({ where: { classId: set.id, swimmerName: { equals: swimmerName, mode: 'insensitive' }, status: { not: 'CANCELLED' }, source: 'ONLINE' } });
-      if (dup) {
-        // Answered like a new registration, so the form can't be used to find out who is enrolled;
-        // the address that was typed is told instead (only its owner reads that).
-        await tx.emailOutbox.create({ data: { tenantId: req.tenantId!, toEmail: b.guardian.email.toLowerCase(), template: 'signup_already_registered', locale: b.locale, params: { organization: s.name, participant: swimmerName, set: set.name, campaign: b.locale === 'fr-CA' && c.nameFr ? c.nameFr : c.name } } });
+      // Only the family already on file is told the person is registered: the form must never confirm
+      // to a stranger that a named child is in a given class (SEC-27). Anyone else's sign-up goes
+      // ahead like any other, so the answer, the email and the spots left are the same either way,
+      // and staff see a note on it to check with both families.
+      const onFile = dup?.householdId ? await tx.member.findFirst({ where: { householdId: dup.householdId, email: { equals: email, mode: 'insensitive' } }, select: { id: true } }) : null;
+      if (dup && onFile) {
+        await tx.emailOutbox.create({ data: { tenantId: req.tenantId!, toEmail: email, template: 'signup_already_registered', locale: b.locale, params: { organization: s.name, participant: swimmerName, set: set.name, campaign: b.locale === 'fr-CA' && c.nameFr ? c.nameFr : c.name } } });
         await audit(tx, { tenantId: req.tenantId!, actorId: null, action: 'registration.online_duplicate', entity: 'LessonEnrollment', entityId: dup.id, after: { setId: set.id } });
         const enrolledNow = await tx.lessonEnrollment.count({ where: { classId: set.id, status: 'ENROLLED' } });
         return { reference: reference('R'), status: enrolledNow >= set.maxSwimmers ? 'WAITLISTED' : 'ENROLLED', priceCents: set.priceCents ?? 0 };
       }
       const household = await tx.household.create({
-        data: { tenantId: req.tenantId!, name: b.guardian.lastName, address: b.address || null, emergencyName: b.emergency.name, emergencyPhone: b.emergency.phone, source: 'ONLINE', notes: `Signed up online ${now.toISOString().slice(0, 10)}; terms and privacy accepted; confirmed ${majorityAge} or older${b.participant.self ? '' : '; parent or guardian consent given for the child'}${b.consents.photo ? '; photo consent given' : ''}.` },
+        data: { tenantId: req.tenantId!, name: b.guardian.lastName, address: b.address || null, emergencyName: b.emergency.name, emergencyPhone: b.emergency.phone, source: 'ONLINE', notes: `Signed up online ${now.toISOString().slice(0, 10)}; terms and privacy accepted; confirmed ${majorityAge} or older${b.participant.self ? '' : '; parent or guardian consent given for the child'}${b.consents.photo ? '; photo consent given' : ''}.${dup ? ` Check before confirming: ${swimmerName} is already registered in this program by another family (reference ${dup.reference ?? 'none'}).` : ''}` },
       });
+      if (dup) await audit(tx, { tenantId: req.tenantId!, actorId: null, action: 'registration.online_duplicate_other_family', entity: 'LessonEnrollment', entityId: dup.id, after: { setId: set.id, householdId: household.id } });
       const guardian = await tx.member.create({ data: { tenantId: req.tenantId!, householdId: household.id, role: b.participant.self ? 'ADULT' : 'GUARDIAN', firstName: b.guardian.firstName, lastName: b.guardian.lastName, email: b.guardian.email.toLowerCase(), phone: b.guardian.phone, ...(b.participant.self ? { dateOfBirth: new Date(b.participant.dateOfBirth), safetyNote: b.participant.safetyNote || null, photoConsent: b.consents.photo } : {}) } });
       const participant = b.participant.self
         ? guardian
