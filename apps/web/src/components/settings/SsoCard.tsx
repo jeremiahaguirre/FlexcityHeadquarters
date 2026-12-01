@@ -1,6 +1,6 @@
 'use client';
 
-import { Copy, KeyRound } from 'lucide-react';
+import { Copy, KeyRound, Link2 } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
@@ -11,6 +11,8 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { useToast } from '@/components/ui/Toast';
 import { api } from '@/lib/api';
+import { DEMO } from '@/lib/demo';
+import { useSession } from '@/lib/session';
 import { useAction, useQuery } from '@/lib/useQuery';
 
 type Protocol = 'OIDC' | 'SAML';
@@ -53,6 +55,9 @@ export function SsoCard() {
   const { t, i18n } = useTranslation();
   const data = useQuery<SsoView>('/api/sso');
   const { run, busy } = useAction();
+  const { me } = useSession();
+  // The API lets only a whole-organization HR administrator change it (SEC-06); others can look.
+  const canChange = !!me?.roles.includes('HR_ADMIN') && !me.scoped;
   const [protocol, setProtocol] = useState<Protocol | null>(null);
   const c = data.data?.connection ?? null;
   const p: Protocol = protocol ?? c?.protocol ?? 'OIDC';
@@ -91,7 +96,9 @@ export function SsoCard() {
         action={c?.enabled ? <StatusPill tone="ok">{c.enforced ? t('sso.statusEnforced') : t('sso.statusOn')}</StatusPill> : <StatusPill tone="neutral">{t('sso.statusOff')}</StatusPill>}
       />
       <CardBody className="pt-2">
-        <form key={`${p}-${c?.lastUsedAt ?? ''}-${c?.enabled}`} className="grid gap-5" onSubmit={(e) => void save(e)}>
+        {canChange ? null : <p className="mb-4 text-small text-muted">{t('sso.hrOnly')}</p>}
+        <form key={`${p}-${c?.lastUsedAt ?? ''}-${c?.enabled}`} onSubmit={(e) => void save(e)}>
+          <fieldset disabled={!canChange} className="m-0 grid min-w-0 gap-5 border-0 p-0">
           <Segmented<Protocol> label={t('sso.protocol')} value={p} onChange={setProtocol} options={[{ value: 'OIDC', label: t('sso.oidc') }, { value: 'SAML', label: t('sso.saml') }]} />
 
           <div className="grid gap-3 rounded-xl border border-line p-4">
@@ -148,7 +155,19 @@ export function SsoCard() {
             {c?.lastUsedAt ? <span className="text-caption text-muted">{t('sso.lastUsed', { time: new Date(c.lastUsedAt).toLocaleString(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }) })}</span> : null}
           </div>
           <p className="text-caption text-muted">{t('sso.safety')}</p>
+          </fieldset>
         </form>
+        {c?.enabled && !DEMO ? (
+          // An administrator's account is linked only from their own recent sign-in with a passkey (the API checks).
+          <div className="mt-5 grid gap-2 border-t border-line pt-5">
+            <div>
+              <Button variant="secondary" icon={<Link2 className="h-4 w-4" aria-hidden="true" />} onClick={() => window.location.assign(`/api/auth/sso/start?next=${encodeURIComponent('/manage/settings')}`)}>
+                {t('sso.link')}
+              </Button>
+            </div>
+            <p className="text-caption text-muted">{t('sso.linkHint')}</p>
+          </div>
+        ) : null}
       </CardBody>
     </Card>
   );

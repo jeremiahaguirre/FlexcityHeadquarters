@@ -178,3 +178,10 @@ export async function markReauthenticated(tx: Tx, raw: string, at: Date = new Da
     await tx.refreshToken.updateMany({ where: { familyId: existing.familyId, revokedAt: null }, data: { authenticatedAt: at, ...(mfa ? { mfaAt: at } : {}), ...(passkey ? { ssoStrength: null } : {}) } });
   }
 }
+
+/** The browser's current session (not rotated, nothing changed), or null when it has ended. */
+export async function liveSession(tx: Tx, raw: string): Promise<{ userId: string; tenantId: string; authenticatedAt: Date; mfaAt: Date | null } | null> {
+  const s = await tx.refreshToken.findUnique({ where: { tokenHash: sha256(raw) }, select: { userId: true, tenantId: true, authenticatedAt: true, mfaAt: true, revokedAt: true, expiresAt: true } });
+  if (!s || s.revokedAt || s.expiresAt < new Date()) return null;
+  return { userId: s.userId, tenantId: s.tenantId, authenticatedAt: s.authenticatedAt, mfaAt: s.mfaAt };
+}
