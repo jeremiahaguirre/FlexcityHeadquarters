@@ -115,6 +115,32 @@ describe('public sign-up portal', () => {
     expect(log?.after).toMatchObject({ consents: { adult: true, guardian: true }, termsSha256: expect.stringMatching(/^[0-9a-f]{64}$/), consentAt: expect.any(String) });
   });
 
+  it('a stranger can’t use the duplicate check to learn that a named child is enrolled (SEC-27)', async () => {
+    // Léa Tremblay is registered by marie@example.ca (above). Someone else types her name with their
+    // own address; then a name nobody registered. Everything they can see is the same both times.
+    const seen = async (email: string, firstName: string) => {
+      const before = await owner.lessonEnrollment.count({ where: { tenantId: t.tenant.id } });
+      const r = await pub.post('/api/public/registrations', form({ guardian: { firstName: 'Sam', lastName: 'Stranger', email, phone: '250-555-0100' }, participant: { firstName, lastName: 'Tremblay', dateOfBirth: yearsAgo(4.5) } }));
+      const mail = await owner.emailOutbox.findMany({ where: { tenantId: t.tenant.id, toEmail: email }, select: { template: true }, orderBy: { createdAt: 'asc' } });
+      return { code: r.status, status: r.body.status, keys: Object.keys(r.body).sort(), added: (await owner.lessonEnrollment.count({ where: { tenantId: t.tenant.id } })) - before, mail: mail.map((m) => m.template) };
+    };
+    const hit = await seen('stranger@example.net', 'Léa');
+    const miss = await seen('stranger2@example.net', 'Nobody');
+    expect(hit).toEqual(miss);
+    expect(hit).toMatchObject({ code: 201, added: 1, mail: ['signup_confirmation'] });
+    // A second try from the same addresses: each now has its own enrolment with that name, and is told
+    // so the same way, whether or not another family registered the name too (review of #160).
+    const hit2 = await seen('stranger@example.net', 'Léa');
+    const miss2 = await seen('stranger2@example.net', 'Nobody');
+    expect(hit2).toEqual(miss2);
+    expect(hit2).toMatchObject({ code: 201, added: 0, mail: ['signup_confirmation', 'signup_already_registered'] });
+    // Staff see the two families' sign-ups of the same name flagged, and nobody else's.
+    expect(await owner.auditLog.count({ where: { tenantId: t.tenant.id, action: 'registration.online_duplicate_other_family' } })).toBe(1);
+    const list = (await staff(desk).get('/api/online-registrations')).body as Array<{ swimmerName: string; otherFamily: boolean }>;
+    expect(list.filter((r) => r.otherFamily).map((r) => r.swimmerName).sort()).toEqual(['Léa Tremblay', 'Léa Tremblay']);
+    expect(list.some((r) => r.swimmerName !== 'Léa Tremblay' && r.otherFamily)).toBe(false);
+  });
+
   it('facility bookings: free times, a request, then staff confirm', async () => {
     const day = inDays(10);
     const dow = new Date(`${day}T12:00:00Z`).getUTCDay();
