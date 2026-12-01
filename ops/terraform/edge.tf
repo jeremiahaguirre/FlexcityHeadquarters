@@ -430,7 +430,10 @@ resource "aws_wafv2_web_acl" "app" {
           name        = "AWSManagedRulesBotControlRuleSet"
           managed_rule_group_configs {
             aws_managed_rules_bot_control_rule_set {
-              inspection_level = "COMMON"
+              # enable_machine_learning: AWS provider 6 changed its default from true to false; set
+              # explicitly to keep the same setting (and no plan change) on the upgrade.
+              inspection_level        = "COMMON"
+              enable_machine_learning = true
             }
           }
           scope_down_statement {
