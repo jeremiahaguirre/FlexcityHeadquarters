@@ -6,7 +6,7 @@ import { type Tx, audit, withTenant } from '../lib/db.js';
 import { HttpError, conflict, notFound } from '../lib/errors.js';
 import { notify, usersWithPermission } from '../services/notifications/notifier.js';
 import { BOARDS, reportDue, reportRequired } from '../services/injury/boards.js';
-import { assertUserInScope, peopleInScope, hrRecordsBy } from '../services/people/scope.js';
+import { assertUserInScope, incidentsWhere, peopleInScope, hrRecordsBy } from '../services/people/scope.js';
 import { h } from './context.js';
 
 export const injuryRouter = Router();
@@ -61,6 +61,9 @@ injuryRouter.post(
       await assertUserInScope(tx, a, b.userId);
       const f = await tx.facility.findUnique({ where: { id: b.facilityId } });
       if (!f) throw notFound('Facility');
+      // The related incident report must be one this person can see (this organization, their scope):
+      // a foreign key alone doesn't stop another organization's id from being linked.
+      if (b.incidentId && !(await tx.incidentReport.findFirst({ where: { id: b.incidentId, ...(await incidentsWhere(tx, a.scope)) }, select: { id: true } }))) throw notFound('Incident report');
       // The board is the province where the work happened.
       const rule = BOARDS[f.province];
       const required = reportRequired(b.lostTime, b.healthCare);

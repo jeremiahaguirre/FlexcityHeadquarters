@@ -273,7 +273,7 @@ those the file names in `requirePermission(...)` or checks inline.
 | `apps/api/src/routes/fleet.ts` | org | fleet.inspect, fleet.manage | |
 | `apps/api/src/routes/forecastEvents.ts` | org | schedule.write | |
 | `apps/api/src/routes/hr.ts` | org | grievances.manage, leave.manage, performance.manage, timeoff.approve, training.manage, users.write; the HR dashboard counts also check accommodation.manage, benefits.manage, injury.manage, jobs.manage, payroll.export, reliability.read inline | |
-| `apps/api/src/routes/injury.ts` | org | injury.manage | |
+| `apps/api/src/routes/injury.ts` | org | injury.manage | A related incident report must be one the caller can see: this organization and their scope (`apps/api/src/routes/injury.ts:66`) |
 | `apps/api/src/routes/integrations.ts` | org | tenant.configure | API keys and webhooks |
 | `apps/api/src/routes/jobs.ts` | public, org | jobs.manage | |
 | `apps/api/src/routes/kiosk.ts` | device, org | timeclock.punch, timeclock.review | 2.4, 2.5 |
