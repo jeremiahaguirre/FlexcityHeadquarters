@@ -67,7 +67,9 @@
     "payOvertime": "dont {{h}} h supplémentaires",
     "payStat": "taux de jour férié",
     "payPremium": "avec prime",
-    "payHint": "Paie estimée pour ce quart, avant retenues, selon votre taux et vos heures de la semaine. La paie a le montant final."
+    "payHint": "Paie estimée pour ce quart, avant retenues, selon votre taux et vos heures de la semaine. La paie a le montant final.",
+    "remove": "Retirer du tableau",
+    "removed": "Retiré du tableau."
   },
   "status": {
     "title": "État des bassins",
@@ -454,7 +456,9 @@
     "giveAway": "Céder",
     "posted": "Affiché au tableau des quarts. Vous restez responsable jusqu’à ce que quelqu’un le prenne.",
     "emptyTitle": "Rien à l’horaire pour l’instant",
-    "emptyBody": "Vos quarts s’afficheront ici dès qu’un superviseur publiera l’horaire."
+    "emptyBody": "Vos quarts s’afficheront ici dès qu’un superviseur publiera l’horaire.",
+    "takeBack": "Reprendre",
+    "takenBack": "Repris : le quart est de nouveau à vous."
   },
   "errors": {
     "RUN_CHANGED": "Cette paie a changé pendant que vous l’annuliez. Ouvrez-la de nouveau.",

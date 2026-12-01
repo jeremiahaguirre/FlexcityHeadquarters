@@ -282,7 +282,15 @@ api.delete(
   requirePermission('shiftboard.post'),
   h(async (req, res) => {
     const actor = actorOf(req);
-    await withTenant(actor.tenantId, (tx) => cancelOffer(tx, actor, uuid.parse(req.params.id)));
+    const a = authOf(req);
+    const id = uuid.parse(req.params.id);
+    await withTenant(actor.tenantId, async (tx) => {
+      // Someone taking back their own give-away; anyone else (a supervisor removing an open shift)
+      // only within their department, position or facility.
+      const offer = await tx.shiftOffer.findUnique({ where: { id }, select: { postedById: true, shift: { select: { positionId: true, facilityId: true } } } });
+      if (offer && offer.postedById !== a.userId) assertShiftInScope(a, offer.shift);
+      await cancelOffer(tx, actor, id);
+    });
     res.status(204).end();
   }),
 );
