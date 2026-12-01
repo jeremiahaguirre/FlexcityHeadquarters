@@ -461,6 +461,9 @@
     "takenBack": "Repris : le quart est de nouveau à vous."
   },
   "errors": {
+    "SELF_REFUND": "Une autre personne doit rembourser une vente que vous avez enregistrée.",
+    "COMP_NEEDS_SUPERVISOR": "Une vente gratuite ou portée au compte exige une personne qui gère la liste de prix.",
+    "USE_CANCEL": "Annulez l’inscription pour rembourser un programme : la place est libérée avec le remboursement.",
     "RUN_CHANGED": "Cette paie a changé pendant que vous l’annuliez. Ouvrez-la de nouveau.",
     "SELF_PAY_CHANGE": "Une autre personne doit modifier votre propre rémunération : les paies exigent deux personnes.",
     "VOID_AFTER_FILE": "Le fichier de dépôt de cette paie a déjà été créé ou envoyé : elle ne peut pas être annulée. Marquez-la comme payée et corrigez-la dans la prochaine paie.",
@@ -4370,6 +4373,15 @@
     "scheduleLocked": "Des personnes sont inscrites : les jours et les dates restent tels quels, car leur présence et ce qu’elles ont payé en dépendent. Ajoutez un nouveau groupe pour un nouvel horaire."
   },
   "members": {
+    "refundsToday_one": "{{count}} remboursement",
+    "refundsToday_other": "{{count}} remboursements",
+    "byCashier": "Enregistré par",
+    "refundedAmount": "{{amount}} remboursé",
+    "refundTitle": "Rembourser cette vente",
+    "cancelTitle": "Annuler cette inscription",
+    "reasonHelp": "Indiquez pourquoi. La raison est conservée avec le remboursement, et une autre personne que celle qui a encaissé le paiement le rembourse.",
+    "reason": "Raison",
+    "cancelAndRefund": "Annuler et rembourser",
     "title": "Services aux membres",
     "description": "Familles au dossier, inscriptions aux cours, clubs et camps de toutes les installations, abonnements, entrées et cartes.",
     "dropIn": "Entrée ou carte",
