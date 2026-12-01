@@ -180,7 +180,7 @@ function FamilySearch() {
 function OnlineSignups() {
   const { t, i18n } = useTranslation();
   const { can } = useSession();
-  const q = useQuery<Array<{ id: string; reference: string | null; source?: string; swimmerName: string; householdId: string; status: string; priceCents: number | null; set: string; createdAt: string; paid: boolean }>>('/api/online-registrations');
+  const q = useQuery<Array<{ id: string; reference: string | null; source?: string; swimmerName: string; householdId: string; status: string; priceCents: number | null; set: string; createdAt: string; paid: boolean; otherFamily?: boolean }>>('/api/online-registrations');
   const { run, busy } = useAction();
   const [pay, setPay] = useState<string>('DEBIT');
   const due = (q.data ?? []).filter((r) => !r.paid && r.status === 'ENROLLED');
@@ -193,7 +193,7 @@ function OnlineSignups() {
           <ul className="divide-y divide-line text-small">
             {due.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                <Link href={`/members?id=${r.householdId}`} className="min-w-0 hover:underline"><span className="font-semibold">{r.swimmerName}</span><span className="block text-caption text-muted">{r.set} · {r.source === 'ONLINE' ? r.reference : t('members.fromDesk')} · {dateFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(r.createdAt))}</span></Link>
+                <Link href={`/members?id=${r.householdId}`} className="min-w-0 hover:underline"><span className="font-semibold">{r.swimmerName}</span><span className="block text-caption text-muted">{r.set} · {r.source === 'ONLINE' ? r.reference : t('members.fromDesk')} · {dateFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(r.createdAt))}</span>{r.otherFamily ? <span className="mt-1 block"><StatusPill tone="warn">{t('members.otherFamily')}</StatusPill></span> : null}</Link>
                 <Button size="sm" loading={busy === r.id} icon={<CreditCard className="h-4 w-4" aria-hidden="true" />} onClick={() => void run(r.id, () => api(`/api/online-registrations/${r.id}/pay`, { method: 'POST', body: { paymentMethod: pay } }), t('members.sold')).then(() => q.reload())}>{t('members.takePayment', { price: money(r.priceCents, i18n.language) })}</Button>
               </li>
             ))}

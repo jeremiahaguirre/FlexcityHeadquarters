@@ -4374,6 +4374,7 @@
     "scheduleLocked": "Des personnes sont inscrites : les jours et les dates restent tels quels, car leur présence et ce qu’elles ont payé en dépendent. Ajoutez un nouveau groupe pour un nouvel horaire."
   },
   "members": {
+    "otherFamily": "Une autre famille a inscrit ce nom : vérifiez auprès des deux avant de prendre le paiement",
     "refundsToday_one": "{{count}} remboursement",
     "refundsToday_other": "{{count}} remboursements",
     "byCashier": "Enregistré par",
