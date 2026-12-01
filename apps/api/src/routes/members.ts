@@ -303,7 +303,11 @@ membersRouter.post(
       .refine((x) => !x.refund || !!x.reason, { message: 'Say why the money is given back.', path: ['reason'] })
       .parse(req.body ?? {});
     const promoted = await withTenant(a.tenantId, async (tx) => {
-      const e = await tx.lessonEnrollment.findUnique({ where: { id: uuid.parse(req.params.id) } });
+      const id = uuid.parse(req.params.id);
+      // The same lock as taking payment (signup.ts): a payment can't land between the seller check
+      // and the refund, and two cancels can't both promote someone from the waitlist.
+      await tx.$queryRaw`SELECT "id" FROM "LessonEnrollment" WHERE "id" = ${id}::uuid FOR UPDATE`;
+      const e = await tx.lessonEnrollment.findUnique({ where: { id } });
       if (!e) throw notFound('Registration');
       if (e.status === 'CANCELLED') throw conflict('ALREADY_CANCELLED', 'Already cancelled.');
       // Whoever took the payment doesn't also give it back (SEC-28).
@@ -456,8 +460,11 @@ membersRouter.post(
       const s = await tx.sale.findUnique({ where: { id: uuid.parse(req.params.id) } });
       if (!s) throw notFound('Sale');
       if (s.refundedAt) throw conflict('ALREADY_REFUNDED', 'Already refunded.');
-      // A lesson's spot goes back with its money: cancel the registration, which refunds it.
-      if (s.enrollmentId) throw conflict('USE_CANCEL', 'Cancel the registration to refund a program: the spot goes back with the money.');
+      // A lesson's spot goes back with its money: cancel the registration, which refunds it. Once the
+      // registration is cancelled (without a refund then), its money can still be given back here.
+      if (s.enrollmentId && (await tx.lessonEnrollment.findUnique({ where: { id: s.enrollmentId }, select: { status: true } }))?.status !== 'CANCELLED') {
+        throw conflict('USE_CANCEL', 'Cancel the registration to refund a program: the spot goes back with the money.');
+      }
       assertNotOwnSale(a, s.soldById);
       // Conditional: two refunds of the same sale at once give the money back once.
       const done = await tx.sale.updateMany({ where: { id: s.id, refundedAt: null }, data: { refundedAt: new Date(), refundedById: a.userId } });

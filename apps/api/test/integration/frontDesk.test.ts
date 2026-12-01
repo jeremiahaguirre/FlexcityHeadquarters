@@ -79,3 +79,59 @@ describe('complimentary and on-account sales need a supervisor (SEC-28)', () => 
     expect(await owner.sale.count({ where: { tenantId: t.tenant.id } })).toBe(before + 1);
   });
 });
+
+describe('programs: cancelling with a refund, and comps (SEC-28, review of #145)', () => {
+  let setId = '';
+  const kids: string[] = [];
+  const register = async (token: string, memberId: string, paymentMethod: string) => call(token).post('/api/registrations', { setId, memberId, paymentMethod });
+
+  beforeAll(async () => {
+    const c = await owner.lessonCampaign.create({ data: { tenantId: t.tenant.id, name: 'Fall lessons', startsOn: new Date(Date.now() + 20 * 86_400_000), endsOn: new Date(Date.now() + 80 * 86_400_000), status: 'PUBLISHED', createdById: ids.sup } });
+    setId = (await owner.lessonClass.create({ data: { tenantId: t.tenant.id, campaignId: c.id, facilityId: t.facility.id, positionId: t.position.id, name: 'Swimmer 3', dayOfWeek: 2, daysOfWeek: [2], startMinute: 1020, endMinute: 1065, startsOn: new Date(Date.now() + 20 * 86_400_000), endsOn: new Date(Date.now() + 62 * 86_400_000), maxSwimmers: 10, priceCents: 8000, published: true } })).id;
+    const hh = await owner.household.create({ data: { tenantId: t.tenant.id, name: 'Okafor' } });
+    for (const firstName of ['Ada', 'Bayo', 'Chi', 'Dayo']) kids.push((await owner.member.create({ data: { tenantId: t.tenant.id, householdId: hh.id, role: 'CHILD', firstName, lastName: 'Okafor' } })).id);
+  });
+
+  it('the clerk who took the payment can’t refund it by cancelling; cancel-with-refund needs a reason', async () => {
+    const r = await register(tok.desk1, kids[0]!, 'CASH');
+    expect(r.status).toBe(201);
+    const own = await call(tok.desk1).post(`/api/registrations/${r.body.id}/cancel`, { refund: true, reason: 'Family moving away' });
+    expect([own.status, own.body.code]).toEqual([403, 'SELF_REFUND']);
+    expect((await call(tok.desk2).post(`/api/registrations/${r.body.id}/cancel`, { refund: true })).status).toBe(400);
+    expect((await owner.lessonEnrollment.findUniqueOrThrow({ where: { id: r.body.id } })).status).toBe('ENROLLED');
+    expect((await call(tok.desk2).post(`/api/registrations/${r.body.id}/cancel`, { refund: true, reason: 'Family moving away' })).status).toBe(200);
+    expect((await owner.sale.findFirstOrThrow({ where: { enrollmentId: r.body.id } })).refundedById).toBe(ids.desk2);
+  });
+
+  it('a registration cancelled without a refund can still have its money given back, by someone else', async () => {
+    const r = await register(tok.desk1, kids[1]!, 'DEBIT');
+    const sale = await owner.sale.findFirstOrThrow({ where: { enrollmentId: r.body.id } });
+    expect((await call(tok.desk2).post(`/api/sales/${sale.id}/refund`, { reason: 'Not yet' })).body.code).toBe('USE_CANCEL');
+    expect((await call(tok.desk2).post(`/api/registrations/${r.body.id}/cancel`, { refund: false })).status).toBe(200);
+    const own = await call(tok.desk1).post(`/api/sales/${sale.id}/refund`, { reason: 'Credit owed after all' });
+    expect([own.status, own.body.code]).toEqual([403, 'SELF_REFUND']);
+    expect((await call(tok.desk2).post(`/api/sales/${sale.id}/refund`, { reason: 'Credit owed after all' })).status).toBe(200);
+  });
+
+  it('two refunds of one sale at once give the money back once', async () => {
+    const sale = await call(tok.desk1).post('/api/sales', { feeId: dropIn, paymentMethod: 'CASH' });
+    const both = await Promise.all([1, 2].map(() => call(tok.desk2).post(`/api/sales/${sale.body.id}/refund`, { reason: 'Double charged' })));
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(await owner.auditLog.count({ where: { tenantId: t.tenant.id, action: 'sale.refund', entityId: sale.body.id } })).toBe(1);
+  });
+
+  it('front desk can’t register or take an online sign-up’s payment as complimentary or on account', async () => {
+    for (const paymentMethod of ['COMPLIMENTARY', 'ON_ACCOUNT']) {
+      const r = await register(tok.desk1, kids[2]!, paymentMethod);
+      expect([r.status, r.body.code], paymentMethod).toEqual([403, 'COMP_NEEDS_SUPERVISOR']);
+    }
+    const hh = (await owner.member.findUniqueOrThrow({ where: { id: kids[3]! } })).householdId;
+    const online = await owner.lessonEnrollment.create({ data: { tenantId: t.tenant.id, classId: setId, memberId: kids[3]!, householdId: hh, swimmerName: 'Dayo Okafor', status: 'ENROLLED', active: true, priceCents: 8000, source: 'ONLINE', reference: 'R-COMPTS' } });
+    for (const paymentMethod of ['COMPLIMENTARY', 'ON_ACCOUNT']) {
+      const r = await call(tok.desk1).post(`/api/online-registrations/${online.id}/pay`, { paymentMethod });
+      expect([r.status, r.body.code], paymentMethod).toEqual([403, 'COMP_NEEDS_SUPERVISOR']);
+    }
+    expect(await owner.sale.count({ where: { enrollmentId: online.id } })).toBe(0);
+    expect((await call(tok.sup).post(`/api/online-registrations/${online.id}/pay`, { paymentMethod: 'COMPLIMENTARY' })).status).toBe(200);
+  });
+});
