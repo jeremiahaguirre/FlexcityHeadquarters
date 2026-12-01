@@ -120,17 +120,19 @@ export class UnionHub {
     return this.withLocal(localId, stewardId, async function directory(c) {
       const me = await c.query('SELECT is_steward FROM union_hub.member_access WHERE local_id = $1 AND user_id = $2', [localId, stewardId]);
       if (!me.rows[0]?.is_steward) throw forbidden('Only stewards can see the staff directory.');
-      const r = await c.query<{ id: string; first_name: string; last_name: string; member: boolean; is_steward: boolean | null; manages: boolean; department_manager: boolean; custom_permissions: string[]; suspended: boolean }>(
-        `SELECT d.id, d.first_name, d.last_name, m.user_id IS NOT NULL AS member, m.is_steward, d.manages, d.department_manager, d.custom_permissions,
+      const r = await c.query<{ id: string; first_name: string; last_name: string; member: boolean; is_steward: boolean | null; manages: boolean; department_manager: boolean; custom_permissions: string[]; override_permissions: string[]; suspended: boolean }>(
+        `SELECT d.id, d.first_name, d.last_name, m.user_id IS NOT NULL AS member, m.is_steward, d.manages, d.department_manager, d.custom_permissions, d.override_permissions,
                 m.suspended_at IS NOT NULL AS suspended
            FROM union_hub.staff_directory d LEFT JOIN union_hub.member_access m ON m.user_id = d.id AND m.local_id = $1
           WHERE d.union_member OR m.user_id IS NOT NULL
           ORDER BY d.last_name, d.first_name`,
         [localId],
       );
-      // `managesStaff`: the person manages staff in the employer's app (an HR or supervisor role, a
-      // department, or a custom role that acts on other people), so stewards can see who to remove (SEC-23).
-      const manages = (x: (typeof r.rows)[number]) => x.manages || x.department_manager || x.custom_permissions.some((p) => SUPERVISORY.has(p as never));
+      // `managesStaff`: the person manages staff in the employer's app (an HR, supervisor or head
+      // lifeguard role, a department, or a custom role or Dev console role setting that acts on other
+      // people), so stewards can see who to remove (SEC-23, the owner's decision).
+      const actsOnOthers = (ps: string[]) => ps.some((p) => SUPERVISORY.has(p as never));
+      const manages = (x: (typeof r.rows)[number]) => x.manages || x.department_manager || actsOnOthers(x.custom_permissions) || actsOnOthers(x.override_permissions);
       return r.rows.map((x) => ({ id: x.id, name: `${x.first_name} ${x.last_name}`, member: x.member, isSteward: !!x.is_steward, managesStaff: manages(x), suspended: x.suspended }));
     }, tenantId);
   }

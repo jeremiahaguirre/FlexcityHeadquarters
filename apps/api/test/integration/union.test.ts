@@ -390,6 +390,73 @@ describe('members who come to manage staff are suspended (SEC-23, the owner’s 
     expect(await logged(l.id, only.id, 'reinstatedByOperator')).toBe(1);
   });
 
+  // The owner's decision on #170: head lifeguards, and Dev console role settings that add a
+  // supervisory permission, count as managing staff too.
+  const flagOf = async (l: string, id: string) =>
+    ((await call(steward).get(`/api/union/locals/${l}/directory`)).body as Array<{ id: string; managesStaff: boolean }>).find((p) => p.id === id)?.managesStaff;
+  const setOverrides = (o: object) => owner.tenant.update({ where: { id: t.tenant.id }, data: { roleOverrides: o } });
+
+  it('becoming a head lifeguard suspends at that moment; stewards see it and reinstate only once it is gone', async () => {
+    const local = await newLocal('Local 940');
+    const hl = await staffer('Headguardsusp');
+    expect((await call(steward).post(members(local), { userId: hl.id })).status).toBe(204);
+    await owner.user.update({ where: { id: hl.id }, data: { roles: ['HEAD_LIFEGUARD'] } });
+    expect(await suspendedAt(local, hl.id)).not.toBeNull();
+    expect(await logged(local, hl.id, 'suspendedManagesStaff')).toBe(1);
+    expect((await call(hl.tok).get(`/api/union/locals/${local}/threads`)).body.code).toBe('UNION_SUSPENDED');
+    expect(await flagOf(local, hl.id)).toBe(true);
+    const early = await call(steward).post(`${members(local)}/${hl.id}/reinstate`, {});
+    expect([early.status, early.body.code]).toEqual([409, 'STILL_MANAGES_STAFF']);
+    await owner.user.update({ where: { id: hl.id }, data: { roles: ['STAFF'] } });
+    expect((await call(steward).post(`${members(local)}/${hl.id}/reinstate`, {})).status).toBe(204);
+    expect((await call(hl.tok).get(`/api/union/locals/${local}/threads`)).status).toBe(200);
+  });
+
+  it('a Dev console setting that gives a role a supervisory permission suspends that role’s members at that moment', async () => {
+    const local = await newLocal('Local 950');
+    const fd = await staffer('Frontdesksusp', ['FRONT_DESK']);
+    const guard = await staffer('Staffnotfd');
+    for (const p of [fd, guard]) expect((await call(steward).post(members(local), { userId: p.id })).status).toBe(204);
+    try {
+      // A permission that acts on nobody else changes nothing.
+      await setOverrides({ FRONT_DESK: { grant: ['lessons.teach'], revoke: [], hideMenu: [] } });
+      expect(await suspendedAt(local, fd.id)).toBeNull();
+      await setOverrides({ FRONT_DESK: { grant: ['lessons.teach', 'schedule.write'], revoke: [], hideMenu: [] } });
+      expect(await suspendedAt(local, fd.id)).not.toBeNull();
+      expect(await logged(local, fd.id, 'suspendedManagesStaff')).toBe(1);
+      // Only the role the setting changed.
+      expect(await suspendedAt(local, guard.id)).toBeNull();
+      expect((await call(fd.tok).get(`/api/union/locals/${local}/threads`)).body.code).toBe('UNION_SUSPENDED');
+      expect(await flagOf(local, fd.id)).toBe(true);
+      const early = await call(steward).post(`${members(local)}/${fd.id}/reinstate`, {});
+      expect([early.status, early.body.code]).toEqual([409, 'STILL_MANAGES_STAFF']);
+      await setOverrides({});
+      expect(await flagOf(local, fd.id)).toBe(false);
+      expect((await call(steward).post(`${members(local)}/${fd.id}/reinstate`, {})).status).toBe(204);
+      expect((await call(fd.tok).get(`/api/union/locals/${local}/threads`)).status).toBe(200);
+    } finally {
+      await setOverrides({});
+    }
+  });
+
+  it('a head lifeguard or a Dev console supervisory setting from before the rule is caught on the next request', async () => {
+    const l = await newLocal('Local 930');
+    const hl = await staffer('Oldheadguard', ['HEAD_LIFEGUARD']);
+    const fd = await staffer('Oldfrontdesk', ['FRONT_DESK']);
+    try {
+      await setOverrides({ FRONT_DESK: { grant: ['timeoff.approve'], revoke: [], hideMenu: [] } });
+      // In the local from before the rule (the role and the setting came first, so no trigger saw them).
+      for (const p of [hl, fd]) await q('INSERT INTO union_hub.member_access (local_id, user_id, is_steward) VALUES ($1, $2, false)', [l, p.id]);
+      for (const p of [hl, fd]) {
+        const r = await call(p.tok).get(`/api/union/locals/${l}/threads`);
+        expect([r.status, r.body.code]).toEqual([403, 'UNION_SUSPENDED']);
+        expect(await logged(l, p.id, 'suspendedManagesStaff')).toBe(1);
+      }
+    } finally {
+      await setOverrides({});
+    }
+  });
+
   it('the hub role can’t ask whether someone in another organization manages staff', async () => {
     await owner.user.update({ where: { id: other.users[0]!.id }, data: { roles: ['AQUATIC_SUPERVISOR'] } });
     const hub = new pg.Client({ connectionString: process.env.UNION_DATABASE_URL });

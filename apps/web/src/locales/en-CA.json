@@ -2329,6 +2329,7 @@
     "removeTitle": "Remove {{name}} from the local?",
     "removeHelp": "They lose access to the hub at once, including every thread. Their messages stay. You can add them again later.",
     "managesStaff": "Manages staff",
+    "managesStaffHelp": "“Manages staff”: an HR, supervisor or head lifeguard role, managing a department, or a custom role or role setting that lets them act on other people.",
     "makeMember": "Make a member",
     "madeMember": "{{name}} is now a member, not a steward",
     "title": "Union hub",

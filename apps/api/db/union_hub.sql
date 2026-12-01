@@ -90,13 +90,18 @@ CREATE OR REPLACE VIEW union_hub.staff_directory AS
   SELECT u.id, u."tenantId" AS tenant_id, u."firstName" AS first_name, u."lastName" AS last_name,
          u."unionMember" AS union_member, u."seniorityDate" AS seniority_date,
          u."seniorityHours" AS seniority_hours, u."employmentStatus" AS employment_status,
-         -- Who manages staff in the employer's app, shown to stewards (SEC-23): the HR and supervisor
-         -- roles, managing a department, and the permissions of their custom roles (unionHub.ts decides
-         -- which of those act on other people, from the app's own list).
-         u.roles && ARRAY['HR_ADMIN', 'AQUATIC_SUPERVISOR']::"AccessRole"[] AS manages,
+         -- Who manages staff in the employer's app, shown to stewards (SEC-23, the owner's decision): the
+         -- HR, supervisor and head lifeguard roles, managing a department, and the permissions of their
+         -- custom roles and the ones the city's Dev console settings add to their roles (unionHub.ts
+         -- decides which of those act on other people, from the app's own list).
+         u.roles && ARRAY['HR_ADMIN', 'AQUATIC_SUPERVISOR', 'HEAD_LIFEGUARD']::"AccessRole"[] AS manages,
          EXISTS (SELECT 1 FROM public."DepartmentManager" dm WHERE dm."userId" = u.id) AS department_manager,
          ARRAY(SELECT DISTINCT p FROM public."UserCustomRole" ucr JOIN public."CustomRole" cr ON cr.id = ucr."customRoleId",
-                 unnest(cr.permissions) AS p WHERE ucr."userId" = u.id) AS custom_permissions
+                 unnest(cr.permissions) AS p WHERE ucr."userId" = u.id) AS custom_permissions,
+         ARRAY(SELECT DISTINCT g FROM public."Tenant" t, unnest(u.roles) AS r,
+                 jsonb_array_elements_text(CASE WHEN jsonb_typeof(t."roleOverrides" -> r::text -> 'grant') = 'array'
+                                                THEN t."roleOverrides" -> r::text -> 'grant' ELSE '[]'::jsonb END) AS g
+                 WHERE t.id = u."tenantId") AS override_permissions
   FROM public."User" u
   WHERE u.status <> 'TERMINATED' AND u."anonymizedAt" IS NULL
     AND u."tenantId" = nullif(current_setting('app.tenant_id', true), '')::uuid;
@@ -116,8 +121,8 @@ GRANT SELECT ON union_hub.staff_directory, union_hub.published_schedule TO flexc
 -- ---------------------------------------------------------------------------------------------
 -- Suspension at the moment someone comes to manage staff (SEC-23). The employer's app never
 -- reaches this schema: these triggers run on its tables as the owner (SECURITY DEFINER), so a role,
--- department-manager or custom-role change suspends the person's membership in the same
--- transaction, without giving the app's role any right here.
+-- department-manager, custom-role or Dev console role-setting change suspends the person's
+-- membership in the same transaction, without giving the app's role any right here.
 --
 -- The permissions that act on other people: the app's own SUPERVISORY list
 -- (services/people/customRoles.ts); test/unit/unionSupervisory.test.ts keeps the two the same.
@@ -176,13 +181,27 @@ $$ SELECT ARRAY[
     'winter.records'
   ]::text[] $$;
 
+-- The permissions a city's Dev console settings add to a person's roles (Tenant.roleOverrides:
+-- { ROLE: { grant: [...] } }, services/platform/roleOverrides.ts), for manages_staff_any below.
+-- Internal, never granted (the stewards' view repeats it inline). Only grants count: a role that
+-- manages staff by itself (HR, supervisor, head lifeguard) still does with permissions taken away.
+CREATE OR REPLACE FUNCTION union_hub.override_grants(p_user uuid) RETURNS text[]
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS
+$$ SELECT ARRAY(SELECT DISTINCT g
+     FROM public."User" u JOIN public."Tenant" t ON t.id = u."tenantId", unnest(u.roles) AS r,
+          jsonb_array_elements_text(CASE WHEN jsonb_typeof(t."roleOverrides" -> r::text -> 'grant') = 'array'
+                                         THEN t."roleOverrides" -> r::text -> 'grant' ELSE '[]'::jsonb END) AS g
+    WHERE u.id = p_user) $$;
+REVOKE ALL ON FUNCTION union_hub.override_grants(uuid) FROM PUBLIC;
+
 -- Whether someone manages staff, in any organization: for the triggers and the operator script only.
 CREATE OR REPLACE FUNCTION union_hub.manages_staff_any(p_user uuid) RETURNS boolean
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS
 $$ SELECT EXISTS (
      SELECT 1 FROM public."User" u
       WHERE u.id = p_user
-        AND (u.roles && ARRAY['HR_ADMIN', 'AQUATIC_SUPERVISOR']::"AccessRole"[]
+        AND (u.roles && ARRAY['HR_ADMIN', 'AQUATIC_SUPERVISOR', 'HEAD_LIFEGUARD']::"AccessRole"[]
+             OR union_hub.override_grants(u.id) && union_hub.supervisory_permissions()
              OR EXISTS (SELECT 1 FROM public."DepartmentManager" dm WHERE dm."userId" = u.id)
              OR EXISTS (SELECT 1 FROM public."UserCustomRole" ucr JOIN public."CustomRole" cr ON cr.id = ucr."customRoleId"
                          WHERE ucr."userId" = u.id AND cr.permissions && union_hub.supervisory_permissions()))) $$;
@@ -212,6 +231,10 @@ CREATE OR REPLACE FUNCTION union_hub.on_staff_change() RETURNS trigger
 $$ BEGIN
   IF TG_TABLE_NAME = 'User' THEN
     PERFORM union_hub.suspend_managers(ARRAY[NEW.id]);
+  ELSIF TG_TABLE_NAME = 'Tenant' THEN
+    -- A Dev console change to what a role may do: everyone in the organization who is in a local.
+    PERFORM union_hub.suspend_managers(ARRAY(SELECT m.user_id FROM union_hub.member_access m
+      JOIN public."User" u ON u.id = m.user_id WHERE u."tenantId" = NEW.id));
   ELSIF TG_TABLE_NAME = 'CustomRole' THEN
     PERFORM union_hub.suspend_managers(ARRAY(SELECT ucr."userId" FROM public."UserCustomRole" ucr WHERE ucr."customRoleId" = NEW.id));
   ELSE
@@ -230,6 +253,9 @@ CREATE TRIGGER union_hub_suspend AFTER INSERT ON public."DepartmentManager"
 DROP TRIGGER IF EXISTS union_hub_suspend ON public."UserCustomRole";
 CREATE TRIGGER union_hub_suspend AFTER INSERT ON public."UserCustomRole"
   FOR EACH ROW EXECUTE FUNCTION union_hub.on_staff_change();
+DROP TRIGGER IF EXISTS union_hub_suspend ON public."Tenant";
+CREATE TRIGGER union_hub_suspend AFTER UPDATE OF "roleOverrides" ON public."Tenant"
+  FOR EACH ROW WHEN (OLD."roleOverrides" IS DISTINCT FROM NEW."roleOverrides") EXECUTE FUNCTION union_hub.on_staff_change();
 DROP TRIGGER IF EXISTS union_hub_suspend ON public."CustomRole";
 CREATE TRIGGER union_hub_suspend AFTER UPDATE OF permissions ON public."CustomRole"
   FOR EACH ROW WHEN (OLD.permissions IS DISTINCT FROM NEW.permissions) EXECUTE FUNCTION union_hub.on_staff_change();

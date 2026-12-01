@@ -283,6 +283,7 @@ function Members({ local: l }: { local: Local }) {
     <div className="grid max-w-3xl gap-4">
       <p className="text-small text-muted">{t('union.membersHelp')}</p>
       {held ? <p role="status" className="rounded-lg bg-warn-bg px-3 py-2 text-small text-warn">{t('union.suspendedHelp', { count: held })}</p> : null}
+      {people.data?.some((p) => p.member && p.managesStaff) ? <p className="text-small text-muted">{t('union.managesStaffHelp')}</p> : null}
       <div className="max-w-sm">
         <Input aria-label={t('union.search')} placeholder={t('union.search')} value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
