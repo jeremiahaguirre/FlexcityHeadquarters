@@ -16,6 +16,8 @@ loneWorkRouter.use(['/lone-work', '/me/lone-work'], requireFeature('loneWork'));
 const uuid = z.string().uuid();
 const coords = { latitude: z.number().min(-90).max(90).nullable().optional(), longitude: z.number().min(-180).max(180).nullable().optional() };
 const OPEN = ['ACTIVE', 'OVERDUE', 'ESCALATED', 'HELP'] as const;
+/** Sharing off, and the position already shared removed (on turning it off, and when the session ends). */
+const NO_POSITION = { shareLocation: false, latitude: null, longitude: null, locationAt: null } as const;
 const userSelect = { select: { firstName: true, lastName: true, phone: true } } as const;
 
 async function mine(tx: Parameters<Parameters<typeof withTenant>[1]>[0], userId: string) {
@@ -62,9 +64,8 @@ loneWorkRouter.post(
           startedAt: now,
           lastCheckInAt: now,
           nextDueAt: new Date(now.getTime() + body.intervalMinutes * 60_000),
-          latitude: body.latitude ?? null,
-          longitude: body.longitude ?? null,
-          locationAt: body.latitude != null && body.longitude != null ? now : null,
+          // A position is kept only when the worker chose to share it (SEC-22).
+          ...(body.shareLocation && body.latitude != null && body.longitude != null ? { latitude: body.latitude, longitude: body.longitude, locationAt: now } : {}),
           shareLocation: body.shareLocation ?? false,
         },
       });
@@ -94,7 +95,7 @@ loneWorkRouter.post(
           lastCheckInAt: now,
           nextDueAt: new Date(now.getTime() + cur.intervalMinutes * 60_000),
           ...(cur.status === 'HELP' ? {} : { status: 'ACTIVE', overdueAt: null }),
-          ...position(body.latitude, body.longitude),
+          ...(cur.shareLocation ? position(body.latitude, body.longitude) : {}),
         },
       });
       // Tell whoever was told about the missed check-in that it's resolved.
@@ -123,7 +124,7 @@ loneWorkRouter.put(
       await announceChange(tx, a.tenantId, 'lonework'); // sent at commit only (lib/changes.ts)
       const cur = await mine(tx, a.userId);
       if (!cur) throw notFound('Working-alone session');
-      const next = await tx.loneWorkSession.update({ where: { id: cur.id }, data: on ? { shareLocation: true } : { shareLocation: false, latitude: null, longitude: null, locationAt: null } });
+      const next = await tx.loneWorkSession.update({ where: { id: cur.id }, data: on ? { shareLocation: true } : NO_POSITION });
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: on ? 'lonework.location_on' : 'lonework.location_off', entity: 'LoneWorkSession', entityId: cur.id });
       return next;
     });
@@ -161,7 +162,7 @@ loneWorkRouter.post(
       await announceChange(tx, a.tenantId, 'lonework'); // sent at commit only (lib/changes.ts)
       const cur = await mine(tx, a.userId);
       if (!cur) throw notFound('Working-alone session');
-      if (body.latitude != null) await tx.loneWorkSession.update({ where: { id: cur.id }, data: position(body.latitude, body.longitude) });
+      if (cur.shareLocation && body.latitude != null) await tx.loneWorkSession.update({ where: { id: cur.id }, data: position(body.latitude, body.longitude) });
       await raiseHelp(tx, cur, body.note ?? null);
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'lonework.help', entity: 'LoneWorkSession', entityId: cur.id });
       return tx.loneWorkSession.findUniqueOrThrow({ where: { id: cur.id } });
@@ -179,7 +180,7 @@ loneWorkRouter.post(
       await announceChange(tx, a.tenantId, 'lonework'); // sent at commit only (lib/changes.ts)
       const cur = await mine(tx, a.userId);
       if (!cur) throw notFound('Working-alone session');
-      await tx.loneWorkSession.update({ where: { id: cur.id }, data: { status: 'ENDED', endedAt: new Date(), shareLocation: false } });
+      await tx.loneWorkSession.update({ where: { id: cur.id }, data: { status: 'ENDED', endedAt: new Date(), ...NO_POSITION } });
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'lonework.end', entity: 'LoneWorkSession', entityId: cur.id });
     });
     res.json({ ok: true });
@@ -252,7 +253,7 @@ loneWorkRouter.post(
       // closing another department's session by its id is refused the same way.
       if (!(await userInScope(tx, a.scope, s.userId))) throw notFound('Working-alone session');
       if (s.status === 'ENDED') throw conflict('ALREADY_ENDED', 'This session has ended.');
-      await tx.loneWorkSession.update({ where: { id }, data: { status: 'ENDED', endedAt: new Date(), shareLocation: false } });
+      await tx.loneWorkSession.update({ where: { id }, data: { status: 'ENDED', endedAt: new Date(), ...NO_POSITION } });
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'lonework.close', entity: 'LoneWorkSession', entityId: id, after: { note } });
     });
     res.json({ ok: true });

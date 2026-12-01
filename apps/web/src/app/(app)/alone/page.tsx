@@ -63,12 +63,14 @@ export default function AlonePage() {
     };
   }, [awake, s]);
   const time = (iso: string) => dateFormat(i18n.language, { timeStyle: 'short' }).format(new Date(iso));
-  const where = () => (share ? currentPosition() : Promise.resolve(null));
+  // A position is read only when sharing is on: the box before a session starts, the session's own
+  // setting once it has (the box isn't reloaded with the page, so it can't stand for the session).
+  const where = (on: boolean) => (on ? currentPosition() : Promise.resolve(null));
 
   async function start(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    const pos = await where();
+    const pos = await where(share);
     await run(
       'start',
       () => api('/api/me/lone-work', { method: 'POST', body: { location: String(f.get('location')), task: String(f.get('task') || '') || null, facilityId: String(f.get('facilityId') || '') || null, intervalMinutes: Number(f.get('interval')), shareLocation: share, ...pos } }),
@@ -81,7 +83,7 @@ export default function AlonePage() {
     await q.reload();
   }
   async function act(path: 'check-in' | 'help' | 'end', body: object = {}, ok?: string) {
-    const pos = path === 'end' ? null : await where();
+    const pos = path === 'end' ? null : await where(sharing);
     await run(path, () => api(`/api/me/lone-work/${path}`, { method: 'POST', body: { ...body, ...pos } }), ok);
     await q.reload();
   }
