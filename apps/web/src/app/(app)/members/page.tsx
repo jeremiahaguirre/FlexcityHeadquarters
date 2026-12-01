@@ -9,12 +9,13 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { Dialog } from '@/components/ui/Dialog';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { Field, Input, Select } from '@/components/ui/Field';
+import { Field, Input, Select, Textarea } from '@/components/ui/Field';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { ApiError, api } from '@/lib/api';
-import { type Fee, type LessonSet, PAYMENT_METHODS, ageLabel, ageRange, earlyOnly, hhmm, householdBody, memberBody, money } from '@/lib/programs';
+import { type Fee, type LessonSet, ageLabel, ageRange, earlyOnly, hhmm, householdBody, memberBody, money, paymentMethodsFor } from '@/lib/programs';
+import { useSession } from '@/lib/session';
 import { useAction, useQuery } from '@/lib/useQuery';
 import { useToast } from '@/components/ui/Toast';
 import { dateFormat, formatInstant } from '@/lib/format';
@@ -45,11 +46,12 @@ function Members() {
 
 function FamilySearch() {
   const { t, i18n } = useTranslation();
+  const { can } = useSession();
   const router = useRouter();
   const [q, setQ] = useState('');
   const list = useQuery<Array<{ id: string; name: string; members: Array<{ id: string; role: string; name: string; ageMonths: number | null; phone: string | null }> }>>(`/api/households?q=${encodeURIComponent(q)}`);
   const fees = useQuery<Fee[]>('/api/fees');
-  const summary = useQuery<{ count: number; totalCents: number; byMethod: Record<string, number> }>('/api/sales/summary');
+  const summary = useQuery<{ count: number; totalCents: number; byMethod: Record<string, number>; refunds?: { count: number; totalCents: number }; byCashier?: Array<{ userId: string; name: string; count: number; totalCents: number; refundedCents: number }> }>('/api/sales/summary');
   const { run, busy } = useAction();
   const [adding, setAdding] = useState(false);
   const [rows, setRows] = useState<Array<{ role: Member['role'] }>>([{ role: 'GUARDIAN' }, { role: 'CHILD' }]);
@@ -112,6 +114,13 @@ function FamilySearch() {
                 <p className="text-title tabular-nums">{money(summary.data.totalCents, i18n.language)}</p>
                 <p className="text-caption text-muted">{t('members.salesCount', { count: summary.data.count })}</p>
                 {Object.entries(summary.data.byMethod).map(([m, c]) => <p key={m} className="flex justify-between"><span>{t(`members.pay.${m}`)}</span><span className="tabular-nums">{money(c, i18n.language)}</span></p>)}
+                {summary.data.refunds?.count ? <p className="flex justify-between text-danger"><span>{t('members.refundsToday', { count: summary.data.refunds.count })}</span><span className="tabular-nums">−{money(summary.data.refunds.totalCents, i18n.language)}</span></p> : null}
+                {summary.data.byCashier?.length ? (
+                  <div className="mt-2 grid gap-0.5 border-t border-line pt-2 text-caption">
+                    <p className="font-semibold">{t('members.byCashier')}</p>
+                    {summary.data.byCashier.map((c) => <p key={c.userId} className="flex justify-between"><span>{c.name}</span><span className="tabular-nums">{money(c.totalCents, i18n.language)}{c.refundedCents ? ` (${t('members.refundedAmount', { amount: money(c.refundedCents, i18n.language) })})` : ''}</span></p>)}
+                  </div>
+                ) : null}
               </>
             )}
           </CardBody>
@@ -159,7 +168,7 @@ function FamilySearch() {
       <Dialog open={dropIn} onClose={() => setDropIn(false)} title={t('members.dropIn')} closeLabel={t('common.cancel')}>
         <form className="grid gap-4" onSubmit={(e) => void sellDropIn(e)}>
           <Field label={t('members.what')}>{(p) => <Select {...p} name="fee">{quick.map((x) => <option key={x.id} value={x.id}>{x.name} · {money(x.priceCents, i18n.language)}</option>)}</Select>}</Field>
-          <Field label={t('members.payment')}>{(p) => <Select {...p} name="pay">{PAYMENT_METHODS.map((m) => <option key={m} value={m}>{t(`members.pay.${m}`)}</option>)}</Select>}</Field>
+          <Field label={t('members.payment')}>{(p) => <Select {...p} name="pay">{paymentMethodsFor(can('fees.manage')).map((m) => <option key={m} value={m}>{t(`members.pay.${m}`)}</option>)}</Select>}</Field>
           <Button type="submit" loading={busy === 'drop'} icon={<CreditCard className="h-4 w-4" aria-hidden="true" />} className="justify-self-start">{t('members.charge')}</Button>
         </form>
       </Dialog>
@@ -170,6 +179,7 @@ function FamilySearch() {
 /** Families who signed up on the public page: take payment for confirmed spots. */
 function OnlineSignups() {
   const { t, i18n } = useTranslation();
+  const { can } = useSession();
   const q = useQuery<Array<{ id: string; reference: string | null; source?: string; swimmerName: string; householdId: string; status: string; priceCents: number | null; set: string; createdAt: string; paid: boolean }>>('/api/online-registrations');
   const { run, busy } = useAction();
   const [pay, setPay] = useState<string>('DEBIT');
@@ -177,7 +187,7 @@ function OnlineSignups() {
   if (!q.data || !q.data.length) return null;
   return (
     <Card>
-      <CardHeader title={t('members.toPay', { count: due.length })} description={t('members.toPayHelp')} action={<div className="w-40"><Select aria-label={t('members.payment')} value={pay} onChange={(e) => setPay(e.target.value)}>{PAYMENT_METHODS.map((m) => <option key={m} value={m}>{t(`members.pay.${m}`)}</option>)}</Select></div>} />
+      <CardHeader title={t('members.toPay', { count: due.length })} description={t('members.toPayHelp')} action={<div className="w-40"><Select aria-label={t('members.payment')} value={pay} onChange={(e) => setPay(e.target.value)}>{paymentMethodsFor(can('fees.manage')).map((m) => <option key={m} value={m}>{t(`members.pay.${m}`)}</option>)}</Select></div>} />
       <CardBody className="pt-2">
         {!due.length ? <p className="text-small text-muted">{t('members.toPayNone')}</p> : (
           <ul className="divide-y divide-line text-small">
@@ -196,6 +206,9 @@ function OnlineSignups() {
 
 function FamilyView({ id }: { id: string }) {
   const { t, i18n } = useTranslation();
+  const { can } = useSession();
+  /** A refund or a cancellation waiting for its reason (SEC-28). */
+  const [moneyBack, setMoneyBack] = useState<{ kind: 'refund' | 'cancel'; id: string } | null>(null);
   const lng = i18n.language;
   const toast = useToast();
   const fam = useQuery<Family>(`/api/households/${id}`);
@@ -303,7 +316,7 @@ function FamilyView({ id }: { id: string }) {
                   <span className="flex items-center gap-2">
                     {e.status === 'WAITLISTED' ? <StatusPill tone="warn">{t('programs.waitlisted')}</StatusPill> : null}
                     {e.status === 'ENROLLED' && e.paid === false ? <button type="button" className="font-semibold text-brand-text hover:underline" onClick={() => setPaying(e)}>{t('members.takePaymentFor', { price: money(e.priceCents, lng) })}</button> : null}
-                    <button type="button" className="font-semibold text-danger hover:underline" onClick={() => void run(`c${e.id}`, () => api<{ promoted: { swimmerName: string } | null }>(`/api/registrations/${e.id}/cancel`, { method: 'POST', body: { refund: true } }), t('members.cancelled')).then(async (r) => { if (r?.promoted) toast(t('members.promoted', { name: r.promoted.swimmerName }), 'ok'); await fam.reload(); })}>{t('members.cancel')}</button>
+                    <button type="button" className="font-semibold text-danger hover:underline" onClick={() => setMoneyBack({ kind: 'cancel', id: e.id })}>{t('members.cancel')}</button>
                   </span>
                 </div>
               ))}
@@ -319,7 +332,7 @@ function FamilyView({ id }: { id: string }) {
               {h.sales.map((s) => (
                 <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                   <span><span className={s.refundedAt ? 'line-through' : 'font-semibold'}>{s.description.replace(/^[A-Z]: /, '')}</span><span className="block text-caption text-muted">{date(s.createdAt.slice(0, 10))} · {t(`members.pay.${s.paymentMethod}`)}{s.validTo && s.validTo !== s.validFrom ? ` · ${t('members.valid', { from: date(s.validFrom), to: date(s.validTo) })}` : ''}</span></span>
-                  <span className="flex items-center gap-3"><span className="tabular-nums">{money(s.priceCents, lng)}</span>{s.refundedAt ? <StatusPill tone="neutral">{t('members.refunded')}</StatusPill> : <button type="button" className="text-caption font-semibold text-muted hover:underline" onClick={() => void run(`r${s.id}`, () => api(`/api/sales/${s.id}/refund`, { method: 'POST' }), t('members.refundDone')).then(() => fam.reload())}>{t('members.refund')}</button>}</span>
+                  <span className="flex items-center gap-3"><span className="tabular-nums">{money(s.priceCents, lng)}</span>{s.refundedAt ? <StatusPill tone="neutral">{t('members.refunded')}</StatusPill> : <button type="button" className="text-caption font-semibold text-muted hover:underline" onClick={() => setMoneyBack({ kind: 'refund', id: s.id })}>{t('members.refund')}</button>}</span>
                 </li>
               ))}
             </ul>
@@ -327,9 +340,31 @@ function FamilyView({ id }: { id: string }) {
         </CardBody>
       </Card>
 
+      <Dialog open={!!moneyBack} onClose={() => setMoneyBack(null)} title={moneyBack?.kind === 'cancel' ? t('members.cancelTitle') : t('members.refundTitle')} description={t('members.reasonHelp')} closeLabel={t('common.cancel')}>
+        <form
+          className="grid gap-4"
+          onSubmit={(ev) => {
+            ev.preventDefault();
+            const reason = String(new FormData(ev.currentTarget).get('reason') ?? '').trim();
+            const m = moneyBack!;
+            const go = (): Promise<{ promoted?: { swimmerName: string } | null }> =>
+              m.kind === 'cancel' ? api(`/api/registrations/${m.id}/cancel`, { method: 'POST', body: { refund: true, reason } }) : api(`/api/sales/${m.id}/refund`, { method: 'POST', body: { reason } });
+            void run('moneyBack', go, m.kind === 'cancel' ? t('members.cancelled') : t('members.refundDone')).then(async (r) => {
+              if (r === undefined) return;
+              setMoneyBack(null);
+              if (r?.promoted) toast(t('members.promoted', { name: r.promoted.swimmerName }), 'ok');
+              await fam.reload();
+            });
+          }}
+        >
+          <Field label={t('members.reason')}>{(p) => <Textarea {...p} name="reason" rows={2} required minLength={5} maxLength={300} />}</Field>
+          <Button type="submit" loading={busy === 'moneyBack'}>{moneyBack?.kind === 'cancel' ? t('members.cancelAndRefund') : t('members.refund')}</Button>
+        </form>
+      </Dialog>
+
       <Dialog open={!!registering} onClose={() => { setRegistering(null); setOverride(null); }} title={t('members.registerTitle', { name: registering?.firstName ?? '' })} description={registering?.ageMonths != null ? t('members.registerHelp', { age: ageLabel(registering.ageMonths, t) }) : undefined} closeLabel={t('common.close')}>
         <div className="grid gap-4">
-          <Field label={t('members.payment')}>{(p) => <Select {...p} value={pay} onChange={(e) => setPay(e.target.value)}>{PAYMENT_METHODS.map((m) => <option key={m} value={m}>{t(`members.pay.${m}`)}</option>)}</Select>}</Field>
+          <Field label={t('members.payment')}>{(p) => <Select {...p} value={pay} onChange={(e) => setPay(e.target.value)}>{paymentMethodsFor(can('fees.manage')).map((m) => <option key={m} value={m}>{t(`members.pay.${m}`)}</option>)}</Select>}</Field>
           {override ? (
             <form className="grid gap-3 rounded-xl bg-warn-bg p-4" onSubmit={(e) => { e.preventDefault(); void register(override.set, String(new FormData(e.currentTarget).get('why')), override.early); }}>
               <p className="text-small font-semibold text-warn">{t('members.ageOutside', { range: ageRange(override.set.minAgeMonths, override.set.maxAgeMonths, t) })}</p>
@@ -379,7 +414,7 @@ function FamilyView({ id }: { id: string }) {
 
       <Dialog open={!!paying} onClose={() => setPaying(null)} title={t('members.takePaymentTitle', { name: paying?.swimmerName ?? '' })} description={paying ? `${paying.set.name} · ${money(paying.priceCents, lng)}` : undefined} closeLabel={t('common.cancel')}>
         <form className="grid gap-4" onSubmit={(e) => void takePayment(e)}>
-          <Field label={t('members.payment')}>{(p) => <Select {...p} name="pay" defaultValue="DEBIT">{PAYMENT_METHODS.map((m) => <option key={m} value={m}>{t(`members.pay.${m}`)}</option>)}</Select>}</Field>
+          <Field label={t('members.payment')}>{(p) => <Select {...p} name="pay" defaultValue="DEBIT">{paymentMethodsFor(can('fees.manage')).map((m) => <option key={m} value={m}>{t(`members.pay.${m}`)}</option>)}</Select>}</Field>
           <Button type="submit" loading={busy === 'pay'} icon={<CreditCard className="h-4 w-4" aria-hidden="true" />} className="justify-self-start">{t('members.charge')}</Button>
         </form>
       </Dialog>
@@ -391,7 +426,7 @@ function FamilyView({ id }: { id: string }) {
             <Field label={t('members.forWhom')} hint={t('common.optional')}>{(p) => <Select {...p} name="member" defaultValue=""><option value="">{t('members.wholeFamily')}</option>{h.members.map((m) => <option key={m.id} value={m.id}>{m.firstName} {m.lastName}</option>)}</Select>}</Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label={t('members.starts')}>{(p) => <Input {...p} name="starts" type="date" defaultValue={new Date().toISOString().slice(0, 10)} />}</Field>
-              <Field label={t('members.payment')}>{(p) => <Select {...p} name="pay">{PAYMENT_METHODS.map((m) => <option key={m} value={m}>{t(`members.pay.${m}`)}</option>)}</Select>}</Field>
+              <Field label={t('members.payment')}>{(p) => <Select {...p} name="pay">{paymentMethodsFor(can('fees.manage')).map((m) => <option key={m} value={m}>{t(`members.pay.${m}`)}</option>)}</Select>}</Field>
             </div>
             <Button type="submit" loading={busy === 'sell'} icon={<CreditCard className="h-4 w-4" aria-hidden="true" />} className="justify-self-start">{t('members.charge')}</Button>
           </form>

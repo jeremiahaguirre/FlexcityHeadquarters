@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { authOf, holdsForWholeOrganization, requireFeature, requirePermission } from '../auth/middleware.js';
 import { audit, withTenant } from '../lib/db.js';
 import { HttpError, conflict, notFound } from '../lib/errors.js';
+import { assertMayTake, assertNotOwnSale } from '../services/programs/sales.js';
 import { ageInMonths, fitsAge } from '../services/programs/levels.js';
 import { setView } from './programs.js';
 import { h } from './context.js';
@@ -242,6 +243,7 @@ membersRouter.post(
         early: z.boolean().optional(),
       })
       .parse(req.body);
+    assertMayTake(a, b.paymentMethod);
     const out = await withTenant(a.tenantId, async (tx) => {
       const [set, member] = await Promise.all([tx.lessonClass.findUnique({ where: { id: b.setId } }), tx.member.findUnique({ where: { id: b.memberId } })]);
       if (!set || !set.campaignId) throw notFound('Set');
@@ -296,14 +298,19 @@ membersRouter.post(
   requirePermission('members.manage'),
   h(async (req, res) => {
     const a = authOf(req);
-    const { refund } = z.object({ refund: z.boolean().default(true) }).parse(req.body ?? {});
+    const { refund, reason } = z
+      .object({ refund: z.boolean().default(true), reason: z.string().trim().min(5).max(300).optional() })
+      .refine((x) => !x.refund || !!x.reason, { message: 'Say why the money is given back.', path: ['reason'] })
+      .parse(req.body ?? {});
     const promoted = await withTenant(a.tenantId, async (tx) => {
       const e = await tx.lessonEnrollment.findUnique({ where: { id: uuid.parse(req.params.id) } });
       if (!e) throw notFound('Registration');
       if (e.status === 'CANCELLED') throw conflict('ALREADY_CANCELLED', 'Already cancelled.');
+      // Whoever took the payment doesn't also give it back (SEC-28).
+      if (refund) for (const s of await tx.sale.findMany({ where: { enrollmentId: e.id, refundedAt: null }, select: { soldById: true } })) assertNotOwnSale(a, s.soldById);
       await tx.lessonEnrollment.update({ where: { id: e.id }, data: { status: 'CANCELLED', active: false } });
       if (refund) await tx.sale.updateMany({ where: { enrollmentId: e.id, refundedAt: null }, data: { refundedAt: new Date(), refundedById: a.userId } });
-      await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'registration.cancel', entity: 'LessonEnrollment', entityId: e.id, after: { refund } });
+      await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'registration.cancel', entity: 'LessonEnrollment', entityId: e.id, after: { refund, reason: reason ?? null } });
       if (e.status !== 'ENROLLED') return null;
       const next = await tx.lessonEnrollment.findFirst({ where: { classId: e.classId, status: 'WAITLISTED' }, orderBy: { createdAt: 'asc' } });
       if (!next) return null;
@@ -408,6 +415,7 @@ membersRouter.post(
   h(async (req, res) => {
     const a = authOf(req);
     const b = z.object({ feeId: uuid, householdId: uuid.nullable().optional(), memberId: uuid.nullable().optional(), startsOn: isoDate.optional(), paymentMethod: PAYMENT, facilityId: uuid.nullable().optional() }).parse(req.body);
+    assertMayTake(a, b.paymentMethod);
     const sale = await withTenant(a.tenantId, async (tx) => {
       const fee = await tx.feeItem.findUnique({ where: { id: b.feeId } });
       if (!fee || !fee.active) throw notFound('Price');
@@ -443,12 +451,18 @@ membersRouter.post(
   requirePermission('members.manage'),
   h(async (req, res) => {
     const a = authOf(req);
+    const { reason } = z.object({ reason: z.string().trim().min(5).max(300) }).parse(req.body ?? {});
     await withTenant(a.tenantId, async (tx) => {
       const s = await tx.sale.findUnique({ where: { id: uuid.parse(req.params.id) } });
       if (!s) throw notFound('Sale');
       if (s.refundedAt) throw conflict('ALREADY_REFUNDED', 'Already refunded.');
-      await tx.sale.update({ where: { id: s.id }, data: { refundedAt: new Date(), refundedById: a.userId } });
-      await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'sale.refund', entity: 'Sale', entityId: s.id });
+      // A lesson's spot goes back with its money: cancel the registration, which refunds it.
+      if (s.enrollmentId) throw conflict('USE_CANCEL', 'Cancel the registration to refund a program: the spot goes back with the money.');
+      assertNotOwnSale(a, s.soldById);
+      // Conditional: two refunds of the same sale at once give the money back once.
+      const done = await tx.sale.updateMany({ where: { id: s.id, refundedAt: null }, data: { refundedAt: new Date(), refundedById: a.userId } });
+      if (!done.count) throw conflict('ALREADY_REFUNDED', 'Already refunded.');
+      await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'sale.refund', entity: 'Sale', entityId: s.id, after: { reason, priceCents: s.priceCents, paymentMethod: s.paymentMethod, soldById: s.soldById } });
     });
     res.json({ ok: true });
   }),
@@ -463,9 +477,28 @@ membersRouter.get(
     const { day } = z.object({ day: isoDate.default(today()) }).parse(req.query);
     const from = new Date(`${day}T00:00:00Z`);
     const to = new Date(from.getTime() + 86_400_000);
-    const rows = await withTenant(a.tenantId, (tx) => tx.sale.findMany({ where: { createdAt: { gte: from, lt: to }, refundedAt: null } }));
+    const [sold, refunded] = await withTenant(a.tenantId, (tx) =>
+      Promise.all([tx.sale.findMany({ where: { createdAt: { gte: from, lt: to } } }), tx.sale.findMany({ where: { refundedAt: { gte: from, lt: to } } })]),
+    );
+    const rows = sold.filter((r) => !r.refundedAt);
     const byMethod: Record<string, number> = {};
     for (const r of rows) byMethod[r.paymentMethod] = (byMethod[r.paymentMethod] ?? 0) + r.priceCents;
-    res.json({ day, count: rows.length, totalCents: rows.reduce((s, r) => s + r.priceCents, 0), byMethod });
+    // Refunds stay visible on the cash-out (SEC-28): what went back that day, by method, and who rang up what.
+    const refundsByMethod: Record<string, number> = {};
+    for (const r of refunded) refundsByMethod[r.paymentMethod] = (refundsByMethod[r.paymentMethod] ?? 0) + r.priceCents;
+    const people = await withTenant(a.tenantId, (tx) => tx.user.findMany({ where: { id: { in: [...new Set([...sold.map((r) => r.soldById), ...refunded.map((r) => r.refundedById!)])] } }, select: { id: true, firstName: true, lastName: true } }));
+    const name = (id: string) => { const p = people.find((x) => x.id === id); return p ? `${p.firstName} ${p.lastName}` : ''; };
+    const cashiers = new Map<string, { userId: string; name: string; count: number; totalCents: number; refundedCents: number; refundsGiven: number }>();
+    const row = (id: string) => cashiers.get(id) ?? cashiers.set(id, { userId: id, name: name(id), count: 0, totalCents: 0, refundedCents: 0, refundsGiven: 0 }).get(id)!;
+    for (const r of sold) { const c = row(r.soldById); c.count += 1; c.totalCents += r.priceCents; if (r.refundedAt) c.refundedCents += r.priceCents; }
+    for (const r of refunded) row(r.refundedById!).refundsGiven += r.priceCents;
+    res.json({
+      day,
+      count: rows.length,
+      totalCents: rows.reduce((s, r) => s + r.priceCents, 0),
+      byMethod,
+      refunds: { count: refunded.length, totalCents: refunded.reduce((s, r) => s + r.priceCents, 0), byMethod: refundsByMethod },
+      byCashier: [...cashiers.values()].sort((x, y) => x.name.localeCompare(y.name)),
+    });
   }),
 );
