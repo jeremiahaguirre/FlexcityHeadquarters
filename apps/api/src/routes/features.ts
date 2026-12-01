@@ -4,7 +4,7 @@
  */
 import { exportPersonRecords } from '../services/privacy/recordsExport.js';
 import { recordsPdf } from '../services/privacy/recordsPdf.js';
-import { assertShiftInScope, assertUserInScope, hrRecordsBy, incidentsWhere, peopleInScope, peopleWhere, shiftInScope, userInScope } from '../services/people/scope.js';
+import { assertShiftInScope, assertUserInScope, hrRecordsBy, incidentsWhere, peopleInScope, peopleWhere, placeWhere, shiftInScope, userInScope } from '../services/people/scope.js';
 import { offerCare } from '../services/people/care.js';
 import { tenantFeatures } from '../services/platform/features.js';
 import { Router } from 'express';
@@ -207,9 +207,17 @@ api.get(
   requirePermission('shiftboard.claim'),
   h(async (req, res) => {
     const a = authOf(req);
-    const offers = await withTenant(a.tenantId, (tx) =>
-      tx.shiftOffer.findMany({
-        where: { status: { in: ['OPEN', 'PENDING_APPROVAL'] }, shift: { startsAt: { gt: new Date() } } },
+    const offers = await withTenant(a.tenantId, async (tx) => {
+      // Staff see shifts in the positions they hold (the claim still checks everything else), never
+      // their own give-aways. Someone who posts open shifts sees every offer in their scope, to manage it.
+      const manages = a.permissions.has('shiftboard.assign_emergency');
+      const held = manages ? [] : (await tx.userPosition.findMany({ where: { userId: a.userId }, select: { positionId: true } })).map((p) => p.positionId);
+      return tx.shiftOffer.findMany({
+        where: {
+          status: { in: ['OPEN', 'PENDING_APPROVAL'] },
+          NOT: { source: 'SWAP', postedById: a.userId },
+          shift: { startsAt: { gt: new Date() }, ...(manages ? placeWhere(a.scope) : { positionId: { in: held } }) },
+        },
         // Only what the board shows (it was every column of every row: ~440 KB for a 300-person city).
         select: {
           id: true,
@@ -220,8 +228,8 @@ api.get(
         orderBy: { shift: { startsAt: 'asc' } },
         // The soonest 200: more than anyone scrolls, and the board stays light at shift change.
         take: 200,
-      }),
-    );
+      });
+    });
     // Wall-clock times are computed here with the server's (updatable) tz database,
     // so a browser with stale tz data can't show a different time.
     res.json(

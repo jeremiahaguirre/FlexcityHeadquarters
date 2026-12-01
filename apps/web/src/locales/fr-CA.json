@@ -58,7 +58,7 @@
     "pendingApproval": "Ce quart ajouterait {{hours}} h d’heures supplémentaires; il a donc été envoyé à un superviseur pour approbation.",
     "alreadyClaimed": "Une autre personne a pris ce quart avant vous.",
     "notEligible": "Vous ne pouvez pas prendre ce quart :",
-    "description": "Quarts ouverts et quarts cédés par des collègues. Vous ne voyez que ceux pour lesquels vous êtes qualifié·e et disponible.",
+    "description": "Quarts ouverts et quarts cédés par des collègues, dans les postes que vous occupez. Quand vous en demandez un, vos certificats, votre disponibilité et vos heures sont vérifiés d’abord.",
     "emptyBody": "Dès qu’un quart que vous pouvez faire se libère, il s’affiche ici et vous recevez une notification.",
     "swap": "D’un collègue",
     "open": "Quart ouvert",
@@ -457,7 +457,7 @@
     "emptyBody": "Vos quarts s’afficheront ici dès qu’un superviseur publiera l’horaire."
   },
   "errors": {
-    "RUN_CHANGED": "La paie, les heures ou les retenues ont changé depuis la préparation de cette paie. Demandez à la personne qui l’a préparée de la recalculer, puis vérifiez-la de nouveau.",
+    "RUN_CHANGED": "Cette paie a changé pendant que vous l’annuliez. Ouvrez-la de nouveau.",
     "SELF_PAY_CHANGE": "Une autre personne doit modifier votre propre rémunération : les paies exigent deux personnes.",
     "VOID_AFTER_FILE": "Le fichier de dépôt de cette paie a déjà été créé ou envoyé : elle ne peut pas être annulée. Marquez-la comme payée et corrigez-la dans la prochaine paie.",
     "SHIFT_ALREADY_CLAIMED": "Quelqu’un d’autre a pris ce quart avant vous.",
@@ -869,7 +869,6 @@
     "RATE_AFTER_END": "Le début doit être au plus tard le dernier jour de ce taux.",
     "RATE_ORDER": "Cette date de début chevaucherait un autre taux pour ce poste.",
     "RATE_BELOW_MINIMUM": "Ce taux est inférieur à tout salaire minimum au Canada. Vérifiez le montant.",
-    "RUN_CHANGED": "Cette paie a changé pendant que vous l’annuliez. Ouvrez-la de nouveau.",
     "RUN_SENT_TO_BANK": "Le fichier de dépôt de cette paie a été envoyé à la banque; elle ne peut donc pas être annulée. Corrigez-la à la prochaine paie.",
     "PERIOD_PAID": "Ceci est dans une période de paie déjà approuvée ou payée. Corrigez-le avec un élément ponctuel sur la prochaine paie.",
     "END_REQUIRED": "Choisissez le nouveau dernier jour.",
