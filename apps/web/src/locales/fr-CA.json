@@ -457,7 +457,7 @@
     "emptyBody": "Vos quarts s’afficheront ici dès qu’un superviseur publiera l’horaire."
   },
   "errors": {
-    "RUN_CHANGED": "La paie, les heures ou les retenues ont changé depuis la préparation de cette paie. Demandez à la personne qui l’a préparée de la recalculer, puis vérifiez-la de nouveau.",
+    "RUN_CHANGED": "Cette paie a changé pendant que vous l’annuliez. Ouvrez-la de nouveau.",
     "SELF_PAY_CHANGE": "Une autre personne doit modifier votre propre rémunération : les paies exigent deux personnes.",
     "VOID_AFTER_FILE": "Le fichier de dépôt de cette paie a déjà été créé ou envoyé : elle ne peut pas être annulée. Marquez-la comme payée et corrigez-la dans la prochaine paie.",
     "SHIFT_ALREADY_CLAIMED": "Quelqu’un d’autre a pris ce quart avant vous.",
@@ -869,7 +869,6 @@
     "RATE_AFTER_END": "Le début doit être au plus tard le dernier jour de ce taux.",
     "RATE_ORDER": "Cette date de début chevaucherait un autre taux pour ce poste.",
     "RATE_BELOW_MINIMUM": "Ce taux est inférieur à tout salaire minimum au Canada. Vérifiez le montant.",
-    "RUN_CHANGED": "Cette paie a changé pendant que vous l’annuliez. Ouvrez-la de nouveau.",
     "RUN_SENT_TO_BANK": "Le fichier de dépôt de cette paie a été envoyé à la banque; elle ne peut donc pas être annulée. Corrigez-la à la prochaine paie.",
     "PERIOD_PAID": "Ceci est dans une période de paie déjà approuvée ou payée. Corrigez-le avec un élément ponctuel sur la prochaine paie.",
     "END_REQUIRED": "Choisissez le nouveau dernier jour.",
@@ -2005,7 +2004,15 @@
     },
     "voidEffects": "Les demandes de remboursement payées par cette paie redeviennent approuvées, pour la prochaine paie. Les éléments ponctuels restent sur la paie annulée : ajoutez-les de nouveau à la nouvelle.",
     "voidClaimsKept_one": "Son fichier de dépôt a été téléchargé; {{count}} demande de remboursement reste donc payée. Si elle n’a pas été payée, ajoutez-la comme remboursement ponctuel à la prochaine paie.",
-    "voidClaimsKept_other": "Son fichier de dépôt a été téléchargé; {{count}} demandes de remboursement restent donc payées. Si elles n’ont pas été payées, ajoutez-les comme remboursements ponctuels à la prochaine paie."
+    "voidClaimsKept_other": "Son fichier de dépôt a été téléchargé; {{count}} demandes de remboursement restent donc payées. Si elles n’ont pas été payées, ajoutez-les comme remboursements ponctuels à la prochaine paie.",
+    "benefitRem": {
+      "title": "Régimes d’avantages à payer",
+      "help": "Ce qui est dû à chaque régime de retraite, assureur ou syndicat pour la paie du mois : retenu aux employés, et la part de l’employeur.",
+      "plan": "Régime",
+      "employee": "Employés",
+      "employer": "Employeur",
+      "total": "À verser"
+    }
   },
   "settings": {
     "title": "Paramètres",
