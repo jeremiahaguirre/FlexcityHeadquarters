@@ -79,7 +79,7 @@ function Journals() {
         <Card>
           <CardHeader title={t('accounting.entry')} description={j.data ? `${j.data.period} · ${j.data.balanced ? t('accounting.balanced') : t('accounting.unbalanced')}` : undefined} />
           <CardBody className="pt-2">
-            {!j.data ? <Skeleton className="h-40" /> : (
+            {j.error ? <ErrorNotice onRetry={() => void j.reload()} /> : !j.data ? <Skeleton className="h-40" /> : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[40rem] text-small tabular-nums">
                   <thead className="text-left text-caption text-muted"><tr><th className="py-1.5 font-semibold">{t('accounting.account')}</th><th className="py-1.5 font-semibold">{t('accounting.segment')}</th><th className="py-1.5 font-semibold">{t('accounting.descriptionCol')}</th><th className="py-1.5 text-right font-semibold">{t('accounting.debit')}</th><th className="py-1.5 text-right font-semibold">{t('accounting.credit')}</th></tr></thead>
@@ -109,7 +109,7 @@ function LabourCost() {
     <Card>
       <CardHeader title={t('accounting.labour')} description={t('accounting.labourHelp')} action={<Input aria-label={t('payroll.year')} type="number" min={2020} max={2100} value={year} onChange={(e) => setYear(Number(e.target.value))} className="w-28" />} />
       <CardBody className="pt-2">
-        {!data.data ? <Skeleton className="h-40" /> : !data.data.departments.length ? <p className="text-small text-muted">{t('accounting.noCost')}</p> : (
+        {data.error ? <ErrorNotice onRetry={() => void data.reload()} /> : !data.data ? <Skeleton className="h-40" /> : !data.data.departments.length ? <p className="text-small text-muted">{t('accounting.noCost')}</p> : (
           <div className="grid gap-4">
             {data.data.departments.map((d) => (
               <div key={d.departmentId ?? 'none'} className="grid gap-2 rounded-2xl border border-line p-4">
@@ -153,6 +153,7 @@ function Accounts() {
     const r = await run(`d-${id}`, () => api(`/api/accounting/departments/${id}`, { method: 'PUT', body: { glCode: String(f.get('gl') ?? '').trim() || null, labourBudget: budget ? Number(budget) : null } }), t('accounting.saved'));
     if (r !== undefined) await labour.reload();
   }
+  if (data.error) return <ErrorNotice onRetry={() => void data.reload()} />;
   if (!data.data) return <Skeleton className="h-64" />;
   return (
     <div className="grid max-w-3xl gap-6">

@@ -23,24 +23,24 @@
     "leave:recount-report": "tsx scripts/leave-recount-report.ts"
   },
   "dependencies": {
-    "@aws-sdk/client-kms": "3.1164.0",
-    "@aws-sdk/client-sesv2": "3.1164.0",
+    "@aws-sdk/client-kms": "3.1170.0",
+    "@aws-sdk/client-sesv2": "3.1170.0",
     "@node-saml/node-saml": "5.2.0",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
-    "@simplewebauthn/server": "14.0.3",
+    "@simplewebauthn/server": "14.1.0",
     "compression": "1.8.2",
     "cookie-parser": "1.4.7",
     "decimal.js": "10.6.0",
     "express": "5.3.0",
     "fflate": "0.8.3",
-    "jose": "6.2.16",
+    "jose": "6.2.17",
     "luxon": "3.7.2",
     "openpgp": "6.3.2",
     "pdfkit": "^0.20.2",
     "pg": "8.23.1",
     "ssh2": "1.17.0",
-    "web-push": "3.6.7",
+    "web-push": "4.0.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -60,7 +60,7 @@
     "supertest": "7.3.2",
     "tsx": "4.23.15",
     "typescript": "5.7.2",
-    "vitest": "4.1.12"
+    "vitest": "5.1.0"
   },
   "prisma": {
     "seed": "node --env-file-if-exists=.env --import tsx prisma/seed.ts"
