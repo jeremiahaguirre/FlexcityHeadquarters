@@ -85,7 +85,7 @@ beforeAll(async () => {
   expect(r.status).toBe(200);
   // HR admins keep their password under enforced sign-on, so their first link to a directory account
   // needs their own recent sign-in (SEC-06, PR #107). Once the provider is set (which clears links), these are linked already, as after that step.
-  for (const who of ['hr', 'hr2'] as const) await owner.user.update({ where: { id: people[who] }, data: { ssoSubject: `${issuer}|oid-${who}` } });
+  for (const who of ['hr', 'hr2'] as const) await owner.user.update({ where: { id: people[who] }, data: { ssoSubject: `${issuer}|oid-${who}`, ssoLinkCheckedAt: new Date() } });
 });
 afterAll(async () => {
   idp?.close();
@@ -267,7 +267,7 @@ describe('the rule follows the person’s powers on every request', () => {
 
   it('a sign-in in the 30 seconds after an HR admin is reactivated fails closed', async () => {
     // A new HR admin, so nothing earlier has cached whether they're active.
-    people.hr3 = (await owner.user.create({ data: { tenantId: t.tenant.id, roles: ['HR_ADMIN'], employmentStatus: 'FULL_TIME', firstName: 'Hil', lastName: 'Three', email: `hr3@${SUB}.test`, status: 'INACTIVE', ssoSubject: `${issuer}|oid-hr3` } })).id;
+    people.hr3 = (await owner.user.create({ data: { tenantId: t.tenant.id, roles: ['HR_ADMIN'], employmentStatus: 'FULL_TIME', firstName: 'Hil', lastName: 'Three', email: `hr3@${SUB}.test`, status: 'INACTIVE', ssoSubject: `${issuer}|oid-hr3`, ssoLinkCheckedAt: new Date() } })).id;
     const old = await signAccessToken({ sub: people.hr3, tid: t.tenant.id, roles: ['HR_ADMIN'], aat: now() });
     expect((await as(old).get('/api/me')).status).toBe(401); // the "no longer active" answer is now cached
     await owner.user.update({ where: { id: people.hr3 }, data: { status: 'ACTIVE' } });
