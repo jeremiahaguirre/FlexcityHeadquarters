@@ -350,6 +350,10 @@ model Tenant {
   mfaRoles          AccessRole[]     @default([])
   /// Whether a one-time code by email or text counts as the second factor (passkeys always do).
   mfaCodes          Boolean          @default(true)
+  /// Every city staff role signs in with a passkey, and a code never counts as the factor (Jeremiah's
+  /// decision, D-38): on for every organization, and no route changes it. Off only where tests set
+  /// up an organization to check other rules (test/integration/fixtures.ts).
+  passkeysRequired  Boolean          @default(true)
   /// Winter operations, set by the city's managers: { season: { start: "11-01", end: "04-15" },
   /// callOuts: { responseMinutes, minRestHours }, patrols: { maxShiftHours } }.
   winterSettings    Json             @default("{}")
@@ -677,6 +681,8 @@ model RefreshToken {
   /// When this session proved a second factor (a passkey), carried through
   /// rotation. Null = password only.
   mfaAt           DateTime? @db.Timestamptz(3)
+  /// When this session proved a passkey (sign-in, step-up or a first passkey). A code sets mfaAt only.
+  passkeyAt       DateTime? @db.Timestamptz(3)
   /// Signed in by single sign-on: what the provider proved ('weak', 'phr' = phishing-resistant,
   /// 'phr_fresh' = phishing-resistant within 15 minutes). Null for other sign-ins, and cleared once
   /// a passkey is used in the session. requireAuth applies the passkey rule from it on every
@@ -702,6 +708,9 @@ enum AuthTokenPurpose {
   SMS_VERIFY
   /// A link sent to a new sign-in email, to confirm it before it replaces the old one.
   EMAIL_CHANGE
+  /// A one-time link for someone who lost their only passkey, sent by HR, their department manager
+  /// or the Dev console (D-35): it removes their passkeys so they can set up a new one.
+  PASSKEY_RESET
 }
 
 /// One-time links for invitations and password resets. Only a hash is stored.

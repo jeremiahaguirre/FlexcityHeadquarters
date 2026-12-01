@@ -34,6 +34,12 @@ export interface AuthContext {
    * then owed whatever the city's settings, and only a passkey gives it.
    */
   passkeyRequired: boolean;
+  /** This session proved a passkey (or, under single sign-on, the provider's phishing-resistant equivalent). */
+  passkey?: boolean;
+  /** Every staff role in this organization needs a passkey (D-38), and a code is never the factor. */
+  passkeyEveryone?: boolean;
+  /** A code was confirmed in this session but no passkey: under passkeyEveryone, enough only to set up a first passkey. */
+  codeConfirmed?: boolean;
   /** What single sign-on proved, if this is an SSO session no passkey has confirmed yet ('legacy': open at the release). */
   ssoStrength?: SsoStrength;
   /** The sessions version the access token carries (User.sessionsVersion); a re-issued token keeps it. */
@@ -47,7 +53,7 @@ export interface AuthContext {
 }
 
 /** What someone who still owes a second factor may reach: enough to give it (a passkey or a code), or set up a passkey. */
-const MFA_EXEMPT = [/^\/api\/me$/, /^\/api\/me\/passkeys(\/|$)/, /^\/api\/auth\/passkeys$/, /^\/api\/auth\/step-up(\/|$)/, /^\/api\/auth\/mfa\/(options|code|code\/verify)$/];
+const MFA_EXEMPT = [/^\/api\/me$/, /^\/api\/me\/passkeys(\/|$)/, /^\/api\/me\/passkey-reset$/, /^\/api\/auth\/passkeys$/, /^\/api\/auth\/step-up(\/|$)/, /^\/api\/auth\/mfa\/(options|code|code\/verify)$/];
 /** Powers that need the same second factor as HR. */
 export const ADMIN_LEVEL: ReadonlySet<string> = new Set<string>(['users.write', 'tenant.configure', 'payroll.approve', 'payroll.export', 'roles.manage', 'documents.manage', 'billing.manage', 'audit.read']);
 /**
@@ -63,9 +69,11 @@ export const isAdminLevel = (permissions: Iterable<string>) => [...permissions].
  * Whether a single sign-on with this proof still owes a passkey for these powers: always for weak
  * proof, and for admin-level powers unless the phishing-resistant sign-in was within 15 minutes.
  */
-export function ssoNeedsPasskey(strength: SsoStrength, permissions: Iterable<string>): boolean {
+export function ssoNeedsPasskey(strength: SsoStrength, permissions: Iterable<string>, everyone = false): boolean {
   const perms = [...permissions];
-  if (!needsPasskey(perms)) return false;
+  // Every city staff role needs a passkey (D-38): the provider's phishing-resistant proof stands in
+  // for it for every role, under the same 15-minute rule for admin-level powers.
+  if (!everyone && !needsPasskey(perms)) return false;
   if (strength === 'phr_fresh') return false;
   return !(strength === 'phr' && !isAdminLevel(perms));
 }
@@ -125,7 +133,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       throw new HttpError(401, 'UNAUTHENTICATED', 'Invalid or expired access token');
     });
     if (req.tenantId && req.tenantId !== claims.tid) throw forbidden('Token does not belong to this organization');
-    const [{ features, overrides, mfaRoles, billing, disabledAt, exportUntil }, custom, person, managed] = await Promise.all([tenantSettings(claims.tid), customAccess(claims.tid, claims.sub), sessionState(claims.tid, claims.sub), managedScope(claims.tid, claims.sub)]);
+    const [{ features, overrides, mfaRoles, passkeysRequired, billing, disabledAt, exportUntil }, custom, person, managed] = await Promise.all([tenantSettings(claims.tid), customAccess(claims.tid, claims.sub), sessionState(claims.tid, claims.sub), managedScope(claims.tid, claims.sub)]);
     // Terminated, deactivated or restricted people lose access at once, not when their token expires.
     if (!person.ok) throw new HttpError(401, 'ACCOUNT_INACTIVE', 'This account is no longer active.');
     // So do sessions ended by a password change, a passkey removal or a reset (SEC-31): a token from
@@ -144,8 +152,11 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     const permissions = withoutDisabled(granted, features);
     // Single sign-on without the proof these powers need never counts as the second factor, whenever
     // the powers were given: checked here, not once at sign-in.
-    const passkeyRequired = !!claims.sso && ssoNeedsPasskey(claims.sso, permissions);
-    const mfa = claims.mfa === true && !passkeyRequired;
+    // Every city staff role needs a passkey (D-38; not FH support visits, the Dev console or the
+    // kiosk): a code no longer counts, and single sign-on counts only with phishing-resistant proof.
+    const everyone = passkeysRequired && !claims.sup;
+    const passkeyRequired = claims.sso ? ssoNeedsPasskey(claims.sso, permissions, everyone) : everyone && claims.pk !== true;
+    const mfa = (claims.mfa === true || claims.pk === true) && !passkeyRequired;
     // A second factor follows the access, not just the role's name: when the city requires it for HR,
     // anyone holding HR-level powers through a custom role needs it too.
     const adminLike = mfaRoles.includes('HR_ADMIN') && [...granted].some((p) => ADMIN_LEVEL.has(p));
@@ -160,6 +171,9 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       mfa,
       mfaPending,
       passkeyRequired,
+      passkey: claims.pk === true || (!!claims.sso && !passkeyRequired),
+      passkeyEveryone: everyone,
+      codeConfirmed: claims.mfa === true && claims.pk !== true && !claims.sso,
       ...(claims.sso ? { ssoStrength: claims.sso } : {}),
       sessionsVersion: claims.sv ?? 0,
       scope,

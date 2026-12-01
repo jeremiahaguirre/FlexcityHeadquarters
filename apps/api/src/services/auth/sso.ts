@@ -345,7 +345,8 @@ async function samlFinish(c: SsoConnection, sub: string, st: State, body: Record
   if (!profile) throw new SsoError('SSO_TOKEN_INVALID');
   const email = [...SAML_EMAIL.map((k) => profile![k]), profile.nameID].find((x): x is string => typeof x === 'string' && x.includes('@'));
   const methods = ([] as unknown[]).concat(profile[MFA_CLAIM] ?? []);
-  // SAML: no agreed phishing-resistant AuthnContextClassRef yet, so passkey-mandatory roles confirm with an FH passkey.
+  // SAML never counts as phishing-resistant (Jeremiah's decision): SAML users always confirm with an FH
+  // passkey. A city that wants to skip that step signs in with OpenID Connect and its provider's proof.
   return { email, subject: `${profile.issuer}|${profile.nameID}`, mfa: methods.some((m) => typeof m === 'string' && /multipleauthn|mfa/i.test(m)), phishingResistant: false, authTime: undefined };
 }
 

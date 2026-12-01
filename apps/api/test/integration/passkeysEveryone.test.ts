@@ -1,0 +1,149 @@
+/**
+ * Every city staff role signs in with a passkey (Jeremiah's decision, D-38), and passkey resets
+ * (D-35): who can send one, and what using it does.
+ */
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from '../../src/app.js';
+import { hashPassword, signAccessToken } from '../../src/auth/tokens.js';
+import { forgetFeatures } from '../../src/services/platform/features.js';
+import { app as appDb, owner, seedTenant } from './fixtures.js';
+
+const server = createApp();
+const SUB = 'passkeyall';
+let t: Awaited<ReturnType<typeof seedTenant>>;
+const id: Record<string, string> = {};
+const now = () => Math.floor(Date.now() / 1000);
+const as = (token: string) => ({
+  get: (p: string) => request(server).get(p).set('x-tenant-subdomain', SUB).auth(token, { type: 'bearer' }),
+  post: (p: string, b: object = {}) => request(server).post(p).set('x-tenant-subdomain', SUB).auth(token, { type: 'bearer' }).send(b),
+});
+const tok = (name: string, roles: string[], extra: object = {}) => signAccessToken({ sub: id[name]!, tid: t.tenant.id, roles: roles as never, aat: now(), ...extra });
+const PROTECTED = '/api/notifications';
+
+beforeAll(async () => {
+  t = await seedTenant(SUB, 0);
+  await owner.tenant.update({ where: { id: t.tenant.id }, data: { passkeysRequired: true } });
+  forgetFeatures(t.tenant.id);
+  const mk = async (name: string, roles: string[]) => {
+    const u = await owner.user.create({ data: { tenantId: t.tenant.id, roles: roles as never, employmentStatus: 'FULL_TIME', firstName: name, lastName: 'Pk', email: `${name}@${SUB}.test`, passwordHash: 'x' } });
+    id[name] = u.id;
+    if (!['guard', 'lost'].includes(name)) await owner.userPosition.create({ data: { tenantId: t.tenant.id, userId: u.id, positionId: t.position.id } });
+  };
+  await mk('guard', ['STAFF']);
+  await mk('hr', ['HR_ADMIN']);
+  await mk('hr2', ['HR_ADMIN']);
+  await mk('sup', ['AQUATIC_SUPERVISOR']);
+  await mk('mgr', ['STAFF']);
+  await mk('lost', ['STAFF']);
+  await mk('other', ['STAFF']);
+  // "lost" works in the Pools department, which "mgr" manages; "other" is elsewhere.
+  const pools = await owner.department.create({ data: { tenantId: t.tenant.id, name: 'Pools' } });
+  const poolPos = await owner.position.create({ data: { tenantId: t.tenant.id, name: 'Pool guard', departmentId: pools.id } });
+  await owner.userPosition.create({ data: { tenantId: t.tenant.id, userId: id.lost!, positionId: poolPos.id } });
+  await owner.departmentManager.create({ data: { tenantId: t.tenant.id, departmentId: pools.id, userId: id.mgr! } });
+});
+afterAll(async () => {
+  await appDb.$disconnect();
+  await owner.$disconnect();
+});
+
+describe('every city staff role needs a passkey (D-38)', () => {
+  it('a password-only session of an ordinary staff member owes a passkey; a passkey session doesn’t', async () => {
+    const plain = await tok('guard', ['STAFF']);
+    expect((await as(plain).get(PROTECTED)).body.code).toBe('MFA_REQUIRED');
+    expect((await as(plain).get('/api/me')).body.mfaRequired).toBe(true);
+    expect((await as(await tok('guard', ['STAFF'], { mfa: true, pk: true })).get(PROTECTED)).status).toBe(200);
+  });
+
+  it('a code is never the factor: it only opens a first passkey, for someone who has none', async () => {
+    const plain = await tok('guard', ['STAFF']);
+    expect((await as(plain).get('/api/auth/mfa/options')).body.codes).toBe(true);
+    expect((await as(plain).post('/api/auth/mfa/code', { channel: 'email' })).status).toBe(202);
+    const sent = await owner.emailOutbox.findFirstOrThrow({ where: { tenantId: t.tenant.id, template: 'mfa_code', toEmail: `guard@${SUB}.test` }, orderBy: { createdAt: 'desc' } });
+    const v = await as(plain).post('/api/auth/mfa/code/verify', { code: (sent.params as { code: string }).code });
+    expect([v.status, v.body.passkeyNext]).toEqual([200, true]);
+    // The session the code gives still owes a passkey…
+    expect((await as(v.body.accessToken).get(PROTECTED)).body.code).toBe('MFA_REQUIRED');
+    // …and once there is one, codes aren't offered at all.
+    await owner.passkey.create({ data: { tenantId: t.tenant.id, userId: id.guard!, credentialId: `cred-guard-${Date.now()}`, publicKey: Buffer.from('k'), counter: 0, transports: [], name: 'Phone' } });
+    expect((await as(plain).get('/api/auth/mfa/options')).body.codes).toBe(false);
+    expect((await as(plain).post('/api/auth/mfa/code', { channel: 'email' })).body.code).toBe('PASSKEY_REQUIRED');
+  });
+
+  it('single sign-on: OIDC with phishing-resistant proof counts for every staff role; without it (or SAML), a passkey is owed', async () => {
+    expect((await as(await tok('guard', ['STAFF'], { mfa: true, sso: 'phr' })).get(PROTECTED)).status).toBe(200);
+    expect((await as(await tok('guard', ['STAFF'], { mfa: true, sso: 'weak' })).get(PROTECTED)).body.code).toBe('MFA_REQUIRED');
+  });
+});
+
+describe('passkey resets (D-35)', () => {
+  const hrTok = () => tok('hr', ['HR_ADMIN'], { mfa: true, pk: true });
+  const link = async (name: string) => {
+    const m = await owner.emailOutbox.findFirstOrThrow({ where: { tenantId: t.tenant.id, template: 'passkey_reset', toEmail: `${name}@${SUB}.test` }, orderBy: { createdAt: 'desc' } });
+    return new URL(String((m.params as { link: string }).link)).searchParams.get('token')!;
+  };
+
+  it('HR and the person’s own department manager can send one; supervisors, other managers and the person can’t', async () => {
+    expect((await as(await hrTok()).post(`/api/users/${id.lost}/passkey-reset`)).status).toBe(202);
+    const mgr = await tok('mgr', ['STAFF'], { mfa: true, pk: true });
+    expect((await as(mgr).post(`/api/users/${id.lost}/passkey-reset`)).status).toBe(202);
+    // Someone outside their department: refused (outside a manager's scope, the person isn't even found).
+    expect([403, 404]).toContain((await as(mgr).post(`/api/users/${id.other}/passkey-reset`)).status);
+    expect(await owner.emailOutbox.count({ where: { tenantId: t.tenant.id, template: 'passkey_reset', toEmail: `other@${SUB}.test` } })).toBe(0);
+    // A supervisor: refused, whether or not the person is in their scope.
+    const sup = await tok('sup', ['AQUATIC_SUPERVISOR'], { mfa: true, pk: true });
+    expect([403, 404]).toContain((await as(sup).post(`/api/users/${id.lost}/passkey-reset`)).status);
+    // A manager by custom role: refused too.
+    const role = await owner.customRole.create({ data: { tenantId: t.tenant.id, name: 'Performance lead', permissions: ['users.read', 'performance.manage'] } });
+    await owner.userCustomRole.create({ data: { tenantId: t.tenant.id, userId: id.other!, customRoleId: role.id } });
+    expect([403, 404]).toContain((await as(await tok('other', ['STAFF'], { mfa: true, pk: true })).post(`/api/users/${id.lost}/passkey-reset`)).status);
+    // Anyone else with no limit to their access reaches the rule itself, and it says no.
+    expect((await as(await tok('guard', ['STAFF'], { mfa: true, pk: true })).post(`/api/users/${id.lost}/passkey-reset`)).body.code).toBe('PASSKEY_RESET_NOT_ALLOWED');
+    expect(await owner.emailOutbox.count({ where: { tenantId: t.tenant.id, template: 'passkey_reset', toEmail: `lost@${SUB}.test` } })).toBe(2);
+    expect((await as(await hrTok()).post(`/api/users/${id.hr}/passkey-reset`)).body.code).toBe('PASSKEY_RESET_SELF');
+  });
+
+  it('is audited, and the person and the HR administrators are told', async () => {
+    const rows = await owner.auditLog.findMany({ where: { tenantId: t.tenant.id, action: 'passkey.reset_sent', entityId: id.lost }, select: { actorId: true, after: true } });
+    expect(rows.map((r) => (r.after as { via: string }).via).sort()).toEqual(['department_manager', 'hr']);
+    expect(await owner.notification.count({ where: { userId: id.lost, type: 'passkey_reset_sent' } })).toBe(2);
+    expect(await owner.notification.count({ where: { userId: id.hr2, type: 'staff_passkey_reset_sent' } })).toBe(2);
+  });
+
+  it('works once, from the person’s own session: their passkeys go and they can set up a new one', async () => {
+    await owner.passkey.create({ data: { tenantId: t.tenant.id, userId: id.lost!, credentialId: `cred-lost-${Date.now()}`, publicKey: Buffer.from('k'), counter: 0, transports: [], name: 'Lost phone' } });
+    const token = await link('lost');
+    const mine = await tok('lost', ['STAFF']);
+    // Someone else's session can't use it.
+    expect((await as(await tok('other', ['STAFF'])).post('/api/me/passkey-reset', { token })).body.code).toBe('RESET_LINK_INVALID');
+    const r = await as(mine).post('/api/me/passkey-reset', { token });
+    expect([r.status, r.body.removed]).toEqual([200, 1]);
+    expect(await owner.passkey.count({ where: { userId: id.lost } })).toBe(0);
+    // The session may now set up a first passkey (not the code-first refusal); it still owes one.
+    const opts = await as(r.body.accessToken).post('/api/me/passkeys/options', {});
+    expect(opts.status).toBe(200);
+    expect((await as(r.body.accessToken).get(PROTECTED)).body.code).toBe('MFA_REQUIRED');
+    expect((await as(mine).post('/api/me/passkey-reset', { token })).body.code).toBe('RESET_LINK_INVALID');
+    expect(await owner.auditLog.count({ where: { tenantId: t.tenant.id, action: 'passkey.reset_used', entityId: id.lost } })).toBe(1);
+  });
+
+  it('a Dev console admin can send one (behind the console’s passkey step-up in production)', async () => {
+    const email = `dev-reset-${Date.now()}@flexcity.dev`;
+    await owner.platformAdmin.create({ data: { email, name: 'Reset Dev', passwordHash: await hashPassword('correct horse battery') } });
+    const login = await request(server).post('/api/platform/auth/login').set('x-fh-platform', '1').send({ email, password: 'correct horse battery' });
+    const cookie = String(login.headers['set-cookie']).split(';')[0]!;
+    const send = () => request(server).post(`/api/platform/tenants/${t.tenant.id}/users/${id.guard}/passkey-reset`).set('x-fh-platform', '1').set('Cookie', cookie).send({});
+    expect((await send()).status).toBe(202);
+    const row = await owner.auditLog.findFirstOrThrow({ where: { tenantId: t.tenant.id, action: 'passkey.reset_sent', entityId: id.guard } });
+    expect(row.after).toMatchObject({ via: 'dev_console' });
+    expect(await owner.platformAudit.count({ where: { tenantId: t.tenant.id, action: 'passkey_reset_sent' } })).toBe(1);
+  });
+
+  it('expires after 30 minutes', async () => {
+    await as(await hrTok()).post(`/api/users/${id.lost}/passkey-reset`);
+    const token = await link('lost');
+    await owner.authToken.updateMany({ where: { userId: id.lost, purpose: 'PASSKEY_RESET', usedAt: null }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    expect((await as(await tok('lost', ['STAFF'])).post('/api/me/passkey-reset', { token })).body.code).toBe('RESET_LINK_INVALID');
+  });
+});

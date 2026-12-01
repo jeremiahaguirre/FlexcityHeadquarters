@@ -75,12 +75,13 @@ passkeyAuthRouter.post(
       const stillLocked = !!user.lockedUntil && user.lockedUntil > new Date();
       await tx.user.update({ where: { id: user.id }, data: { knownNetworks, ...(stillLocked ? {} : { failedLoginCount: 0, lockedUntil: null, lockoutLevel: 0 }) } });
       // A passkey is something you have, unlocked by something you are or know: both factors.
-      return { user, refresh: await issueRefreshToken(tx, tenantId, user.id, undefined, new Date(), new Date()) };
+      const now = new Date();
+      return { user, refresh: await issueRefreshToken(tx, tenantId, user.id, undefined, now, now, null, now) };
     });
     await slot();
     res.cookie(COOKIE, out.refresh, cookieOpts());
     res.json({
-      accessToken: await signAccessToken({ sub: out.user.id, tid: tenantId, roles: out.user.roles, aat: epochSeconds(), mfa: true, sv: out.user.sessionsVersion }),
+      accessToken: await signAccessToken({ sub: out.user.id, tid: tenantId, roles: out.user.roles, aat: epochSeconds(), mfa: true, pk: true, sv: out.user.sessionsVersion }),
       user: { id: out.user.id, firstName: out.user.firstName, lastName: out.user.lastName, roles: out.user.roles, locale: out.user.locale },
     });
   }),
@@ -119,7 +120,7 @@ passkeyAuthRouter.post(
     const raw = req.cookies?.[COOKIE] as string | undefined;
     if (raw) await withTenant(a.tenantId, (tx) => markReauthenticated(tx, raw, new Date(), usedPasskey, usedPasskey));
     // A password step-up doesn't settle what single sign-on didn't prove; the token keeps it (so does the refresh row).
-    res.json({ accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: a.mfa || usedPasskey, ...(!usedPasskey && a.ssoStrength ? { sso: a.ssoStrength } : {}), sv: a.sessionsVersion }) });
+    res.json({ accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: a.mfa || usedPasskey, ...(usedPasskey || a.passkey ? { pk: true } : {}), ...(!usedPasskey && a.ssoStrength ? { sso: a.ssoStrength } : {}), sv: a.sessionsVersion }) });
   }),
 );
 
@@ -140,7 +141,9 @@ async function enrolmentOnly(a: AuthContext, existing: number, tx?: Tx) {
   // the HR admins are told (addPasskey). A session only marked at the release ('legacy') may have been
   // a password sign-in, so the code-first rule still applies to it; it signs in again to enrol.
   const ssoOwesPasskey = a.passkeyRequired && a.ssoStrength !== undefined && a.ssoStrength !== 'legacy';
-  if (a.mfaPending && !ssoOwesPasskey && existing === 0 && (await codesAllowed(a.tenantId, tx))) throw new HttpError(403, 'MFA_CODE_FIRST', 'Confirm with a sign-in code first, then add a passkey.');
+  // Where every role needs a passkey (D-38), a code confirmed in this session (or a reset link used)
+  // is what opens a first passkey; it is never the factor itself.
+  if (a.mfaPending && !ssoOwesPasskey && !a.codeConfirmed && existing === 0 && (await codesAllowed(a.tenantId, tx))) throw new HttpError(403, 'MFA_CODE_FIRST', 'Confirm with a sign-in code first, then add a passkey.');
 }
 
 /** The person hears of every passkey added to or removed from their account. */
@@ -195,9 +198,11 @@ const addPasskey = h(async (req, res) => {
       const me = await tx.user.findUniqueOrThrow({ where: { id: a.userId }, select: { firstName: true, lastName: true } });
       // HR by permission (users.write), so custom HR roles and overrides count (test/unit/roleLiterals.test.ts).
       const hr = (await usersWithPermission(tx, a.tenantId, 'users.write', [a.userId])).map((id) => ({ id }));
+      // After single sign-on, or a first passkey owed under the every-role rule (D-38).
+      const sso = a.ssoStrength !== undefined && a.ssoStrength !== 'legacy';
       await notify(tx, a.tenantId, [
-        { userId: a.userId, type: 'passkey_added_after_sso', link: '/profile' },
-        ...hr.map((h) => ({ userId: h.id, type: 'staff_passkey_added_after_sso', params: { name: `${me.firstName} ${me.lastName}` }, link: `/manage/staff/person?id=${a.userId}` })),
+        { userId: a.userId, type: sso ? 'passkey_added_after_sso' : 'passkey_first_added', link: '/profile' },
+        ...hr.map((h) => ({ userId: h.id, type: sso ? 'staff_passkey_added_after_sso' : 'staff_passkey_first_added', params: { name: `${me.firstName} ${me.lastName}` }, link: `/manage/staff/person?id=${a.userId}` })),
       ]);
     }
     return created;
@@ -206,7 +211,7 @@ const addPasskey = h(async (req, res) => {
   if (a.mfaPending) {
     const raw = req.cookies?.[COOKIE] as string | undefined;
     if (raw) await withTenant(a.tenantId, (tx) => markReauthenticated(tx, raw, new Date(), true, true));
-    const accessToken = await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: true, sv: a.sessionsVersion });
+    const accessToken = await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: true, pk: true, sv: a.sessionsVersion });
     return void res.status(201).json({ id: p.id, name: p.name, accessToken });
   }
   res.status(201).json({ id: p.id, name: p.name });

@@ -104,7 +104,7 @@ export async function tenantFeatures(tenantId: string): Promise<FeatureSet> {
 }
 
 /** Feature switches and per-role overrides, cached together. */
-export interface TenantSettings { features: FeatureSet; overrides: RoleOverrides; mfaRoles: AccessRole[]; billing: BillingState; disabledAt?: Date | null; exportUntil?: Date | null }
+export interface TenantSettings { features: FeatureSet; overrides: RoleOverrides; mfaRoles: AccessRole[]; passkeysRequired: boolean; billing: BillingState; disabledAt?: Date | null; exportUntil?: Date | null }
 
 export async function tenantSettings(tenantId: string): Promise<TenantSettings> {
   const hit = cache.get(tenantId);
@@ -114,12 +114,12 @@ export async function tenantSettings(tenantId: string): Promise<TenantSettings> 
 
 async function loadSettings(tenantId: string): Promise<TenantSettings> {
   const gen = flight.generation;
-  const row = await withTenant(tenantId, (tx) => tx.tenant.findUnique({ where: { id: tenantId }, select: { features: true, roleOverrides: true, mfaRoles: true, disabledAt: true, exportUntil: true } }));
+  const row = await withTenant(tenantId, (tx) => tx.tenant.findUnique({ where: { id: tenantId }, select: { features: true, roleOverrides: true, mfaRoles: true, passkeysRequired: true, disabledAt: true, exportUntil: true } }));
   const billing = await billingState(tenantId);
   // A feature the plan doesn't include is off, whatever its switch says.
   const features = resolveFeatures(row?.features);
   for (const k of Object.keys(billing.locked) as FeatureKey[]) features[k] = false;
-  const entry = { at: Date.now(), features: withRequirements(features), overrides: parseOverrides(row?.roleOverrides), mfaRoles: row?.mfaRoles ?? [], billing, disabledAt: row?.disabledAt ?? null, exportUntil: row?.exportUntil ?? null };
+  const entry = { at: Date.now(), features: withRequirements(features), overrides: parseOverrides(row?.roleOverrides), mfaRoles: row?.mfaRoles ?? [], passkeysRequired: row?.passkeysRequired ?? true, billing, disabledAt: row?.disabledAt ?? null, exportUntil: row?.exportUntil ?? null };
   if (flight.fresh(gen)) cache.set(tenantId, entry);
   return entry;
 }

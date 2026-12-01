@@ -90,7 +90,7 @@ const scale = PULSE / SIZES.reduce((a, b) => a + b, 0);
 const sizes = SIZES.map((s) => Math.max(5, Math.round(s * scale)));
 let pt = await owner.tenant.findUnique({ where: { subdomain: 'loadpulse' }, select: { id: true } });
 if (!pt) {
-  const tenant = await owner.tenant.create({ data: { name: 'City of loadpulse', subdomain: 'loadpulse', payWeekStartDay: 1 } });
+  const tenant = await owner.tenant.create({ data: { name: 'City of loadpulse', subdomain: 'loadpulse', payWeekStartDay: 1, passkeysRequired: false } });
   const tid = tenant.id;
   await owner.facility.create({ data: { tenantId: tid, name: 'City hall', province: 'BC', timezone: 'America/Vancouver', latitude: 49.88, longitude: -119.44 } });
   const hr = await owner.user.create({ data: { tenantId: tid, roles: ['HR_ADMIN'], employmentStatus: 'FULL_TIME', firstName: 'Hr', lastName: 'loadpulse', email: 'hr@loadpulse.test', dateOfBirth: ADULT } });

@@ -219,6 +219,16 @@ const TEMPLATES: Record<string, { 'en-CA': Template; 'fr-CA': Template }> = {
       text: `Le mot de passe de votre compte FlexcityHeadquarters vient d’être modifié et tous vos autres appareils ont été déconnectés. Si ce n’était pas vous, utilisez sans tarder « Mot de passe oublié » sur la page de connexion et avisez vos RH.`,
     }),
   },
+  passkey_reset: {
+    'en-CA': (p) => ({
+      subject: 'Set up a new passkey for your FlexcityHeadquarters account',
+      text: `Someone at ${p.organization} sent you this because you lost your passkey. Sign in to FlexcityHeadquarters as usual, then open this link: it removes your old passkeys so you can set up a new one on this device.\n\n${p.link}\n\nThe link works once, for ${p.minutes} minutes. If you didn't ask for this, don't open it, and tell your HR department.`,
+    }),
+    'fr-CA': (p) => ({
+      subject: 'Configurez une nouvelle clé d’accès pour votre compte FlexcityHeadquarters',
+      text: `Quelqu’un chez ${p.organization} vous envoie ce lien parce que vous avez perdu votre clé d’accès. Connectez-vous à FlexcityHeadquarters comme d’habitude, puis ouvrez ce lien : il supprime vos anciennes clés d’accès pour que vous puissiez en configurer une nouvelle sur cet appareil.\n\n${p.link}\n\nLe lien fonctionne une seule fois, pendant ${p.minutes} minutes. Si vous n’avez rien demandé, ne l’ouvrez pas et avisez votre service des RH.`,
+    }),
+  },
   passkey_added: {
     'en-CA': (p) => ({
       subject: 'A passkey was added to your FlexcityHeadquarters account',

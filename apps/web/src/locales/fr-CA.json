@@ -301,6 +301,11 @@
     "EMPLOYEE": "Employé (général)"
   },
   "notifications": {
+    "passkey_first_added": "Une première clé d’accès a été ajoutée à votre compte. Chaque compte se connecte maintenant avec une clé d’accès. Si ce n’était pas vous, avisez immédiatement votre service des RH.",
+    "staff_passkey_first_added": "{{name}} a configuré sa première clé d’accès. Vérifiez que c’était bien cette personne.",
+    "passkey_reset_sent": "Un lien de réinitialisation de clé d’accès a été envoyé à votre courriel de connexion. Connectez-vous, puis ouvrez-le pour configurer une nouvelle clé d’accès. Si vous n’avez pas perdu votre clé, avisez votre service des RH.",
+    "staff_passkey_reset_sent": "Un lien de réinitialisation de clé d’accès a été envoyé à {{name}}.",
+    "staff_passkey_reset_used": "{{name}} a utilisé un lien de réinitialisation : ses anciennes clés d’accès ont été supprimées.",
     "generic": "Vous avez une nouvelle mise à jour.",
     "shift_available": "Un quart que vous pouvez prendre a été affiché au tableau.",
     "shift_assigned": "Un quart a été ajouté à votre horaire.",
@@ -460,7 +465,17 @@
     "takeBack": "Reprendre",
     "takenBack": "Repris : le quart est de nouveau à vous."
   },
+  "passkeyReset": {
+    "title": "Configurer une nouvelle clé d’accès",
+    "working": "Vérification de votre lien…",
+    "done": "Vos anciennes clés d’accès ont été supprimées. Configurez-en une nouvelle maintenant.",
+    "setUp": "Configurer une clé d’accès",
+    "signIn": "Connectez-vous d’abord, puis ouvrez de nouveau le lien."
+  },
   "errors": {
+    "PASSKEY_RESET_NOT_ALLOWED": "Seuls les RH, le gestionnaire du service de la personne ou FlexcityHeadquarters peuvent envoyer une réinitialisation de clé d’accès.",
+    "PASSKEY_RESET_SELF": "Une autre personne doit vous envoyer la réinitialisation de clé d’accès.",
+    "RESET_LINK_INVALID": "Ce lien a déjà été utilisé, est expiré ou est destiné à un autre compte. Demandez-en un nouveau.",
     "LAST_STEWARD": "La section locale doit d’abord avoir au moins un autre délégué. Nommez une autre personne déléguée, puis réessayez.",
     "EXPORT_RUNNING": "Une exportation est déjà en préparation. Réessayez dans quelques minutes.",
     "SELF_REFUND": "Une autre personne doit rembourser une vente que vous avez enregistrée.",
@@ -1381,6 +1396,9 @@
     "rejected": "Refusé. {{name}} a été informé de la raison."
   },
   "staff": {
+    "passkeyReset": "Envoyer une réinitialisation de clé d’accès",
+    "passkeyResetSent": "Lien de réinitialisation envoyé à son courriel de connexion",
+    "passkeyResetHelp": "Pour une personne qui a perdu sa seule clé d’accès : un lien à usage unique, valide 30 minutes, envoyé à son courriel de connexion. La personne et les RH sont avisées.",
     "title": "Employés",
     "description": "Toute votre équipe, ses rôles, postes et certifications.",
     "invite": "Inviter",
@@ -3867,6 +3885,7 @@
     "legend": "Marque foncée : votre ville. Bande ombrée : la moitié centrale des villes qui partagent; ligne fine : la ville type."
   },
   "mfa": {
+    "nowAddPasskey": "Code confirmé. Configurez maintenant une clé d’accès sur cet appareil : chaque compte se connecte avec une clé d’accès.",
     "title": "Confirmez avec votre clé d’accès",
     "help": "Votre organisation exige une clé d’accès pour votre compte, en plus de votre mot de passe. C’est le verrouillage que vous utilisez déjà sur cet appareil : Face ID, empreinte digitale, Windows Hello ou NIP.",
     "setUpHelp": "Vous n’avez pas encore de clé d’accès. Configurez-en une sur cet appareil maintenant; vous l’utiliserez ensuite à chaque connexion.",
@@ -5781,6 +5800,7 @@
     "step1": "1. Inscrivez FlexcityHeadquarters auprès de votre fournisseur",
     "oidcStep1": "Dans le centre d’administration Microsoft Entra, ajoutez une inscription d’application (locataire unique, plateforme Web) avec cette URI de redirection, puis créez un secret client.",
     "samlStep1": "Créez une application d’entreprise (ou application SAML) avec ces valeurs. Envoyez l’adresse courriel comme identifiant de nom ou comme revendication courriel.",
+    "samlPasskey": "Avec SAML, chaque personne confirme aussi avec une clé d’accès FlexcityHeadquarters après la connexion. Avec OpenID Connect et une connexion résistante à l’hameçonnage chez votre fournisseur (clé de sécurité ou Windows Hello), cette étape n’est pas nécessaire.",
     "redirectUri": "URI de redirection",
     "entityId": "Identifiant (ID d’entité)",
     "acsUrl": "URL de réponse (ACS)",

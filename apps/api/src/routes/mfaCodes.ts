@@ -11,7 +11,7 @@ import { addressKey } from '../lib/address.js';
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import { authOf, requireAuth } from '../auth/middleware.js';
+import { type AuthContext, authOf, requireAuth } from '../auth/middleware.js';
 import { allow } from '../auth/rateLimit.js';
 import { epochSeconds, markReauthenticated, signAccessToken } from '../auth/tokens.js';
 import { audit, type Tx, withTenant } from '../lib/db.js';
@@ -36,6 +36,16 @@ const codesOff = () => new HttpError(403, 'MFA_CODES_OFF', 'Your organization ac
 /** Only a session that still owes a second factor sends or checks codes: they're not a general-purpose step-up. */
 const notNeeded = () => new HttpError(409, 'MFA_NOT_NEEDED', 'This session doesn’t need a second factor.');
 /** A role that needs a passkey, signed in by single sign-on without phishing-resistant proof: a code never does. */
+/**
+ * Where every role needs a passkey (D-38) a code is never the factor, but someone with no passkey yet
+ * confirms one (by email or text) before setting up their first: a password alone can't (SEC-02).
+ */
+async function codeOpensFirstPasskey(a: AuthContext): Promise<boolean> {
+  if (!a.passkeyEveryone || a.codeConfirmed) return false;
+  if (a.ssoStrength !== undefined && a.ssoStrength !== 'legacy') return false;
+  return (await withTenant(a.tenantId, (tx) => tx.passkey.count({ where: { userId: a.userId } }))) === 0;
+}
+
 const passkeyOnly = () => new HttpError(403, 'PASSKEY_REQUIRED', 'Sign in with your passkey (Face ID, fingerprint or Windows Hello) to do this.');
 
 async function me(tenantId: string, userId: string) {
@@ -52,7 +62,7 @@ mfaCodeRouter.get(
   requireAuth,
   h(async (req, res) => {
     const a = authOf(req);
-    if (a.passkeyRequired || !(await codesAllowed(a.tenantId))) return void res.json({ codes: false, channels: [] });
+    if ((a.passkeyRequired && !(await codeOpensFirstPasskey(a))) || !(await codesAllowed(a.tenantId))) return void res.json({ codes: false, channels: [] });
     const { u, textAlerts } = await me(a.tenantId, a.userId);
     res.json({ codes: true, channels: codeOptions(u, textAlerts), expiresInMinutes: CODE_MINUTES, resendAfterSeconds: RESEND_SECONDS });
   }),
@@ -64,7 +74,7 @@ mfaCodeRouter.post(
   requireAuth,
   h(async (req, res) => {
     const a = authOf(req);
-    if (a.passkeyRequired) throw passkeyOnly();
+    if (a.passkeyRequired && !(await codeOpensFirstPasskey(a))) throw passkeyOnly();
     const { channel } = z.object({ channel: z.enum(['email', 'sms']) }).parse(req.body);
     if (!a.mfaPending) throw notNeeded();
     if (!(await codesAllowed(a.tenantId))) throw codesOff();
@@ -105,7 +115,7 @@ mfaCodeRouter.post(
   requireAuth,
   h(async (req, res) => {
     const a = authOf(req);
-    if (a.passkeyRequired) throw passkeyOnly();
+    if (a.passkeyRequired && !(await codeOpensFirstPasskey(a))) throw passkeyOnly();
     const { code } = z.object({ code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code.') }).parse(req.body);
     if (!a.mfaPending) throw notNeeded();
     if (!(await codesAllowed(a.tenantId))) throw codesOff();
@@ -141,6 +151,7 @@ mfaCodeRouter.post(
       if (out.code === 'MFA_CODE_LOCKED') throw new HttpError(400, out.code, 'Too many wrong tries for this code. Ask for a new one.');
       throw new HttpError(400, out.code, 'This code has expired or was already used. Ask for a new one.');
     }
-    res.json({ accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(now), mfa: true, ...(a.ssoStrength ? { sso: a.ssoStrength } : {}), sv: a.sessionsVersion }) });
+    // Where every role needs a passkey, the code only opens the first one: say so, so the screen goes on to it.
+    res.json({ accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(now), mfa: true, ...(a.ssoStrength ? { sso: a.ssoStrength } : {}), sv: a.sessionsVersion }), ...(a.passkeyEveryone ? { passkeyNext: true } : {}) });
   }),
 );

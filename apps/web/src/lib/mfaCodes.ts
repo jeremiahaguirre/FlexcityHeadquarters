@@ -34,7 +34,9 @@ export const codeOptions = () => api<CodeOptions>('/api/auth/mfa/options', {}, t
 export const sendCode = (channel: CodeChannel) =>
   api<{ channel: CodeChannel; destination: string; expiresInMinutes: number; resendAfterSeconds: number }>('/api/auth/mfa/code', { method: 'POST', body: { channel } }, true, true);
 
-export async function verifyCode(code: string) {
-  const r = await api<{ accessToken: string }>('/api/auth/mfa/code/verify', { method: 'POST', body: { code } }, true, true);
+/** Confirms the code. `passkeyNext`: the organization needs a passkey (D-38), and the code only opened setting one up. */
+export async function verifyCode(code: string): Promise<{ passkeyNext: boolean }> {
+  const r = await api<{ accessToken: string; passkeyNext?: boolean }>('/api/auth/mfa/code/verify', { method: 'POST', body: { code } }, true, true);
   setAccessToken(r.accessToken);
+  return { passkeyNext: r.passkeyNext === true };
 }
