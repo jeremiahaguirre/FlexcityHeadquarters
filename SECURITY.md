@@ -268,7 +268,7 @@ those the file names in `requirePermission(...)` or checks inline.
 | `apps/api/src/routes/emailPrefs.ts` | anon (signed unsubscribe link) | none | |
 | `apps/api/src/routes/emergencyContacts.ts` | org | lonework.monitor, users.write | |
 | `apps/api/src/routes/expenses.ts` | org | expenses.approve, expenses.self | |
-| `apps/api/src/routes/features.ts` | org | incidents.create, incidents.read, ops.chemical.record, ops.page_head_guard, ops.pool.close, ops.status.read, payroll.export, reliability.read, schedule.assist, shiftboard.approve, shiftboard.assign_emergency, shiftboard.claim, shiftboard.post, timeclock.punch, timeclock.review, users.privacy | Mounts the signed-in API |
+| `apps/api/src/routes/features.ts` | org | incidents.create, incidents.read, ops.chemical.record, ops.page_head_guard, ops.pool.close, ops.status.read, payroll.export, reliability.read, schedule.assist, shiftboard.approve, shiftboard.assign_emergency, shiftboard.claim, shiftboard.post, timeclock.punch, timeclock.review, users.privacy | Mounts the signed-in API. Taking an offer off the board: the person who posted it, or someone with the shift in their scope (`apps/api/src/routes/features.ts:291`) |
 | `apps/api/src/routes/fill.ts` | org | availability.self, schedule.assist, schedule.write, tenant.configure | |
 | `apps/api/src/routes/fleet.ts` | org | fleet.inspect, fleet.manage | |
 | `apps/api/src/routes/forecastEvents.ts` | org | schedule.write | |
