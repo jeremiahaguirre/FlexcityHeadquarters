@@ -9,7 +9,10 @@
 //   while a rebuilt schema, or a policy dropped by hand, gets everything applied again;
 // - otherwise runs in one transaction with a short lock_timeout, so it gives up a lock it can't get
 //   quickly instead of queueing (and making everyone queue behind it) while holding the others,
-//   and is retried with a growing pause.
+//   and is retried with a growing pause. A deadlock is retried the same way: Postgres has already
+//   rolled the whole transaction back. One comes from autovacuum: rls.sql's GRANT rewrites every
+//   table's pg_class row, ANALYZE of a busy table ("User") then waits to update that same row while
+//   holding its lock on the table, and the file's ALTER TABLE on it closes the circle.
 // --force applies every file whatever the record says.
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -19,6 +22,7 @@ import pg from 'pg';
 import { ownerUrl } from './owner-url.mjs';
 
 const LOCK_NOT_AVAILABLE = '55P03';
+const DEADLOCK = '40P01';
 
 const CATALOG = '(catalog)';
 
@@ -98,9 +102,10 @@ export async function applySqlFiles(client, files, opts = {}) {
         break;
       } catch (err) {
         await client.query('ROLLBACK').catch(() => undefined);
-        if (err?.code !== LOCK_NOT_AVAILABLE || attempt > retries) throw err;
+        if ((err?.code !== LOCK_NOT_AVAILABLE && err?.code !== DEADLOCK) || attempt > retries) throw err;
         const wait = Math.min(pauseMs * 2 ** (attempt - 1), 15_000);
-        log(`${file}: a table is busy (lock not granted within ${lockTimeoutMs} ms); retrying in ${wait} ms (${attempt}/${retries})`);
+        const why = err.code === DEADLOCK ? 'a deadlock with another session (rolled back)' : `lock not granted within ${lockTimeoutMs} ms`;
+        log(`${file}: a table is busy (${why}); retrying in ${wait} ms (${attempt}/${retries})`);
         await sleep(wait);
       }
     }

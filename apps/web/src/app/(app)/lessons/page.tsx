@@ -1,6 +1,7 @@
 'use client';
 
 import { AlertTriangle, Check, CloudOff, GraduationCap, RefreshCw, UserX, X } from 'lucide-react';
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card } from '@/components/ui/Card';
@@ -107,6 +108,11 @@ export default function LessonsPage() {
           </div>
         }
       />
+      {can('schedule.write') ? (
+        <p className="mb-4 text-small">
+          <Link href="/lessons/classes" className="font-semibold text-brand-text hover:underline">{t('lessonClasses.manageLink')}</Link>
+        </p>
+      ) : null}
       {offlineSince ? (
         <p role="status" className="mb-4 flex items-center gap-2 rounded-xl bg-warn-bg px-4 py-3 text-small text-ink">
           <CloudOff className="h-5 w-5 shrink-0 text-warn" aria-hidden="true" />

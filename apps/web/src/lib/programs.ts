@@ -12,6 +12,8 @@ export const PATTERNS: Record<string, number[]> = {
   weekend: [0, 6],
 };
 export const PAYMENT_METHODS = ['DEBIT', 'CREDIT', 'CASH', 'ON_ACCOUNT', 'COMPLIMENTARY'] as const;
+/** Complimentary and on-account sales need someone who manages the price list (SEC-28); others don't see them. */
+export const paymentMethodsFor = (canComp: boolean) => PAYMENT_METHODS.filter((m) => canComp || (m !== 'COMPLIMENTARY' && m !== 'ON_ACCOUNT'));
 
 export const money = (cents: number | null | undefined, lng: string) => (cents == null ? '—' : new Intl.NumberFormat(lng, { style: 'currency', currency: 'CAD' }).format(cents / 100));
 export const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
