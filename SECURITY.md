@@ -283,7 +283,7 @@ those the file names in `requirePermission(...)` or checks inline.
 | `apps/api/src/routes/loneWork.ts` | org | lonework.monitor, lonework.self | |
 | `apps/api/src/routes/marketing.ts` | anon | none | Enquiry form |
 | `apps/api/src/routes/members.ts` | org | fees.manage, lessons.plan, members.manage | |
-| `apps/api/src/routes/messages.ts` | org | messages.groups, messages.investigate, messages.use, tenant.configure | |
+| `apps/api/src/routes/messages.ts` | org | messages.groups, messages.investigate, messages.use, tenant.configure | A department's conversation follows the department: people who left it, or whose manager row was removed, are taken out (`apps/api/src/services/messaging/conversations.ts:269`) before every list, read, send, read receipt, file and push preview (`apps/api/src/services/messaging/conversations.ts:374`, `apps/api/src/services/messaging/conversations.ts:400`, `apps/api/src/services/messaging/conversations.ts:460`, `apps/api/src/services/messaging/conversations.ts:559`, `apps/api/src/services/messaging/conversations.ts:581`, `apps/api/src/services/messaging/conversations.ts:689`). A shift's conversation keeps the people who were on the shift; it goes read-only after the shift |
 | `apps/api/src/routes/mfaCodes.ts` | public (signed in) | none (own account) | 2.4 |
 | `apps/api/src/routes/notifications.ts` | org | none (own notifications) | Server-Sent Events |
 | `apps/api/src/routes/observability.ts` | anon | none | `/metrics` needs `METRICS_TOKEN`; client error reports |
