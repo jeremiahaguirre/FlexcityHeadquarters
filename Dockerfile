@@ -10,7 +10,7 @@
 # Base image pinned by digest: Node 26 (the version package.json requires), Debian bookworm slim.
 # Written straight into FROM (not through an ARG) so Dependabot's docker updates can read and bump it.
 
-FROM node:26.12.0-bookworm-slim@sha256:742a0fe7320e09e0321222b68165e6ac731d30470e7ea7f98f9bfc3a6e1034fe AS base
+FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS base
 # Prisma's schema engine (migrations, the migrate image) needs OpenSSL; ca-certificates for TLS to RDS,
 # Twilio and the rest. The API itself has no Prisma engine binary since Prisma 7 (queries go through pg).
 RUN dpkg -s openssl ca-certificates >/dev/null 2>&1 || (apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*)
