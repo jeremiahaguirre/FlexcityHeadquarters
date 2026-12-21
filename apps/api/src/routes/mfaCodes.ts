@@ -142,7 +142,7 @@ mfaCodeRouter.post(
       const used = await tx.mfaCode.updateMany({ where: { id: row.id, usedAt: null, attempts: { lt: MAX_ATTEMPTS }, expiresAt: { gt: now } }, data: { usedAt: now } });
       if (!used.count) return { ok: false, code: 'MFA_CODE_EXPIRED' };
       const raw = req.cookies?.[COOKIE] as string | undefined;
-      if (raw) await markReauthenticated(tx, raw, now, true);
+      if (raw) await markReauthenticated(tx, a.userId, raw, now, true);
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'mfa.code', entity: 'User', entityId: a.userId, after: { channel: row.channel } });
       return { ok: true, channel: row.channel };
     });

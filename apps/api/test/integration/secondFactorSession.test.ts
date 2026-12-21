@@ -29,7 +29,8 @@ vi.mock('../../src/services/auth/passkeys.js', async (importOriginal) => {
 
 const { createApp } = await import('../../src/app.js');
 const { resetLimits } = await import('../../src/auth/rateLimit.js');
-const { hashPassword, verifyAccessToken } = await import('../../src/auth/tokens.js');
+const { hashPassword, issueRefreshToken, verifyAccessToken } = await import('../../src/auth/tokens.js');
+const { COOKIE } = await import('../../src/routes/auth.js');
 const { forgetFeatures } = await import('../../src/services/platform/features.js');
 const { app: appDb, owner, seedTenant } = await import('./fixtures.js');
 
@@ -127,6 +128,37 @@ describe('organization sessions: the second factor lasts the session', () => {
     const after = await reload(cookie);
     expect(await mfaOf(after.token)).toBe(true);
     expect(await mfaOf((await reload(after.cookie)).token)).toBe(true);
+  });
+
+  it('confirming with someone else’s cookie marks nothing of theirs: code, passkey, first passkey and password (review of #172)', async () => {
+    const other = await owner.user.create({ data: { tenantId: t.tenant.id, roles: ['HR_ADMIN'], employmentStatus: 'FULL_TIME', firstName: 'Other', lastName: 'Person', email: `other-${randomBytes(4).toString('hex')}@mfasession.test`, passwordHash: 'x' } });
+    const signedIn = new Date(Date.now() - 30 * 60_000);
+    const theirs = `${COOKIE}=${await issueRefreshToken(owner as never, t.tenant.id, other.id, undefined, signedIn, null)}`;
+    const untouched = async (what: string) => {
+      const row = await owner.refreshToken.findFirstOrThrow({ where: { userId: other.id, revokedAt: null } });
+      expect([what, row.mfaAt, row.passkeyAt, row.authenticatedAt.getTime()]).toEqual([what, null, null, signedIn.getTime()]);
+    };
+    // Each time, the caller's own confirmation still counts, on the answer's token.
+    const { token } = await signIn();
+    expect((await as(token).post('/api/auth/mfa/code', { channel: 'email' })).status).toBe(202);
+    const mail = await owner.emailOutbox.findFirstOrThrow({ where: { tenantId: t.tenant.id, template: 'mfa_code', toEmail: EMAIL }, orderBy: { createdAt: 'desc' } });
+    const code = await as(token, theirs).post('/api/auth/mfa/code/verify', { code: (mail.params as { code: string }).code });
+    expect([code.status, await mfaOf(code.body.accessToken)]).toEqual([200, true]);
+    await untouched('code');
+
+    const added = await enrol(token, theirs);
+    expect([added.status, await mfaOf(added.body.accessToken)]).toEqual([201, true]);
+    await untouched('first passkey');
+
+    const pk = await owner.passkey.findFirstOrThrow({ where: { userId: hrId } });
+    const up = await as(token, theirs).post('/api/auth/step-up', { challengeId: randomUUID(), response: { id: pk.credentialId, who: { userId: hrId } } });
+    expect([up.status, await mfaOf(up.body.accessToken)]).toEqual([200, true]);
+    await untouched('passkey');
+
+    expect((await as(token, theirs).post('/api/auth/step-up', { password: PASSWORD })).status).toBe(200);
+    await untouched('password');
+    // What their browser gets next: still a password-only session.
+    expect(await mfaOf((await reload(theirs)).token)).toBe(false);
   });
 
   it('a new password sign-in starts without it, and confirming with the password doesn’t give it', async () => {

@@ -1,5 +1,5 @@
 /**
- * Every city staff role signs in with a passkey (Jeremiah's decision, D-38), and passkey resets
+ * Every city staff role signs in with a passkey (the owner's decision, D-38), and passkey resets
  * (D-35): who can send one, and what using it does.
  */
 import request from 'supertest';
@@ -162,6 +162,30 @@ describe('passkey resets (D-35)', () => {
     expect(refreshed.status).toBe(200);
     expect((await as(refreshed.body.accessToken).post('/api/me/passkeys/options', {})).status).toBe(200);
     expect((await as(refreshed.body.accessToken).post('/api/auth/passkey-reset', { token: other })).body.code).toBe('RESET_LINK_INVALID');
+  });
+
+  it('links sent at the same moment: only one is left to use (review of #172)', async () => {
+    const hr = as(await hrTok());
+    await owner.authToken.deleteMany({ where: { userId: id.lost, purpose: 'PASSKEY_RESET' } });
+    const sent = await Promise.all(Array.from({ length: 4 }, () => hr.post(`/api/users/${id.lost}/passkey-reset`)));
+    expect(sent.map((r) => r.status)).toEqual([202, 202, 202, 202]);
+    expect(await owner.authToken.count({ where: { userId: id.lost, purpose: 'PASSKEY_RESET' } })).toBe(4);
+    expect(await owner.authToken.count({ where: { userId: id.lost, purpose: 'PASSKEY_RESET', usedAt: null } })).toBe(1);
+  });
+
+  it('with someone else’s cookie: their session isn’t marked as confirmed (review of #172)', async () => {
+    await as(await hrTok()).post(`/api/users/${id.lost}/passkey-reset`);
+    const token = await link('lost');
+    // A password-only session of another person, who has no passkey.
+    const theirs = await issueRefreshToken(owner as never, t.tenant.id, id.other!, undefined, new Date(), null);
+    const used = await request(server).post('/api/auth/passkey-reset').set('x-tenant-subdomain', SUB).set('Cookie', `${COOKIE}=${theirs}`).auth(await tok('lost', ['STAFF']), { type: 'bearer' }).send({ token });
+    // The caller's own reset still works…
+    expect(used.status).toBe(200);
+    expect((await as(used.body.accessToken).post('/api/me/passkeys/options', {})).status).toBe(200);
+    // …and the other person's session still has to confirm with a code first.
+    const refreshed = await request(server).post('/api/auth/refresh').set('x-tenant-subdomain', SUB).set('Cookie', `${COOKIE}=${theirs}`);
+    expect(refreshed.status).toBe(200);
+    expect((await as(refreshed.body.accessToken).post('/api/me/passkeys/options', {})).body.code).toBe('MFA_CODE_FIRST');
   });
 
   it('works while the organization is suspended for billing (review of #172)', async () => {
