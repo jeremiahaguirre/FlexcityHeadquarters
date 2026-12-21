@@ -3,6 +3,7 @@
  * accounts that rule protects and for custom-role administrators; everyone else's are kept.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { issueAuthToken } from '../../src/auth/authTokens.js';
 import { issueRefreshToken, rotateRefreshToken } from '../../src/auth/tokens.js';
 import { withTenant } from '../../src/lib/db.js';
 import { applyRetention } from '../../src/services/privacy/retention.js';
@@ -33,6 +34,8 @@ beforeAll(async () => {
   await owner.user.update({ where: { id: id.away! }, data: { status: 'INACTIVE' } });
   // A session the pre-rule link may have opened.
   hrSession = await issueRefreshToken(owner as never, t.tenant.id, id.hr!, undefined, new Date(), new Date(), 'weak');
+  // And its hand-off code, not used yet.
+  await issueAuthToken(owner as never, t.tenant.id, id.hr!, 'SSO', { ssoStrength: 'weak' });
   const role = await owner.customRole.create({ data: { tenantId: t.tenant.id, name: 'City admin', permissions: ['users.read', 'users.write'] } });
   await owner.userCustomRole.create({ data: { tenantId: t.tenant.id, userId: id.admin!, customRoleId: role.id } });
 });
@@ -60,6 +63,9 @@ describe('single sign-on links made before the linking rule (SEC-06 follow-up)',
   it('ends the sessions the cleared link may have opened (review of #169)', async () => {
     expect(await withTenant(t.tenant.id, (tx) => rotateRefreshToken(tx, hrSession), { prisma: appDb })).toBeNull();
     expect((await owner.user.findUniqueOrThrow({ where: { id: id.hr! }, select: { sessionsVersion: true } })).sessionsVersion).toBeGreaterThan(0);
+    const codes = await owner.authToken.findMany({ where: { userId: id.hr!, purpose: 'SSO' }, select: { usedAt: true } });
+    expect(codes).toHaveLength(1);
+    expect(codes[0]!.usedAt).not.toBeNull();
   });
 
   it('audits each removal and tells the person and the HR administrators', async () => {

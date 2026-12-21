@@ -18,10 +18,9 @@
 import type { AccessRole } from '../../generated/prisma/client.js';
 import { ADMIN_LEVEL, accessOf, isAdminLevel } from '../../auth/middleware.js';
 import { permissionsFor } from '../../auth/permissions.js';
-import { lockSessions } from '../../auth/tokens.js';
+import { endAllSignIns } from '../../auth/endSignIns.js';
 import { audit, type Tx } from '../../lib/db.js';
 import { notify, usersWithPermission } from '../notifications/notifier.js';
-import { forgetSessions } from '../people/customRoles.js';
 import { mustLinkFirst } from './sso.js';
 
 export async function clearPreRuleSsoLinks(tx: Tx, tenantId: string, now = new Date()): Promise<number> {
@@ -37,14 +36,11 @@ export async function clearPreRuleSsoLinks(tx: Tx, tenantId: string, now = new D
       await tx.user.updateMany({ where: { id: u.id, ssoLinkCheckedAt: null }, data: { ssoLinkCheckedAt: now } });
       continue;
     }
-    await lockSessions(tx, u.id, 'end');
-    const done = await tx.user.updateMany({ where: { id: u.id, ssoLinkCheckedAt: null, ssoSubject: { not: null } }, data: { ssoSubject: null, sessionsVersion: { increment: 1 } } });
+    // Every session the link may have opened ends with it, and unused sign-in links.
+    await endAllSignIns(tx, u.id);
+    const done = await tx.user.updateMany({ where: { id: u.id, ssoLinkCheckedAt: null, ssoSubject: { not: null } }, data: { ssoSubject: null } });
     if (!done.count) continue;
     cleared++;
-    // Every session ends (refreshes in progress too, under the lock; access tokens through the version), and unused links.
-    await tx.refreshToken.updateMany({ where: { userId: u.id, revokedAt: null }, data: { revokedAt: new Date() } });
-    await tx.authToken.updateMany({ where: { userId: u.id, usedAt: null }, data: { usedAt: new Date() } });
-    await forgetSessions(u.id, tx);
     await audit(tx, { tenantId, actorId: null, action: 'auth.sso.link_cleared', entity: 'User', entityId: u.id, after: { reason: why } });
     const hr = await usersWithPermission(tx, tenantId, 'users.write', [u.id]);
     await notify(tx, tenantId, [

@@ -27,6 +27,7 @@ import { safeNext } from '../../lib/safeNext.js';
 import { keys, tenantKekId } from '../../routes/context.js';
 import { open, seal } from '../crypto/envelope.js';
 import { ADMIN_LEVEL, accessOf, needsPasskey, ssoNeedsPasskey } from '../../auth/middleware.js';
+import { endAllSignIns } from '../../auth/endSignIns.js';
 import type { SsoStrength } from '../../auth/tokens.js';
 
 export const STATE_COOKIE = 'fc_sso';
@@ -404,6 +405,11 @@ export async function finishSso(tenantId: string, sub: string, p: State['p'], ra
     // Whoever controls the provider can assert any email (SEC-06): an administrator's account is
     // linked only from their own recent sign-in with a second factor, never by the provider's word.
     if (!linked && mustLinkFirst(user.roles) && st.lu !== user.id) return { refused: 'SSO_LINK_FIRST', userId: user.id };
+    // Replacing an unchecked link ends what it may have opened, as the daily run would have: once stamped, that run skips the account.
+    if (!linked && user.ssoSubject) {
+      await endAllSignIns(tx, user.id);
+      await audit(tx, { tenantId, actorId: user.id, action: 'auth.sso.link_cleared', entity: 'User', entityId: user.id, after: { reason: 'linked_again' } });
+    }
     if (!linked) await tx.user.update({ where: { id: user.id }, data: { ssoSubject: who.subject, ssoLinkCheckedAt: new Date() } });
     await tx.ssoConnection.update({ where: { id: c.id }, data: { lastUsedAt: new Date() } });
     const { mfa, passkeyRequired, strength } = factor;
