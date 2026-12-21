@@ -12,6 +12,7 @@ import { audit, withTenant } from '../lib/db.js';
 import { HttpError, conflict, notFound } from '../lib/errors.js';
 import { assertMayTake, assertNotOwnSale } from '../services/programs/sales.js';
 import { ageInMonths, fitsAge } from '../services/programs/levels.js';
+import { NOBODY, lockSpots, promoteNext } from '../services/programs/waitlist.js';
 import { setView } from './programs.js';
 import { h } from './context.js';
 import { shiftInScope } from '../services/people/scope.js';
@@ -299,7 +300,7 @@ membersRouter.post(
   }),
 );
 
-/** Cancel a registration (refunding it if paid); the first person waiting gets the spot. */
+/** Cancel a registration (refunding it if paid); the first in line gets the spot (services/programs/waitlist.ts). */
 membersRouter.post(
   '/registrations/:id/cancel',
   requirePermission('members.manage'),
@@ -309,8 +310,11 @@ membersRouter.post(
       .object({ refund: z.boolean().default(true), reason: z.string().trim().min(5).max(300).optional() })
       .refine((x) => !x.refund || !!x.reason, { message: 'Say why the money is given back.', path: ['reason'] })
       .parse(req.body ?? {});
-    const promoted = await withTenant(a.tenantId, async (tx) => {
+    const next = await withTenant(a.tenantId, async (tx) => {
       const id = uuid.parse(req.params.id);
+      const set = await tx.lessonEnrollment.findUnique({ where: { id }, select: { classId: true } });
+      if (!set) throw notFound('Registration');
+      await lockSpots(tx, set.classId);
       // The same lock as taking payment (signup.ts): a payment can't land between the seller check
       // and the refund, and two cancels can't both promote someone from the waitlist.
       await tx.$queryRaw`SELECT "id" FROM "LessonEnrollment" WHERE "id" = ${id}::uuid FOR UPDATE`;
@@ -322,15 +326,11 @@ membersRouter.post(
       await tx.lessonEnrollment.update({ where: { id: e.id }, data: { status: 'CANCELLED', active: false } });
       if (refund) await tx.sale.updateMany({ where: { enrollmentId: e.id, refundedAt: null }, data: { refundedAt: new Date(), refundedById: a.userId } });
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'registration.cancel', entity: 'LessonEnrollment', entityId: e.id, after: { refund, reason: reason ?? null } });
-      if (e.status !== 'ENROLLED') return null;
-      const next = await tx.lessonEnrollment.findFirst({ where: { classId: e.classId, status: 'WAITLISTED' }, orderBy: { createdAt: 'asc' } });
-      if (!next) return null;
-      await tx.lessonEnrollment.update({ where: { id: next.id }, data: { status: 'ENROLLED', active: true } });
-      await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'registration.promote', entity: 'LessonEnrollment', entityId: next.id });
-      return { id: next.id, swimmerName: next.swimmerName, householdId: next.householdId };
+      return e.status === 'ENROLLED' ? promoteNext(tx, a.tenantId, e.classId, a.userId) : NOBODY;
     });
-    // Member services call the family and take payment for the promoted spot.
-    res.json({ ok: true, promoted });
+    // Member services call the family and take payment for a promoted registration; a request to
+    // add a guardian that got the spot is only decided, so it's named apart.
+    res.json({ ok: true, ...next });
   }),
 );
 

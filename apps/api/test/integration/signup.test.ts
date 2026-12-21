@@ -207,9 +207,9 @@ describe('a child already registered: a request to add a guardian, never a secon
     expect(new Set(family.map((m) => m.householdId)).size).toBe(1);
     expect(family.find((m) => m.email === 'stranger@example.net')?.role).toBe('GUARDIAN');
     expect(await mail('stranger@example.net')).toContain('signup_guardian_approved');
-    // The link works once; the spot stays held for its 14 days, as a registration's would.
+    // The link works once; the child has their own spot, so the one the request held is free again.
     expect((await pub2.get(`/api/public/guardian-requests/${token}`)).status).toBe(404);
-    expect(await spots()).toBe(before);
+    expect(await spots()).toBe(before + 1);
     expect(await lea()).toBe(1);
   });
 
@@ -248,6 +248,171 @@ describe('a child already registered: a request to add a guardian, never a secon
     expect(await spots()).toBe(before);
     await withTenant(t2.tenant.id, (tx) => applyRetention(tx), { prisma: appDb });
     expect(await owner.guardianRequest.count({ where: { tenantId: t2.tenant.id, email: 'stranger4@example.net' } })).toBe(0);
+  });
+});
+
+describe('requests to add a guardian and the waitlist (second review of #171)', () => {
+  /** A city of its own (sign-ups are limited per city), with a campaign to put sets in. */
+  const city = async (sub: string) => {
+    const c = await seedTenant(sub, 0);
+    const tenantId = c.tenant.id;
+    const u = await owner.user.create({ data: { tenantId, roles: ['FRONT_DESK'], employmentStatus: 'PART_TIME', firstName: 'D', lastName: 'Three', email: `desk@${sub}.test` } });
+    const token = await signAccessToken({ sub: u.id, tid: tenantId, roles: ['FRONT_DESK'], aat: Math.floor(Date.now() / 1000) });
+    const call = (r: request.Test) => r.set('x-tenant-subdomain', sub);
+    const staffPost = (p: string, b: object = {}) => call(request(server).post(p)).auth(token, { type: 'bearer' }).send(b);
+    expect((await call(request(server).put('/api/signup/settings')).auth(token, { type: 'bearer' }).send({ enabled: true, terms: 'Follow staff instructions.', payment: 'Pay at the front desk.' })).status).toBe(200);
+    const campaign = await owner.lessonCampaign.create({ data: { tenantId, name: 'Summer lessons', startsOn: new Date(inDays(-40)), endsOn: new Date(inDays(80)), status: 'PUBLISHED', createdById: u.id } });
+    const listed = async () => ((await call(request(server).get('/api/public/signup'))).body.programs as Array<{ sets: Array<{ id: string; spotsLeft: number }> }>).flatMap((p) => p.sets);
+    return {
+      tenantId,
+      deskId: u.id,
+      staffPost,
+      listed,
+      set: async (name: string, maxSwimmers: number) =>
+        (await owner.lessonClass.create({ data: { tenantId, campaignId: campaign.id, facilityId: c.facility.id, positionId: c.position.id, name, dayOfWeek: 6, daysOfWeek: [6], startMinute: 600, endMinute: 630, startsOn: new Date(inDays(-10)), endsOn: new Date(inDays(62)), maxSwimmers, minAgeMonths: 36, maxAgeMonths: 72, priceCents: 9500, published: true } })).id,
+      spots: async (id: string) => (await listed()).find((s) => s.id === id)?.spotsLeft,
+      signUp: (id: string, child: string, email: string) =>
+        call(request(server).post('/api/public/registrations')).send(form({ setId: id, guardian: { firstName: 'Sam', lastName: 'Roy', email, phone: '250-555-0100' }, participant: { firstName: child, lastName: 'Tremblay', dateOfBirth: yearsAgo(4.5) } })),
+      cancel: async (id: string, child: string) => {
+        const e = await owner.lessonEnrollment.findFirstOrThrow({ where: { classId: id, swimmerName: `${child} Tremblay`, status: { not: 'CANCELLED' } } });
+        return staffPost(`/api/registrations/${e.id}/cancel`, { refund: true, reason: 'Family moved away' });
+      },
+      requests: async () => (await call(request(server).get('/api/guardian-requests')).auth(token, { type: 'bearer' })).body as Array<{ id: string; email: string; familyRefused: boolean }>,
+      familyAnswers: async (email: string, approve: boolean) => {
+        const notice = await owner.emailOutbox.findFirstOrThrow({ where: { tenantId, toEmail: email, template: 'signup_guardian_request' }, orderBy: { createdAt: 'desc' } });
+        const link = new URL(String((notice.params as { link: string }).link)).searchParams.get('token')!;
+        return call(request(server).post(`/api/public/guardian-requests/${link}`)).send({ approve });
+      },
+    };
+  };
+
+  it('a freed spot goes to the first in line, a request as a registration would, so the spots left tell nothing', async () => {
+    const c = await city('waitline');
+    const [hit, miss] = [await c.set('Hit', 1), await c.set('Miss', 1)];
+    for (const [id, name] of [[hit, 'Léa'], [miss, 'Nobody']] as const) {
+      expect((await c.signUp(id, 'Léa', 'family@example.ca')).body.status).toBe('ENROLLED');
+      expect((await c.signUp(id, name, 'stranger@example.net')).body.status).toBe('WAITLISTED');
+      expect((await c.signUp(id, 'Later', 'later@example.org')).body.status).toBe('WAITLISTED');
+    }
+    const a = await c.cancel(hit, 'Léa');
+    const b = await c.cancel(miss, 'Léa');
+    expect([await c.spots(hit), await c.spots(miss)]).toEqual([0, 0]);
+    // Staff are told to call a family for payment only for a registration, never for a request.
+    expect(a.body).toMatchObject({ promoted: null, heldByRequest: { requester: 'Sam Roy', participant: 'Léa Tremblay' } });
+    expect(b.body).toMatchObject({ promoted: { swimmerName: 'Nobody Tremblay' }, heldByRequest: null });
+    // Deciding the request frees that spot for the next in line, still without showing one free.
+    const [r] = await c.requests();
+    expect((await c.staffPost(`/api/guardian-requests/${r!.id}/reject`)).body).toMatchObject({ promoted: { swimmerName: 'Later Tremblay' }, heldByRequest: null });
+    expect(await c.spots(hit)).toBe(0);
+  });
+
+  it('whoever signed up first goes first; two spots freed at once go to two in line', async () => {
+    const c = await city('waitorder');
+    const one = await c.set('One', 1);
+    await c.signUp(one, 'Léa', 'family@example.ca');
+    await c.signUp(one, 'Early', 'early@example.org');
+    await c.signUp(one, 'Léa', 'stranger@example.net');
+    expect((await c.cancel(one, 'Léa')).body).toMatchObject({ promoted: { swimmerName: 'Early Tremblay' }, heldByRequest: null });
+    const two = await c.set('Two', 2);
+    await c.signUp(two, 'Léa', 'family@example.ca');
+    await c.signUp(two, 'Noé', 'family@example.ca');
+    await c.signUp(two, 'Léa', 'stranger@example.net');
+    await c.signUp(two, 'Later', 'later@example.org');
+    const both = await Promise.all([c.cancel(two, 'Léa'), c.cancel(two, 'Noé')]);
+    expect(both.map((x) => x.status)).toEqual([200, 200]);
+    expect(both.filter((x) => x.body.promoted)).toHaveLength(1);
+    expect(both.filter((x) => x.body.heldByRequest)).toHaveLength(1);
+    expect(await c.spots(two)).toBe(0);
+  });
+
+  it('a spot being given away elsewhere is waited for, so nobody is moved in twice', async () => {
+    const c = await city('waitlock');
+    const id = await c.set('Two', 2);
+    for (const child of ['Léa', 'Noé', 'First', 'Second']) await c.signUp(id, child, 'family@example.ca');
+    // Another desk has moved the first in line in, and hasn't finished yet.
+    let cancelled!: ReturnType<typeof c.cancel>;
+    await owner.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "LessonClass" WHERE "id" = ${id}::uuid FOR NO KEY UPDATE`;
+      await tx.lessonEnrollment.updateMany({ where: { classId: id, swimmerName: 'First Tremblay' }, data: { status: 'ENROLLED', active: true } });
+      cancelled = c.cancel(id, 'Léa');
+      void cancelled.catch(() => undefined);
+      await new Promise((done) => setTimeout(done, 600));
+    });
+    expect((await cancelled).body).toMatchObject({ promoted: { swimmerName: 'Second Tremblay' } });
+  });
+
+  it('a request the family refused keeps its place in line until member services free it', async () => {
+    const c = await city('waitrefused');
+    const id = await c.set('One', 1);
+    await c.signUp(id, 'Léa', 'family@example.ca');
+    await c.signUp(id, 'Léa', 'stranger@example.net');
+    expect((await c.familyAnswers('family@example.ca', false)).body).toEqual({ ok: true });
+    expect((await c.cancel(id, 'Léa')).body).toMatchObject({ promoted: null, heldByRequest: { requester: 'Sam Roy' } });
+    expect(await c.spots(id)).toBe(0);
+    const [r] = await c.requests();
+    expect(r).toMatchObject({ email: 'stranger@example.net', familyRefused: true });
+    expect((await c.staffPost(`/api/guardian-requests/${r!.id}/approve`)).body.code).toBe('ALREADY_DECIDED');
+    expect((await c.staffPost(`/api/guardian-requests/${r!.id}/reject`)).status).toBe(200);
+    expect(await c.spots(id)).toBe(1);
+    expect(await c.requests()).toEqual([]);
+    expect((await c.staffPost(`/api/guardian-requests/${r!.id}/reject`)).body.code).toBe('ALREADY_DECIDED');
+  });
+
+  it('a set past its last day isn’t listed and takes no sign-ups, though its campaign goes on', async () => {
+    const c = await city('endedset');
+    const [id, other] = [await c.set('Ending', 5), await c.set('Going on', 5)];
+    await c.signUp(id, 'Léa', 'family@example.ca');
+    await c.signUp(id, 'Léa', 'stranger@example.net');
+    const endsOn = async (day: string) => {
+      await owner.lessonClass.update({ where: { id }, data: { endsOn: new Date(day) } });
+      await owner.guardianRequest.updateMany({ where: { classId: id }, data: { holdUntil: new Date(new Date(day).getTime() + 86_400_000) } });
+    };
+    // Its last day: still listed, and the request still holds its spot.
+    await endsOn(inDays(0));
+    expect(await c.spots(id)).toBe(3);
+    // The day after, the hold is over: nothing shows the spot coming back.
+    await endsOn(inDays(-1));
+    expect((await c.listed()).map((s) => s.id)).toEqual([other]);
+    const late = await c.signUp(id, 'Nobody', 'stranger2@example.net');
+    expect(late.status).toBe(409);
+    expect(late.body.code).toBe('REGISTRATION_CLOSED');
+  });
+
+  it('an approved request frees the spot it held: the child has one, not two', async () => {
+    const c = await city('approvedreq');
+    const id = await c.set('Five', 5);
+    await c.signUp(id, 'Léa', 'family@example.ca');
+    await c.signUp(id, 'Léa', 'parent2@example.net');
+    expect(await c.spots(id)).toBe(3);
+    const [r] = await c.requests();
+    expect((await c.staffPost(`/api/guardian-requests/${r!.id}/approve`)).body).toMatchObject({ promoted: null, heldByRequest: null });
+    expect(await c.spots(id)).toBe(4);
+  });
+
+  it('the family approving moves the next in line in, and member services are told who to call', async () => {
+    const c = await city('approvedline');
+    const id = await c.set('Two', 2);
+    await c.signUp(id, 'Léa', 'family@example.ca');
+    await c.signUp(id, 'Léa', 'parent2@example.net');
+    expect((await c.signUp(id, 'Later', 'later@example.org')).body.status).toBe('WAITLISTED');
+    // The family's answer never names another family.
+    expect((await c.familyAnswers('family@example.ca', true)).body).toEqual({ ok: true });
+    const later = await owner.lessonEnrollment.findFirstOrThrow({ where: { classId: id, swimmerName: 'Later Tremblay' } });
+    expect(later).toMatchObject({ status: 'ENROLLED', active: true });
+    expect(await c.spots(id)).toBe(0);
+    expect(await owner.notification.findMany({ where: { tenantId: c.tenantId, type: 'waitlist_promoted' }, select: { userId: true, params: true, link: true } })).toEqual([{ userId: c.deskId, params: { name: 'Later Tremblay', set: 'Two' }, link: `/members?id=${later.householdId}` }]);
+  });
+
+  it('a spot staff gave away at the desk isn’t given again when the request holding it is decided', async () => {
+    const c = await city('deskspot');
+    const id = await c.set('Two', 2);
+    await c.signUp(id, 'Léa', 'family@example.ca');
+    await c.signUp(id, 'Léa', 'stranger@example.net');
+    await c.signUp(id, 'Later', 'later@example.org');
+    await owner.lessonEnrollment.create({ data: { tenantId: c.tenantId, classId: id, swimmerName: 'Desk Swimmer', status: 'ENROLLED', active: true } });
+    const [r] = await c.requests();
+    expect((await c.staffPost(`/api/guardian-requests/${r!.id}/reject`)).body).toMatchObject({ promoted: null, heldByRequest: null });
+    expect(await owner.lessonEnrollment.count({ where: { classId: id, status: 'ENROLLED' } })).toBe(2);
   });
 });
 

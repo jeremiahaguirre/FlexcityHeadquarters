@@ -177,6 +177,17 @@ function FamilySearch() {
   );
 }
 
+/** Who got a freed spot: a waitlisted family to call for payment, or a request to add a guardian, only to decide. */
+interface NextInLine { promoted?: { swimmerName: string } | null; heldByRequest?: { requester: string; participant: string } | null }
+function useTellNext() {
+  const { t } = useTranslation();
+  const toast = useToast();
+  return (r: NextInLine | undefined) => {
+    if (r?.promoted) toast(t('members.promoted', { name: r.promoted.swimmerName }), 'ok');
+    if (r?.heldByRequest) toast(t('members.heldByRequest', { name: r.heldByRequest.requester, participant: r.heldByRequest.participant }), 'ok');
+  };
+}
+
 /**
  * Someone signed up a child who is already registered, with an address not on the family's file
  * (SEC-27): no second registration. Member services approve or reject adding them as a guardian;
@@ -184,11 +195,15 @@ function FamilySearch() {
  */
 function GuardianRequests() {
   const { t, i18n } = useTranslation();
-  const q = useQuery<Array<{ id: string; reference: string; requester: string; email: string; phone: string; participant: string; set: string; householdId: string; createdAt: string }>>('/api/guardian-requests');
+  const q = useQuery<Array<{ id: string; reference: string; requester: string; email: string; phone: string; participant: string; set: string; householdId: string; familyRefused: boolean; createdAt: string }>>('/api/guardian-requests');
   const { run, busy } = useAction();
+  const tellNext = useTellNext();
   if (!q.data || !q.data.length) return null;
   const decide = (id: string, decision: 'approve' | 'reject') =>
-    void run(`${decision}-${id}`, () => api(`/api/guardian-requests/${id}/${decision}`, { method: 'POST' }), t(decision === 'approve' ? 'members.guardianApproved' : 'members.guardianRejected')).then(() => q.reload());
+    void run(`${decision}-${id}`, () => api<NextInLine>(`/api/guardian-requests/${id}/${decision}`, { method: 'POST' }), t(decision === 'approve' ? 'members.guardianApproved' : 'members.guardianRejected')).then((r) => {
+      tellNext(r);
+      return q.reload();
+    });
   return (
     <Card>
       <CardHeader title={t('members.guardianRequests', { count: q.data.length })} description={t('members.guardianRequestsHelp')} />
@@ -199,10 +214,11 @@ function GuardianRequests() {
               <Link href={`/members?id=${r.householdId}`} className="min-w-0 hover:underline">
                 <span className="font-semibold">{t('members.guardianFor', { name: r.requester, participant: r.participant })}</span>
                 <span className="block text-caption text-muted">{r.set} · {r.reference} · {r.email} · {r.phone} · {dateFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(r.createdAt))}</span>
+                {r.familyRefused ? <span className="block text-caption text-warn">{t('members.guardianFamilyRefused')}</span> : null}
               </Link>
               <span className="flex gap-2">
-                <Button size="sm" loading={busy === `approve-${r.id}`} onClick={() => decide(r.id, 'approve')}>{t('members.guardianApprove')}</Button>
-                <Button size="sm" variant="ghost" loading={busy === `reject-${r.id}`} onClick={() => decide(r.id, 'reject')}>{t('members.guardianReject')}</Button>
+                {r.familyRefused ? null : <Button size="sm" loading={busy === `approve-${r.id}`} onClick={() => decide(r.id, 'approve')}>{t('members.guardianApprove')}</Button>}
+                <Button size="sm" variant="ghost" loading={busy === `reject-${r.id}`} onClick={() => decide(r.id, 'reject')}>{t(r.familyRefused ? 'members.guardianFreeSpot' : 'members.guardianReject')}</Button>
               </span>
             </li>
           ))}
@@ -247,6 +263,7 @@ function FamilyView({ id }: { id: string }) {
   const [moneyBack, setMoneyBack] = useState<{ kind: 'refund' | 'cancel'; id: string } | null>(null);
   const lng = i18n.language;
   const toast = useToast();
+  const tellNext = useTellNext();
   const fam = useQuery<Family>(`/api/households/${id}`);
   const fees = useQuery<Fee[]>('/api/fees');
   const { run, busy } = useAction();
@@ -390,12 +407,12 @@ function FamilyView({ id }: { id: string }) {
             ev.preventDefault();
             const reason = String(new FormData(ev.currentTarget).get('reason') ?? '').trim();
             const m = moneyBack!;
-            const go = (): Promise<{ promoted?: { swimmerName: string } | null }> =>
+            const go = (): Promise<NextInLine> =>
               m.kind === 'cancel' ? api(`/api/registrations/${m.id}/cancel`, { method: 'POST', body: { refund: true, reason } }) : api(`/api/sales/${m.id}/refund`, { method: 'POST', body: { reason } });
             void run('moneyBack', go, m.kind === 'cancel' ? t('members.cancelled') : t('members.refundDone')).then(async (r) => {
               if (r === undefined) return;
               setMoneyBack(null);
-              if (r?.promoted) toast(t('members.promoted', { name: r.promoted.swimmerName }), 'ok');
+              tellNext(r);
               await fam.reload();
             });
           }}
