@@ -171,12 +171,13 @@ export const epochSeconds = (d: Date = new Date()) => Math.floor(d.getTime() / 1
 /**
  * Marks the session behind this refresh token as just re-authenticated (step-up), only when it is
  * `userId`'s own: the cookie and the access token of a request can belong to different people, and
- * proving who you are says nothing about someone else's session (review of #172).
+ * proving who you are says nothing about someone else's session (review of #172). The stored row
+ * decides: with no cookie, or one that isn't theirs, there is no such row and nothing is marked.
  * `mfa`: it was done with a passkey or a one-time code, so the session now has a second factor.
  * `passkey`: it was a passkey, which also settles what single sign-on didn't prove (ssoStrength).
  */
-export async function markReauthenticated(tx: Tx, userId: string, raw: string, at: Date = new Date(), mfa = false, passkey = false): Promise<void> {
-  const existing = await tx.refreshToken.findUnique({ where: { tokenHash: sha256(raw), userId } });
+export async function markReauthenticated(tx: Tx, userId: string, raw: string | undefined, at: Date = new Date(), mfa = false, passkey = false): Promise<void> {
+  const existing = await tx.refreshToken.findUnique({ where: { tokenHash: sha256(raw ?? ''), userId } });
   if (existing) {
     // Waits for a refresh rotating this family right now, so the token it issues is marked too
     // (the update below then sees it); without this the mark could land only on the revoked one.

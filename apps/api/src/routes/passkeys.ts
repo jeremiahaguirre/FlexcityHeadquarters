@@ -118,7 +118,7 @@ passkeyAuthRouter.post(
     }
     const usedPasskey = !('password' in body);
     const raw = req.cookies?.[COOKIE] as string | undefined;
-    if (raw) await withTenant(a.tenantId, (tx) => markReauthenticated(tx, a.userId, raw, new Date(), usedPasskey, usedPasskey));
+    await withTenant(a.tenantId, (tx) => markReauthenticated(tx, a.userId, raw, new Date(), usedPasskey, usedPasskey));
     // A password step-up doesn't settle what single sign-on didn't prove; the token keeps it (so does the refresh row).
     res.json({ accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: a.mfa || usedPasskey, ...(usedPasskey || a.passkey ? { pk: true } : {}), ...(!usedPasskey && a.ssoStrength ? { sso: a.ssoStrength } : {}), sv: a.sessionsVersion }) });
   }),
@@ -210,7 +210,7 @@ const addPasskey = h(async (req, res) => {
   // Setting up a first passkey with the device's lock counts as the second factor.
   if (a.mfaPending) {
     const raw = req.cookies?.[COOKIE] as string | undefined;
-    if (raw) await withTenant(a.tenantId, (tx) => markReauthenticated(tx, a.userId, raw, new Date(), true, true));
+    await withTenant(a.tenantId, (tx) => markReauthenticated(tx, a.userId, raw, new Date(), true, true));
     const accessToken = await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: true, pk: true, sv: a.sessionsVersion });
     return void res.status(201).json({ id: p.id, name: p.name, accessToken });
   }
