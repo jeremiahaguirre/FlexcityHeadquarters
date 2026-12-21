@@ -49,16 +49,23 @@ case "$ref" in
   merge/stack-*) echo "vercel-ignore: $ref is a CI-only stack branch: skipping the preview build"; exit 0 ;;
 esac
 
-# The merge base with main: from a local main or origin/main if the clone has one, else fetched.
+# The merge base with main: from a local origin/main or main if the clone has one, else fetched. A
+# base equal to HEAD is "can't tell": in a shallow clone it means the branch was compared with itself.
+merge_base() { # merge_base <commit>: prints the merge base with HEAD, or nothing
+  local b; b=$(git merge-base HEAD "$1" 2>/dev/null) || return 0
+  [ "$b" = "$(git rev-parse HEAD)" ] || printf '%s' "$b"
+}
 base=""
-for m in origin/main main; do
-  base=$(git merge-base HEAD "$m" 2>/dev/null) && break
+for m in refs/remotes/origin/main refs/heads/main; do
+  base=$(merge_base "$m"); [ -n "$base" ] && break
 done
-if [ -z "$base" ] && git fetch --quiet --no-tags --depth=200 origin main 2>/dev/null; then
-  base=$(git merge-base HEAD FETCH_HEAD 2>/dev/null || true)
-  if [ -z "$base" ]; then
-    git fetch --quiet --no-tags --deepen=200 origin 2>/dev/null
-    base=$(git merge-base HEAD FETCH_HEAD 2>/dev/null || true)
+# Both fetches name their branch: a bare fetch only updates what the clone was made with, which in a
+# single-branch clone is this branch itself.
+if [ -z "$base" ] && git fetch --quiet --no-tags --depth=200 -- origin +refs/heads/main:refs/remotes/origin/main 2>/dev/null; then
+  base=$(merge_base refs/remotes/origin/main)
+  if [ -z "$base" ] && [ -n "$ref" ]; then
+    git fetch --quiet --no-tags --deepen=200 -- origin "refs/heads/$ref" 2>/dev/null
+    base=$(merge_base refs/remotes/origin/main)
   fi
 fi
 changed_since "$base"; decide "the merge base with main" $?

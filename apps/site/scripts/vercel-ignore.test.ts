@@ -91,6 +91,48 @@ describe('vercel-ignore.sh, preview branches', () => {
     expect(run({ VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'x/thing', VERCEL_GIT_PREVIOUS_SHA: prev })).toBe(0);
     expect(run({ VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'x/thing' })).toBe(1);
   });
+
+  // Vercel's clone is shallow and holds only the branch it builds: main has to be fetched, and the
+  // branch's own history deepened, before there is a merge base to compare with.
+  it.each([
+    ['changes the site', 'apps/site/page.tsx', 1],
+    ['changes only another app', 'apps/web/page.ts', 0],
+  ])('in a shallow, single-branch clone, decides correctly for a branch that %s', (_what, file, code) => {
+    setup();
+    git('switch', '-q', '-c', 'ui/deep');
+    commit(file, 'changed 1');
+    commit('apps/web/other.ts', 'later commit');
+    git('switch', '-q', 'main');
+    commit('apps/site/page.tsx', 'site on main');
+    const source = repo;
+    const clone = mkdtempSync(join(tmpdir(), 'vercel-ignore-clone-'));
+    try {
+      git('clone', '-q', '--depth=1', '--branch', 'ui/deep', `file://${source}`, clone);
+      repo = clone;
+      expect(git('rev-parse', '--is-shallow-repository')).toBe('true');
+      expect(run({ VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'ui/deep' })).toBe(code);
+    } finally {
+      repo = source;
+      rmSync(clone, { recursive: true, force: true });
+    }
+  });
+
+  it('builds when a shallow clone has no remote to fetch from', () => {
+    setup();
+    git('switch', '-q', '-c', 'ui/deep');
+    commit('apps/web/page.ts', 'web 2');
+    const source = repo;
+    const clone = mkdtempSync(join(tmpdir(), 'vercel-ignore-clone-'));
+    try {
+      git('clone', '-q', '--depth=1', '--branch', 'ui/deep', `file://${source}`, clone);
+      repo = clone;
+      git('remote', 'remove', 'origin');
+      expect(run({ VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'ui/deep' })).toBe(1);
+    } finally {
+      repo = source;
+      rmSync(clone, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('vercel-ignore.sh, production', () => {
