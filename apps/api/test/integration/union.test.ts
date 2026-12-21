@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -373,6 +373,91 @@ describe('members who come to manage staff are suspended (SEC-23, the owner’s 
     expect([self.status, self.body.code]).toEqual([409, 'LAST_STEWARD']);
     const demoted = await call(steward).post(members(l), { userId: t.users[0]!.id, isSteward: false });
     expect([demoted.status, demoted.body.code]).toEqual([409, 'LAST_STEWARD']);
+  });
+
+  it('a co-steward who manages staff but isn’t suspended yet doesn’t count as the other steward (review of #170)', async () => {
+    const l = await newLocal('Local 911');
+    // A steward from before the rule: the role came first, so no trigger saw it, and they haven't been back since.
+    const b = await staffer('Managingsteward', ['AQUATIC_SUPERVISOR']);
+    await q('INSERT INTO union_hub.member_access (local_id, user_id, is_steward) VALUES ($1, $2, true)', [l, b.id]);
+    expect(await suspendedAt(l, b.id)).toBeNull();
+    const self = await call(steward).del(`${members(l)}/${t.users[0]!.id}`);
+    expect([self.status, self.body.code]).toEqual([409, 'LAST_STEWARD']);
+    const demoted = await call(steward).post(members(l), { userId: t.users[0]!.id, isSteward: false });
+    expect([demoted.status, demoted.body.code]).toEqual([409, 'LAST_STEWARD']);
+  });
+
+  // The operator script, run as the operator does. Resolves to what it said, or to why it refused.
+  const operator = (...args: string[]) =>
+    new Promise<string>((resolve) => {
+      execFile(process.execPath, ['scripts/union-admin.mjs', ...args], { env: process.env }, (e, out, err) => resolve(e ? `refused: ${/^(?:\w*Error|error): (.*)/m.exec(err)?.[1] ?? err}` : out));
+    });
+
+  it('add-steward refuses someone who manages staff; once they don’t, it reinstates them as a steward and logs it (review of #170)', async () => {
+    const l = await newLocal('Local 921');
+    const p = await staffer('Operatorpick');
+    expect((await call(steward).post(members(l), { userId: p.id })).status).toBe(204);
+    await owner.user.update({ where: { id: p.id }, data: { roles: ['AQUATIC_SUPERVISOR'] } });
+    expect(await operator('add-steward', l, 'operatorpick@xi.test')).toMatch(/^refused: .*manages staff/);
+    expect(await suspendedAt(l, p.id)).not.toBeNull();
+    // Nor someone new to the local.
+    await staffer('Operatornew', ['AQUATIC_SUPERVISOR']);
+    expect(await operator('add-steward', l, 'operatornew@xi.test')).toMatch(/^refused: .*manages staff/);
+    expect(await q('SELECT user_id FROM union_hub.member_access WHERE local_id = $1 AND is_steward', [l])).toEqual([{ user_id: t.users[0]!.id }]);
+    expect(await logged(l, p.id, 'reinstatedByOperator')).toBe(0);
+    await owner.user.update({ where: { id: p.id }, data: { roles: ['STAFF'] } });
+    expect(await operator('add-steward', l, 'operatorpick@xi.test')).toContain('is now a steward');
+    expect((await call(p.tok).get('/api/union/locals')).body).toContainEqual({ id: l, name: 'Local 921', isSteward: true });
+    expect(await logged(l, p.id, 'reinstatedByOperator')).toBe(1);
+    // Again, with nothing to lift: nothing more is logged.
+    expect(await operator('add-steward', l, 'operatorpick@xi.test')).toContain('is now a steward');
+    expect(await logged(l, p.id, 'reinstatedByOperator')).toBe(1);
+  });
+
+  it('the operator’s change and its log row are saved together or not at all (review of #170)', async () => {
+    const l = await newLocal('Local 922');
+    const p = await staffer('Operatoratomic');
+    expect((await call(steward).post(members(l), { userId: p.id })).status).toBe(204);
+    await owner.user.update({ where: { id: p.id }, data: { roles: ['AQUATIC_SUPERVISOR'] } });
+    await owner.user.update({ where: { id: p.id }, data: { roles: ['STAFF'] } });
+    await q(`CREATE FUNCTION public.test_no_log() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'log unavailable'; END $$`);
+    await q(`CREATE TRIGGER test_no_log BEFORE INSERT ON union_hub.access_log FOR EACH ROW WHEN (NEW.action LIKE '%ByOperator') EXECUTE FUNCTION public.test_no_log()`);
+    try {
+      for (const cmd of ['reinstate', 'add-steward', 'remove-member']) {
+        expect([cmd, await operator(cmd, l, 'operatoratomic@xi.test')]).toEqual([cmd, 'refused: log unavailable']);
+        const [row] = await q('SELECT is_steward, suspended_at IS NOT NULL AS suspended FROM union_hub.member_access WHERE local_id = $1 AND user_id = $2', [l, p.id]);
+        expect([cmd, row]).toEqual([cmd, { is_steward: false, suspended: true }]);
+      }
+    } finally {
+      await q('DROP FUNCTION public.test_no_log() CASCADE');
+    }
+  });
+
+  it('the operator’s reinstatement waits for a role change being saved, and refuses if it makes them a manager (review of #170)', async () => {
+    const l = await newLocal('Local 923');
+    const p = await staffer('Operatorrace');
+    expect((await call(steward).post(members(l), { userId: p.id })).status).toBe(204);
+    await owner.user.update({ where: { id: p.id }, data: { roles: ['AQUATIC_SUPERVISOR'] } });
+    await owner.user.update({ where: { id: p.id }, data: { roles: ['STAFF'] } });
+    for (const cmd of ['reinstate', 'add-steward']) {
+      const employer = new pg.Client({ connectionString: process.env.DATABASE_URL });
+      await employer.connect();
+      try {
+        await employer.query('BEGIN');
+        await employer.query(`UPDATE "User" SET roles = '{AQUATIC_SUPERVISOR}' WHERE id = $1`, [p.id]);
+        let done = false;
+        const said = operator(cmd, l, 'operatorrace@xi.test').finally(() => (done = true));
+        // Until the script waits for that change (or has gone ahead without waiting).
+        const waiting = async () => (await q(`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).length > 0;
+        while (!done && !(await waiting())) await new Promise((r) => setTimeout(r, 50));
+        await employer.query('COMMIT');
+        expect([cmd, await said]).toEqual([cmd, expect.stringMatching(/^refused: .*manages staff/)]);
+      } finally {
+        await employer.end();
+      }
+      expect(await suspendedAt(l, p.id)).not.toBeNull();
+      await owner.user.update({ where: { id: p.id }, data: { roles: ['STAFF'] } });
+    }
   });
 
   it('the operator can reinstate a suspended steward who no longer manages staff, and it is logged', async () => {

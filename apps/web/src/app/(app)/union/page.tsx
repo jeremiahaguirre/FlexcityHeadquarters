@@ -19,6 +19,7 @@ import { formatDate, formatTime } from '@/lib/format';
 import { useSession } from '@/lib/session';
 import { cn } from '@/lib/cn';
 import { useAction, useQuery } from '@/lib/useQuery';
+import { useVocabulary } from '@/lib/useVocabulary';
 
 interface Local { id: string; name: string; isSteward: boolean }
 interface Thread { id: string; title: string; createdAt: string; messages: number; lastMessageAt: string | null }
@@ -260,6 +261,7 @@ function Seniority({ local: l }: { local: Local }) {
 
 function Members({ local: l }: { local: Local }) {
   const { t } = useTranslation();
+  const vocab = useVocabulary();
   const people = useQuery<Person[]>(`/api/union/locals/${l.id}/directory`);
   const { run, busy } = useAction();
   const [q, setQ] = useState('');
@@ -283,7 +285,7 @@ function Members({ local: l }: { local: Local }) {
     <div className="grid max-w-3xl gap-4">
       <p className="text-small text-muted">{t('union.membersHelp')}</p>
       {held ? <p role="status" className="rounded-lg bg-warn-bg px-3 py-2 text-small text-warn">{t('union.suspendedHelp', { count: held })}</p> : null}
-      {people.data?.some((p) => p.member && p.managesStaff) ? <p className="text-small text-muted">{t('union.managesStaffHelp')}</p> : null}
+      {people.data?.some((p) => p.member && p.managesStaff) ? <p className="text-small text-muted">{t('union.managesStaffHelp', { hr: vocab.role('HR_ADMIN'), supervisor: vocab.role('AQUATIC_SUPERVISOR'), lead: vocab.role('HEAD_LIFEGUARD') })}</p> : null}
       <div className="max-w-sm">
         <Input aria-label={t('union.search')} placeholder={t('union.search')} value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
