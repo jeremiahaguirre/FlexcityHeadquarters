@@ -2,6 +2,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { signAccessToken } from '../../src/auth/tokens.js';
+import { statHolidays } from '../../src/services/payroll/statHolidays.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
 const server = createApp();
@@ -20,6 +21,16 @@ const utc = (s: string) => new Date(`${s}Z`);
 async function guardToken(i: number) {
   return signAccessToken({ sub: t.users[i]!.id, tid: t.tenant.id, roles: ['STAFF'] });
 }
+/** YYYY-MM-DD of a Wednesday at least two weeks ahead (in summer, the first one in September) that is a school day by default (September to June) and no BC statutory holiday, whenever this runs. */
+function schoolWednesday(): string {
+  const d = new Date(Date.now() + 14 * 86_400_000);
+  const ymd = () => d.toISOString().slice(0, 10);
+  const holiday = () => statHolidays('BC', d.getUTCFullYear()).some((h) => [h.date, h.observedOn, h.weekdayOn].includes(ymd()));
+  while (d.getUTCDay() !== 3 || [6, 7].includes(d.getUTCMonth()) || holiday()) d.setUTCDate(d.getUTCDate() + 1);
+  return ymd();
+}
+const plusDays = (ymd: string, days: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
 async function openShift(startUtc: string, endUtc: string) {
   const shift = await owner.shift.create({
     data: { tenantId: t.tenant.id, facilityId: t.facility.id, positionId: t.position.id, startsAt: utc(startUtc), endsAt: utc(endUtc), status: 'PUBLISHED' },
@@ -63,26 +74,30 @@ describe('organization settings', () => {
     const ok = await call(hr).post('/api/settings/rule-overrides', { province: 'BC', ruleKey: 'overtime.dailyHours', value: 7.5, effectiveFrom: '2026-01-01', effectiveTo: null, source: 'CBA art. 14.02' });
     expect(ok.status).toBe(201);
     // 8 hours (8 a.m.–4 p.m. Vancouver) is now 0.5 h overtime → goes to a supervisor.
-    const offer = await openShift('2026-12-02T15:00:00', '2026-12-02T23:00:00');
+    const day = schoolWednesday();
+    const offer = await openShift(`${day}T15:00:00`, `${day}T23:00:00`);
     const claim = await call(await guardToken(0)).post(`/api/offers/${offer.id}/claim`, {});
     expect(claim.body).toEqual({ outcome: 'PENDING_APPROVAL', overtimeHours: '0.50' });
   });
 
   it('the school calendar decides when a 15-year-old may work', async () => {
+    const day = schoolWednesday();
+    // 15 (and two months) on the day of the shift, with a certificate that is still good.
+    const born = plusDays(day, -(15 * 365 + 4 + 60));
     const teen = await owner.user.create({
-      data: { tenantId: t.tenant.id, roles: ['STAFF'], employmentStatus: 'CASUAL', firstName: 'Teen', lastName: 'Guard', email: 'teen@mu.test', dateOfBirth: new Date('2011-03-01') },
+      data: { tenantId: t.tenant.id, roles: ['STAFF'], employmentStatus: 'CASUAL', firstName: 'Teen', lastName: 'Guard', email: 'teen@mu.test', dateOfBirth: new Date(born) },
     });
     await owner.userPosition.create({ data: { tenantId: t.tenant.id, userId: teen.id, positionId: t.position.id } });
-    await owner.userCertification.create({ data: { tenantId: t.tenant.id, userId: teen.id, certificationId: t.nls.id, issueDate: new Date('2026-01-01'), expiryDate: new Date('2028-01-01'), verifiedAt: new Date() } });
+    await owner.userCertification.create({ data: { tenantId: t.tenant.id, userId: teen.id, certificationId: t.nls.id, issueDate: new Date(plusDays(day, -300)), expiryDate: new Date(plusDays(day, 300)), verifiedAt: new Date() } });
     const token = await signAccessToken({ sub: teen.id, tid: t.tenant.id, roles: ['STAFF'] });
-    // Wednesday 23 Dec, 10 a.m.–2 p.m. Vancouver: a school day by default.
-    const offer = await openShift('2026-12-23T17:00:00', '2026-12-23T21:00:00');
+    // A Wednesday, late morning to early afternoon in Vancouver: a school day by default.
+    const offer = await openShift(`${day}T17:00:00`, `${day}T21:00:00`);
     const blocked = await call(token).post(`/api/offers/${offer.id}/claim`, {});
     expect(blocked.status).toBe(422);
 
     await call(hr).put('/api/settings/school-calendar', [
-      { kind: 'TERM', name: '2026–27 school year', startsOn: '2026-09-02', endsOn: '2027-06-25' },
-      { kind: 'BREAK', name: 'Winter break', startsOn: '2026-12-21', endsOn: '2027-01-01' },
+      { kind: 'TERM', name: 'School year', startsOn: plusDays(day, -100), endsOn: plusDays(day, 100) },
+      { kind: 'BREAK', name: 'School break', startsOn: plusDays(day, -2), endsOn: plusDays(day, 9) },
     ]);
     const allowed = await call(token).post(`/api/offers/${offer.id}/claim`, {});
     expect(allowed.body.outcome).toBe('ASSIGNED');
