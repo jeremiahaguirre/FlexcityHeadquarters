@@ -5,7 +5,7 @@
  * Files never touch a disk: they are encrypted into the database (or, for logos, kept as bytes in it)
  * and only ever sent back through these headers, so nothing uploaded can run on our side or in a browser.
  */
-import { inflateSync } from 'node:zlib';
+import { crc32, inflateSync } from 'node:zlib';
 import type { Response } from 'express';
 
 /** Every type any upload accepts. Each upload narrows this further (a résumé is PDF only, a logo is an image). */
@@ -30,47 +30,66 @@ const PNG_COLOURS: Record<number, { channels: number; depths: number[] }> = {
   6: { channels: 4, depths: [8, 16] },
 };
 
+function pngChunk(type: string, data: Buffer): Buffer {
+  const head = Buffer.alloc(8);
+  head.writeUInt32BE(data.length);
+  head.write(type, 4, 'latin1');
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])));
+  return Buffer.concat([head, data, crc]);
+}
+
 /**
- * Whether a PNG can be drawn: whole, not interlaced, at most `maxPixels`, and holding exactly the rows its
- * header declares. A few hundred bytes can claim 20,000 × 20,000 pixels, or unpack to far more than they
- * claim, so nothing is unpacked past the size the header gives.
+ * A PNG that is safe to draw, or null: whole, not interlaced, at most `maxPixels`, and holding exactly the
+ * rows its header declares. A few hundred bytes can claim 20,000 × 20,000 pixels, or unpack to far more than
+ * they claim, so nothing is unpacked past the size the header gives. What comes back holds only the header,
+ * palette, transparency and pixels that were checked: text, animation and unknown parts are left out.
  */
-export function drawablePng(b: Buffer, maxPixels: number): boolean {
-  if (sniff(b) !== 'image/png') return false;
-  const data: Buffer[] = [];
-  let expected = 0;
-  let rowBytes = 0;
-  let palette = false;
-  for (let at = 8; at + 12 <= b.length; ) {
+export function drawablePng(b: Buffer, maxPixels: number): Buffer | null {
+  if (sniff(b) !== 'image/png') return null;
+  const once = new Map<string, Buffer>();
+  const pixels: Buffer[] = [];
+  let ended = false;
+  for (let at = 8; !ended && at + 12 <= b.length; ) {
     const length = b.readUInt32BE(at);
     const type = b.toString('latin1', at + 4, at + 8);
-    if (at + 12 + length > b.length) return false;
-    const chunk = b.subarray(at + 8, at + 8 + length);
-    if (at === 8) {
-      if (type !== 'IHDR' || length !== 13) return false;
-      const [width, height, depth, colour] = [chunk.readUInt32BE(0), chunk.readUInt32BE(4), chunk[8]!, PNG_COLOURS[chunk[9]!]];
-      // Bytes 10 to 12: compression, filter and interlace methods, all 0.
-      if (!width || !height || width * height > maxPixels || !colour?.depths.includes(depth) || chunk[10] || chunk[11] || chunk[12]) return false;
-      rowBytes = 1 + Math.ceil((width * depth * colour.channels) / 8);
-      expected = height * rowBytes;
-      palette = chunk[9] === 3;
-    } else if (type === 'PLTE') palette = false;
-    else if (type === 'IDAT') data.push(chunk);
-    else if (type === 'IEND') {
-      if (palette || !data.length) return false;
-      try {
-        const rows = inflateSync(Buffer.concat(data), { maxOutputLength: expected });
-        if (rows.length !== expected) return false;
-        // Each row starts with its filter: 0 to 4.
-        for (let i = 0; i < expected; i += rowBytes) if (rows[i]! > 4) return false;
-        return true;
-      } catch {
-        return false; // damaged, or more than it declared
-      }
-    }
+    if (at + 12 + length > b.length || (at === 8 && type !== 'IHDR')) return null;
+    const data = b.subarray(at + 8, at + 8 + length);
+    if (type === 'IDAT') pixels.push(data);
+    else if (type === 'IHDR' || type === 'PLTE' || type === 'tRNS') {
+      if (once.has(type)) return null;
+      once.set(type, data);
+    } else if (type === 'IEND') ended = true;
     at += 12 + length;
   }
-  return false;
+  const header = once.get('IHDR');
+  const palette = once.get('PLTE');
+  const transparency = once.get('tRNS');
+  if (!ended || !header || header.length !== 13) return null;
+  const [width, height, depth, colour] = [header.readUInt32BE(0), header.readUInt32BE(4), header[8]!, PNG_COLOURS[header[9]!]];
+  // Bytes 10 to 12: compression, filter and interlace methods, all 0.
+  if (!width || !height || width * height > maxPixels || !colour?.depths.includes(depth) || header[10] || header[11] || header[12]) return null;
+  if (header[9] === 3 && !palette) return null;
+  if (palette && (!palette.length || palette.length > 768 || palette.length % 3)) return null;
+  if (transparency && transparency.length > 256) return null;
+  const rowBytes = 1 + Math.ceil((width * depth * colour.channels) / 8);
+  const packed = Buffer.concat(pixels);
+  try {
+    const rows = inflateSync(packed, { maxOutputLength: height * rowBytes });
+    if (rows.length !== height * rowBytes) return null;
+    // Each row starts with its filter: 0 to 4.
+    for (let i = 0; i < rows.length; i += rowBytes) if (rows[i]! > 4) return null;
+  } catch {
+    return null; // damaged, or more than it declared
+  }
+  return Buffer.concat([
+    b.subarray(0, 8),
+    pngChunk('IHDR', header),
+    ...(palette ? [pngChunk('PLTE', palette)] : []),
+    ...(transparency ? [pngChunk('tRNS', transparency)] : []),
+    pngChunk('IDAT', packed),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
 }
 
 /**

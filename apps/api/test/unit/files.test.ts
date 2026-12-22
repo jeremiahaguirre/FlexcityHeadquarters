@@ -17,6 +17,10 @@ const png = (width: number, height: number, { rows = Buffer.alloc(height * (1 + 
   head.set([8, colour, 0, 0, interlace], 8);
   return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', head), chunk('IDAT', data), chunk('IEND', Buffer.alloc(0))]);
 };
+/** The same image with more parts between its header and its pixels. */
+const withParts = (file: Buffer, ...parts: Buffer[]) => Buffer.concat([file.subarray(0, 33), ...parts, file.subarray(33)]);
+const headerOf = (file: Buffer) => file.subarray(8, 33);
+const EXTRAS = withParts(png(6, 2), chunk('tEXt', Buffer.concat([Buffer.from('Comment\0'), Buffer.alloc(150_000, 0x61)])), chunk('acTL', Buffer.from('0000000200000000', 'hex')));
 const DAMAGED: Array<[string, Buffer]> = [
   ['a header and nothing else', png(2, 2).subarray(0, 40)],
   ['data that isn’t compressed', png(2, 2, { data: Buffer.alloc(200, 7) })],
@@ -26,6 +30,8 @@ const DAMAGED: Array<[string, Buffer]> = [
   ['a palette image without its palette', png(3, 2, { colour: 3, rows: Buffer.alloc(8) })],
   ['interlaced rows', png(2, 2, { interlace: 1 })],
   ['20,000 × 20,000 declared in a few hundred bytes', png(20_000, 20_000, { rows: Buffer.alloc(100) })],
+  ['a second header that declares 20,000 × 20,000', withParts(png(1, 1), headerOf(png(20_000, 20_000, { rows: Buffer.alloc(1) })))],
+  ['a palette of the wrong length', withParts(png(4, 1, { colour: 3, rows: Buffer.alloc(5) }), chunk('PLTE', Buffer.alloc(4)))],
   ['far more data than it declares', png(2, 2, { rows: Buffer.alloc(50_000_000) })],
 ];
 
@@ -38,14 +44,14 @@ describe('uploaded files', () => {
     for (const bad of ['<html><script>alert(1)</script>', '<svg onload=alert(1)>', 'MZ\x90\x00', 'GIF89a', '#!/bin/sh', 'PK\x03\x04', '']) expect(sniff(Buffer.from(bad, 'latin1'))).toBeNull();
   });
 
-  it('draws only a whole PNG that holds what it declares, within the limit', () => {
-    expect(drawablePng(png(600, 200), 4_000_000)).toBe(true);
-    expect(drawablePng(png(3, 2, { colour: 2, rows: Buffer.alloc(20) }), 100)).toBe(true);
-    expect(drawablePng(png(10, 10), 99)).toBe(false);
-    for (const [why, file] of DAMAGED) expect(drawablePng(file, 4_000_000), why).toBe(false);
+  it('draws only a whole PNG that holds what it declares, within the limit, and nothing else in it', () => {
+    for (const file of [png(600, 200), png(3, 2, { colour: 2, rows: Buffer.alloc(20) }), withParts(png(4, 1, { colour: 3, rows: Buffer.alloc(5) }), chunk('PLTE', Buffer.alloc(6)), chunk('tRNS', Buffer.alloc(1)))]) expect(drawablePng(file, 4_000_000)).toEqual(file);
+    expect(drawablePng(EXTRAS, 100)).toEqual(png(6, 2));
+    expect(drawablePng(png(10, 10), 99)).toBeNull();
+    for (const [why, file] of DAMAGED) expect(drawablePng(file, 4_000_000), why).toBeNull();
   });
 
-  it.each([['a good signature', png(600, 200)], ...DAMAGED])('a certificate is always finished: %s', async (_why, signature) => {
+  it.each([['a good signature', png(600, 200)], ['a long text and an animation beside it', EXTRAS], ...DAMAGED])('a certificate is always finished: %s', async (_why, signature) => {
     const r = { id: 'x', version: '1', locale: 'en-CA', signedName: 'A', signedAt: new Date(0), textSha256: '', signatureSha256: '', choices: {}, agreement: null, signature } as unknown as ConsentRecord;
     const pdf = await consentCertificate(r, { name: 'A', email: null, organization: 'B' });
     expect(pdf.subarray(-6).toString()).toContain('%%EOF');
