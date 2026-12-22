@@ -445,7 +445,11 @@
     "time_off_revoked": "Your approved time off was cancelled: {{reason}}",
     "time_off_shortened": "Your approved time off now ends earlier: {{reason}}",
     "punch_added": "A supervisor added time for you: {{reason}}",
-    "punch_corrected": "A supervisor corrected one of your punches: {{reason}}"
+    "punch_corrected": "A supervisor corrected one of your punches: {{reason}}",
+    "approval_requested": "A change to your organization needs a second person: approve or decline it.",
+    "approval_approved": "The change you asked for was approved.",
+    "approval_declined": "The change you asked for was declined.",
+    "second_approver_named": "You can now approve changes to your organization as its second approver."
   },
   "today": {
     "morning": "Good morning",
@@ -958,7 +962,17 @@
     "QUICK_FORGOTTEN": "Too many wrong PINs, so this device was forgotten. Sign in below.",
     "QUICK_LOCKED": "Too many wrong PINs. Use your passkey or sign in, or try again later.",
     "QUICK_NO_PIN": "You haven’t set a kiosk PIN. Use your passkey or sign in.",
-    "QUICK_WRONG_PIN": "That PIN isn’t right."
+    "QUICK_WRONG_PIN": "That PIN isn’t right.",
+    "APPROVAL_PENDING": "This change is already waiting for a second person.",
+    "APPROVAL_CLOSED": "This request was already decided, cancelled or has expired.",
+    "OWN_APPROVAL": "Someone else has to approve what you asked for.",
+    "NOT_AN_APPROVER": "Only another HR administrator, or the second approver your organization named, can decide this.",
+    "REQUESTER_CHANGED": "The person who asked for this can no longer make this change. Decline it; someone else can ask again.",
+    "NOTHING_TO_CHANGE": "That’s already how it is.",
+    "APPROVER_IS_YOU": "Choose someone other than yourself.",
+    "APPROVER_NOT_ACTIVE": "Choose someone who works here now.",
+    "APPROVER_IS_HR": "HR administrators can already approve. Choose someone else.",
+    "APPROVER_NO_PASSKEY": "They need to set up their own passkey first."
   },
   "timeclock": {
     "title": "Timeclock",
@@ -2119,7 +2133,10 @@
       "employee": "Employees",
       "employer": "Employer",
       "total": "To remit"
-    }
+    },
+    "twoPersonAsked": "Saved. Pay runs keep needing two people until a second person approves switching it off.",
+    "twoPersonOffAsked": "Switching this off is waiting for a second person.",
+    "twoPersonOffLink": "See the request"
   },
   "settings": {
     "title": "Settings",
@@ -2822,6 +2839,46 @@
     "forgotten": "Quick punch is off on that device",
     "endOthers": "Sign out everywhere else",
     "endedOthers": "Signed out on every other device"
+  },
+  "secondApprovals": {
+    "title": "Approvals by two people",
+    "help": "Some changes affect the whole organization. One person asks and another approves, with a passkey, before anything changes.",
+    "none": "Nothing has needed a second person yet.",
+    "someone": "someone",
+    "asked": "Asked by {{name}}, {{date}}",
+    "decided": "Answered by {{name}}, {{date}}",
+    "until": "Open until {{date}}",
+    "note": "Note (optional)",
+    "noteLine": "Note: {{note}}",
+    "nobody": "Nobody else can approve this yet. Another HR administrator with a passkey can.",
+    "approve": "Approve",
+    "decline": "Decline",
+    "cancel": "Cancel request",
+    "approveTitle": "Approve this change?",
+    "declineTitle": "Decline this change?",
+    "approveHelp": "{{name}} asked for it. It happens as soon as you approve.",
+    "declineHelp": "Nothing changes. {{name}} is told.",
+    "approved": "Approved. The change is made.",
+    "declined": "Declined. Nothing changed.",
+    "cancelled": "Request cancelled",
+    "sent": "Sent. It happens once a second person approves.",
+    "approver": "Second approver",
+    "approverHelp": "Someone who can approve besides your HR administrators. They need their own passkey, and naming them needs a second person too.",
+    "approverNone": "Nobody: only HR administrators",
+    "approverGone": "{{name}} doesn’t work here anymore. Choose someone else.",
+    "askChange": "Ask for this change",
+    "status": {
+      "PENDING": "Waiting",
+      "APPROVED": "Approved",
+      "DECLINED": "Declined",
+      "CANCELLED": "Cancelled",
+      "EXPIRED": "Expired"
+    },
+    "kind": {
+      "payroll_two_person_off": "Stop needing a second person to approve pay runs",
+      "second_approver": "Make {{name}} the second approver",
+      "second_approver_none": "Have no second approver besides HR administrators"
+    }
   },
   "passkeys": {
     "title": "Passkeys",

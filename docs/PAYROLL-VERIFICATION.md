@@ -77,7 +77,8 @@ pensionable but not insurable; amounts go on T4 boxes 20, 40 and 44 (RL-1 D, F, 
 
 ## Controls around paying people
 
-Two-person approval and a passkey to release pay (on by default). The approval pays exactly what
+Two-person approval and a passkey to release pay (on by default); switching two-person approval
+off itself needs a second person. The approval pays exactly what
 was prepared and reviewed: if a rate, salary, hours or deduction changed since, it is refused
 until the run is recalculated, and whoever recalculates it or adds a one-time item becomes its
 preparer. While two people are required, nobody changes their own pay rate, salary or tax profile

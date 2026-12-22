@@ -24,6 +24,7 @@ import { useSession } from '@/lib/session';
 import { useAction, useQuery } from '@/lib/useQuery';
 import { DepartmentsEditor } from '@/components/DepartmentsEditor';
 import type { Departments } from '@/lib/departments';
+import { SecondApprovalsCard } from '@/components/approvals/SecondApprovalsCard';
 import { SupportAccessCard } from '@/components/settings/SupportAccessCard';
 import { SsoCard } from '@/components/settings/SsoCard';
 import { MfaCard } from '@/components/settings/MfaCard';
@@ -141,6 +142,7 @@ export default function SettingsPage() {
           {tab === 'org' ? <ReliabilityCard /> : null}
           {tab === 'org' ? <MfaCard /> : null}
           {tab === 'org' ? <SsoCard /> : null}
+          {tab === 'org' && !me?.scoped ? <SecondApprovalsCard /> : null}
           {tab === 'org' ? <SupportAccessCard /> : null}
           {tab === 'org' ? <RetentionCard /> : null}
           {tab === 'org' ? <DataExportCard /> : null}

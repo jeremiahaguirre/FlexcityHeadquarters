@@ -304,6 +304,16 @@ const TEMPLATES: Record<string, { 'en-CA': Template; 'fr-CA': Template }> = {
       text: `Votre compte FlexcityHeadquarters avait été lié à l’authentification unique de votre organisation avant une règle plus sûre. Par prudence, toutes vos clés d’accès ont été retirées, peu importe comment elles avaient été ajoutées, et vous avez été déconnecté partout. Votre lien à l’authentification unique reste tel quel : vous n’avez pas à relier votre compte de nouveau.\n\nPour revenir, utilisez l’authentification unique comme d’habitude. Si elle est désactivée, connectez-vous plutôt avec votre courriel et votre mot de passe (si vous ne le connaissez pas, utilisez « Mot de passe oublié? » à la page de connexion). Configurez ensuite une nouvelle clé d’accès quand on vous le demande, ou dans Profil › Clés d’accès.\n\nSi vous n’avez jamais configuré de clé d’accès, avisez vos RH sans tarder.`,
     }),
   },
+  approval_requested: {
+    'en-CA': () => ({
+      subject: 'A change in FlexcityHeadquarters needs your approval',
+      text: `Someone asked for a change to your whole organization in FlexcityHeadquarters. It happens only if a second person approves it, and you can be that person. Sign in and open Profile › Approvals by two people to see what it is. If you don't recognize it, decline it and speak with the person who asked.`,
+    }),
+    'fr-CA': () => ({
+      subject: 'Un changement dans FlexcityHeadquarters attend votre approbation',
+      text: `Quelqu’un a demandé un changement pour toute votre organisation dans FlexcityHeadquarters. Il se fait seulement si une deuxième personne l’approuve, et vous pouvez être cette personne. Connectez-vous et ouvrez Profil › Approbations à deux pour voir de quoi il s’agit. Si vous ne le reconnaissez pas, refusez-le et parlez-en à la personne qui l’a demandé.`,
+    }),
+  },
   data_exported: {
     'en-CA': (p) => ({
       subject: 'Your organization’s data was downloaded',
@@ -457,7 +467,7 @@ export function renderEmail(template: string, locale: string, params: Params, or
  * services/marketing/casl.ts instead. Each one still names the sender, and staff messages say where
  * the choice of emails is made.
  */
-const STAFF_NOTIFICATIONS = new Set(['injury_report_due', 'vehicle_out_of_service', 'coverage_gap', 'bank_changed', 'bank_active', 'bank_rejected', 'pay_statement_ready', 'report_ready', 'callout_offer', 'lonework_escalated', 'lonework_help', 'webhook_disabled', 'sso_changed', 'data_exported', 'shift_assigned', 'claim_needs_approval', 'time_off_decided', 'cert_expiring']);
+const STAFF_NOTIFICATIONS = new Set(['injury_report_due', 'vehicle_out_of_service', 'coverage_gap', 'bank_changed', 'bank_active', 'bank_rejected', 'pay_statement_ready', 'report_ready', 'callout_offer', 'lonework_escalated', 'lonework_help', 'webhook_disabled', 'sso_changed', 'data_exported', 'approval_requested', 'shift_assigned', 'claim_needs_approval', 'time_off_decided', 'cert_expiring']);
 export const EMAIL_KIND: Record<string, 'transactional'> = Object.fromEntries(Object.keys(TEMPLATES).map((k) => [k, 'transactional' as const]));
 
 export function transactionalFooter(template: string, locale: string): string {

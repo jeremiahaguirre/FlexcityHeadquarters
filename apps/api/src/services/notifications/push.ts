@@ -34,6 +34,7 @@ const TEXT: Record<string, Record<Lang, [string, string]>> = {
   lonework_due_soon: { en: ['Check-in due soon', 'Your working-alone check-in is due in 5 minutes.'], fr: ['Vérification à venir', 'Votre vérification de travail seul est due dans 5 minutes.'] },
   lonework_overdue: { en: ['Missed check-in', 'Someone working alone missed a check-in.'], fr: ['Vérification manquée', 'Une personne qui travaille seule a manqué une vérification.'] },
   lonework_escalated: { en: ['URGENT: no response', 'Someone working alone hasn’t answered. Act now.'], fr: ['URGENT : aucune réponse', 'Une personne qui travaille seule ne répond pas. Intervenez maintenant.'] },
+  approval_requested: { en: ['Your approval is needed', 'A change to your organization waits for a second person.'], fr: ['Votre approbation est requise', 'Un changement pour votre organisation attend une deuxième personne.'] },
   lonework_help: { en: ['URGENT: help requested', 'Someone working alone asked for help.'], fr: ['URGENT : demande d’aide', 'Une personne qui travaille seule demande de l’aide.'] },
   lonework_responding: { en: ['Help is on the way', 'Someone is responding to your alert.'], fr: ['L’aide arrive', 'Quelqu’un répond à votre alerte.'] },
   message_reported: { en: ['Message reported', 'A message was reported to HR.'], fr: ['Message signalé', 'Un message a été signalé aux RH.'] },
