@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { crc32, deflateSync } from 'node:zlib';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
@@ -15,12 +16,16 @@ const as = (token: string) => ({
   get: (p: string) => request(server).get(p).set('x-tenant-subdomain', SUB).auth(token, { type: 'bearer' }),
   post: (p: string, b: object = {}) => request(server).post(p).set('x-tenant-subdomain', SUB).auth(token, { type: 'bearer' }).send(b),
 });
-// A tiny real PNG (1x1), padded past the minimum size with a text chunk.
+// A tiny real PNG (1x1), padded past the minimum size.
 const png = (() => {
-  const head = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489', 'hex');
-  const pad = Buffer.alloc(200, 0x20);
-  const tail = Buffer.from('0000000d4944415478da63f8ffff3f0005fe02fea7d5a2a40000000049454e44ae426082', 'hex');
-  return `data:image/png;base64,${Buffer.concat([head, tail, pad]).toString('base64')}`;
+  const chunk = (type: string, data: Buffer) => {
+    const [length, crc] = [Buffer.alloc(4), Buffer.alloc(4)];
+    length.writeUInt32BE(data.length);
+    crc.writeUInt32BE(crc32(Buffer.concat([Buffer.from(type), data])));
+    return Buffer.concat([length, Buffer.from(type), data, crc]);
+  };
+  const file = [Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', Buffer.from('00000001000000010806000000', 'hex')), chunk('IDAT', deflateSync(Buffer.from([0, 255, 255, 255, 255]))), chunk('IEND', Buffer.alloc(0)), Buffer.alloc(200, 0x20)];
+  return `data:image/png;base64,${Buffer.concat(file).toString('base64')}`;
 })();
 const body = (over: object = {}) => ({ version: CONSENT_VERSION, locale: 'en-CA', name: 'Guard Zero', signature: png, choices: { notifications: 'granted', location: 'denied' }, ...over });
 
@@ -49,6 +54,12 @@ describe('first-sign-in consent agreement', () => {
 
     expect((await as(tok).post('/api/me/consent', body({ version: '2001-01-01' }))).status).toBe(409);
     expect((await as(tok).post('/api/me/consent', body({ signature: 'data:image/png;base64,AAAA' }))).status).toBe(400);
+    // The same picture with its size changed to 20,000 × 20,000.
+    const huge = Buffer.from(png.split(',')[1]!, 'base64');
+    huge.writeUInt32BE(20_000, 16);
+    huge.writeUInt32BE(20_000, 20);
+    const refused = await as(tok).post('/api/me/consent', body({ signature: `data:image/png;base64,${huge.toString('base64')}` }));
+    expect([refused.status, refused.body.code]).toEqual([400, 'SIGNATURE_UNREADABLE']);
     const r = await as(tok).post('/api/me/consent', body()).set('user-agent', 'TestPhone/1.0');
     expect(r.status).toBe(201);
     expect(r.body.textSha256).toMatch(/^[0-9a-f]{64}$/);

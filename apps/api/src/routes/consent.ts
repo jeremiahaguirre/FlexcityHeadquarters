@@ -3,10 +3,11 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { authOf } from '../auth/middleware.js';
 import { audit, withTenant } from '../lib/db.js';
-import { sniff } from '../lib/files.js';
+import { drawablePng } from '../lib/files.js';
 import type { NextFunction, Request, Response } from 'express';
 import { HttpError, conflict, invalid } from '../lib/errors.js';
 import { CONSENT_VERSION, agreementFor, canonicalText, sha256 } from '../services/privacy/consent.js';
+import { SIGNATURE_MAX_PIXELS } from '../services/privacy/consentCertificate.js';
 import { h } from './context.js';
 
 export const consentRouter = Router();
@@ -84,7 +85,7 @@ consentRouter.post(
     // Signing a version other than the current one would record agreement to text no one was shown.
     if (b.version !== CONSENT_VERSION) throw conflict('CONSENT_OUTDATED', 'The agreement was updated. Read the new version and sign again.');
     const png = Buffer.from(b.signature.slice('data:image/png;base64,'.length), 'base64');
-    if (png.length < 100 || png.length > 220_000 || sniff(png) !== 'image/png') throw invalid('SIGNATURE_UNREADABLE', 'The signature could not be read. Sign again.');
+    if (png.length < 100 || png.length > 220_000 || !drawablePng(png, SIGNATURE_MAX_PIXELS)) throw invalid('SIGNATURE_UNREADABLE', 'The signature could not be read. Sign again.');
     const textSha256 = sha256(canonicalText(CONSENT_VERSION, agreementFor(b.locale)));
     const rec = await withTenant(a.tenantId, async (tx) => {
       const r = await tx.consentRecord.create({
