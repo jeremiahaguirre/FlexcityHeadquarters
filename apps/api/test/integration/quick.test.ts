@@ -21,11 +21,11 @@ let guard: string;
 let privateKey: KeyObject;
 
 const signIn = async (email = `guard0@${SUB}.test`) => (await request(server).post('/api/auth/login').set('x-tenant-subdomain', SUB).send({ email, password: PASSWORD })).body.accessToken as string;
-const call = (method: 'get' | 'post' | 'delete', path: string, o: { token?: string; device?: string; body?: object } = {}) => {
+const call = (method: 'get' | 'post' | 'patch' | 'delete', path: string, o: { token?: string; device?: string; body?: object } = {}) => {
   let r = request(server)[method](path).set('x-tenant-subdomain', SUB);
   if (o.device) r = r.set('Cookie', o.device);
   if (o.token) r = r.auth(o.token, { type: 'bearer' });
-  return method === 'post' ? r.send(o.body ?? {}) : r;
+  return method === 'post' || method === 'patch' ? r.send(o.body ?? {}) : r;
 };
 const deviceCookie = (r: { headers: Record<string, unknown> }) => String(r.headers['set-cookie']).split(';')[0]!;
 /** Signs in with a password, remembers the device, and returns its cookie. */
@@ -155,9 +155,32 @@ describe('quick punch', () => {
   it('parallel wrong PINs are counted one by one', async () => {
     const device = await remember();
     const codes = (await Promise.all(Array.from({ length: 12 }, () => withPin(device, '9999')))).map((r) => r.body.code as string);
-    expect(codes.filter((c) => c === 'QUICK_WRONG_PIN')).toHaveLength(4);
+    // Five are checked: one of them forgets the device, one at most is told of the lock. The rest never are.
     expect(codes.filter((c) => c === 'QUICK_FORGOTTEN')).toHaveLength(1);
-    expect(codes.filter((c) => c === 'QUICK_UNKNOWN')).toHaveLength(7);
+    expect(codes.filter((c) => c === 'QUICK_WRONG_PIN').length).toBeLessThanOrEqual(4);
+    expect(codes.filter((c) => !['QUICK_FORGOTTEN', 'QUICK_WRONG_PIN', 'QUICK_LOCKED', 'QUICK_UNKNOWN'].includes(c))).toEqual([]);
+    expect(await owner.trustedDevice.findFirst({ where: { userId: guard }, orderBy: { createdAt: 'desc' } })).toMatchObject({ failedPins: 5, revokedAt: expect.any(Date) });
+    expect((await withPin(device)).body.code).toBe('QUICK_UNKNOWN');
+  });
+
+  it('more parallel tries than the connection pool holds neither stall the API nor escape the counts', async () => {
+    const before = process.env.RATE_LIMIT_STORE;
+    process.env.RATE_LIMIT_STORE = 'database';
+    try {
+      const device = await remember();
+      const began = Date.now();
+      const tries = Promise.all(Array.from({ length: 50 }, () => withPin(device, '9999')));
+      expect((await call('get', '/api/public/tenant')).status).toBe(200);
+      const answers = await tries;
+      expect(Date.now() - began).toBeLessThan(8000);
+      expect(answers.filter((r) => r.status >= 500)).toEqual([]);
+      expect(await owner.trustedDevice.findFirst({ where: { userId: guard }, orderBy: { createdAt: 'desc' } })).toMatchObject({ failedPins: 5, revokedAt: expect.any(Date) });
+      expect(await owner.rateLimitHit.count({ where: { key: { endsWith: ':Q100:locks' } } })).toBe(1);
+    } finally {
+      await owner.rateLimitHit.deleteMany();
+      if (before === undefined) delete process.env.RATE_LIMIT_STORE;
+      else process.env.RATE_LIMIT_STORE = before;
+    }
   });
 
   it('is forgotten on sign-out, for the next person on the device, after 30 days and when sessions end', async () => {
@@ -169,6 +192,14 @@ describe('quick punch', () => {
     expect(second).not.toBe(first);
     expect((await call('get', '/api/quick', { device: first })).body).toBeNull();
     expect((await call('get', '/api/quick', { device: second })).body).toEqual({ firstName: 'Guard1', pin: false, passkey: false });
+
+    // Someone who never punches signs in on it: nobody's quick punch is offered there any more.
+    const office = `office@${SUB}.test`;
+    await owner.user.create({ data: { tenantId: t.tenant.id, roles: ['UNION_STEWARD'], employmentStatus: 'FULL_TIME', firstName: 'Avery', lastName: 'Oak', email: office, passwordHash: await hashPassword(PASSWORD) } });
+    const theirs = await remember();
+    const taken = await call('post', '/api/quick/device', { token: await signIn(office), device: theirs });
+    expect([taken.status, String(taken.headers['set-cookie']).split(';')[0]]).toEqual([204, 'fh_quick=']);
+    expect((await call('get', '/api/quick', { device: theirs })).body).toBeNull();
 
     const out = await remember();
     expect((await call('delete', '/api/quick/device', { device: out })).status).toBe(204);
@@ -192,6 +223,17 @@ describe('quick punch', () => {
     const device = deviceCookie(await call('post', '/api/quick/device', { token }));
     const row = await owner.trustedDevice.findUniqueOrThrow({ where: { tokenHash: createHash('sha256').update(device.split('=')[1]!).digest('hex') } });
     expect(row.expiresAt.getTime()).toBe((aat + 30 * 86_400) * 1000);
+  });
+
+  it('deactivating someone forgets their devices for good, even if they come back', async () => {
+    const device = await remember();
+    const hrId = (await owner.user.create({ data: { tenantId: t.tenant.id, roles: ['HR_ADMIN'], employmentStatus: 'FULL_TIME', firstName: 'Robin', lastName: 'Ash', email: `hr@${SUB}.test` } })).id;
+    const token = await signAccessToken({ sub: hrId, tid: t.tenant.id, roles: ['HR_ADMIN'], aat: Math.floor(Date.now() / 1000), mfa: true, pk: true });
+    for (const status of ['INACTIVE', 'ACTIVE']) {
+      const r = await call('patch', `/api/users/${guard}`, { token, body: { status } });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+    }
+    expect((await withPin(device)).body.code).toBe('QUICK_UNKNOWN');
   });
 
   it('a terminated person’s devices stop working; ended devices are cleaned up', async () => {

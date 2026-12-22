@@ -9482,6 +9482,11 @@
     "open": "Open",
     "done": "Done",
     "notYou": "Not {{name}}? Forget this device",
+    "waiting_one": "{{count}} punch saved on this phone hasn’t been sent yet. It goes first, so your hours stay right.",
+    "waiting_other": "{{count}} punches saved on this phone haven’t been sent yet. They go first, so your hours stay right.",
+    "refused_one": "A saved punch wasn’t accepted. Sign in and open the timeclock to see why.",
+    "refused_other": "{{count}} saved punches weren’t accepted. Sign in and open the timeclock to see why.",
+    "sendNow": "Send now",
     "nothing": "There’s nothing to do here right now. Sign in below for the rest of the app."
   }
 }

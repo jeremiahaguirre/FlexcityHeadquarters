@@ -33,6 +33,7 @@ async function disable(id: string, reason: string) {
   await withTenant(id, async (tx) => {
     await tx.tenant.update({ where: { id }, data: { disabledAt: new Date(), disabledReason: reason } });
     await endSessions(tx, {}, 'ended');
+    await tx.trustedDevice.updateMany({ where: { revokedAt: null }, data: { revokedAt: new Date() } });
   });
   forgetTenantLookup();
   forgetFeatures(id);

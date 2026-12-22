@@ -13,7 +13,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
 import { type Request, Router } from 'express';
 import { z } from 'zod';
-import { authOf, requireAuth } from '../auth/middleware.js';
+import { authOf } from '../auth/middleware.js';
 import { allow } from '../auth/rateLimit.js';
 import { signAccessToken } from '../auth/tokens.js';
 import { config } from '../config.js';
@@ -29,7 +29,10 @@ import { view } from '../services/safety/loneWork.js';
 import { lockAfterFailure, pinKey, pinMatches, reservePin } from '../services/timeclock/kioskPin.js';
 import { h, lookupTenant, subdomainOf } from './context.js';
 
+/** For the sign-in page, without a session. */
 export const quickRouter = Router();
+/** For someone signed in, or with a quick token: mounted behind requireAuth (features.ts). */
+export const quickSignedInRouter = Router();
 
 export const QUICK_COOKIE = 'fh_quick';
 export const QUICK_TOKEN_SECONDS = 5 * 60;
@@ -52,7 +55,7 @@ type Known = { device: TrustedDevice; user: User };
 async function known(tx: Tx, raw: string, lock = false): Promise<Known | null> {
   if (!raw) return null;
   const tokenHash = sha(raw);
-  // One try at a time per device, so its wrong PINs are counted one by one.
+  // Two sign-ins finishing at once on one device: one after the other.
   if (lock) await tx.$queryRaw`SELECT 1 FROM "TrustedDevice" WHERE "tokenHash" = ${tokenHash} FOR UPDATE`;
   const device = await tx.trustedDevice.findUnique({ where: { tokenHash } });
   if (!device || device.revokedAt || device.expiresAt < new Date()) return null;
@@ -66,29 +69,33 @@ async function limited(req: Request) {
 }
 
 /** Remembers this device for the person signed in on it (the app calls it after each full sign-in). */
-quickRouter.post(
+quickSignedInRouter.post(
   '/quick/device',
-  requireAuth,
   h(async (req, res) => {
     const a = authOf(req);
     const raw = rawOf(req);
     const fresh = randomBytes(32).toString('base64url');
     // From the sign-in itself, so opening the app doesn't stretch it.
     const expiresAt = new Date((a.authenticatedAt?.getTime() ?? Date.now()) + QUICK_DEVICE_DAYS * 86_400_000);
-    // Nothing here to open for someone who neither punches nor works alone.
-    if (!a.permissions.has('timeclock.punch') && !a.permissions.has('lonework.self')) return void res.status(204).end();
+    // Someone who neither punches nor works alone has nothing to open here, but the device is no longer the last person's.
+    const wanted = a.permissions.has('timeclock.punch') || a.permissions.has('lonework.self');
+    // The same person again costs nothing; each newly remembered device is a row kept for 30 days.
+    const again = await withTenant(a.tenantId, (tx) => known(tx, raw)).then((k) => k?.user.id === a.userId);
+    if (!again && !(await allow(`quick-device:${a.userId}`, 20, 60 * 60_000))) throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'Too many attempts. Wait a few minutes.');
     const kept = await withTenant(a.tenantId, async (tx) => {
       const cur = await known(tx, raw, true);
-      if (cur?.user.id === a.userId) {
+      if (wanted && cur?.user.id === a.userId) {
         await tx.trustedDevice.update({ where: { id: cur.device.id }, data: { expiresAt, failedPins: 0 } });
         return true;
       }
       // One person per device: the last to sign in on it.
       if (raw) await tx.trustedDevice.updateMany({ where: { tokenHash: sha(raw), revokedAt: null }, data: { revokedAt: new Date() } });
+      if (!wanted) return null;
       await tx.trustedDevice.create({ data: { tenantId: a.tenantId, userId: a.userId, tokenHash: sha(fresh), sessionsVersion: a.sessionsVersion ?? 0, expiresAt } });
       return false;
     });
-    res.cookie(QUICK_COOKIE, kept ? raw : fresh, { ...cookieOpts(), maxAge: Math.max(0, expiresAt.getTime() - Date.now()) });
+    if (kept === null) res.clearCookie(QUICK_COOKIE, cookieOpts());
+    else res.cookie(QUICK_COOKIE, kept ? raw : fresh, { ...cookieOpts(), maxAge: Math.max(0, expiresAt.getTime() - Date.now()) });
     res.status(204).end();
   }),
 );
@@ -142,32 +149,35 @@ quickRouter.post(
   }),
 );
 
-/** The kiosk PIN on a known device. Returns the refusal instead of throwing, so the counts are saved. */
-async function checkPin(tx: Tx, k: Known, pin: string): Promise<HttpError | null> {
+/**
+ * The kiosk PIN on a known device: throws the refusal. The shared counts and the PIN check use their
+ * own connections, so none of it runs inside a transaction (many tries at once would each hold one
+ * and wait for another); the place taken before the check keeps parallel guesses under the limit.
+ */
+async function checkPin({ user, device }: Known, pin: string): Promise<void> {
+  const tenantId = user.tenantId;
   const locked = () => new HttpError(429, 'QUICK_LOCKED', 'Too many wrong PINs. Use your passkey or sign in, or try again later.');
-  const { user, device } = k;
-  if (!user.kioskPinHash || !user.employeeNumber) return new HttpError(409, 'QUICK_NO_PIN', 'You haven’t set a kiosk PIN. Use your passkey or sign in.');
+  if (!user.kioskPinHash || !user.employeeNumber) throw new HttpError(409, 'QUICK_NO_PIN', 'You haven’t set a kiosk PIN. Use your passkey or sign in.');
   // The same count as the facility kiosk's, so a phone doesn't give more guesses.
-  const key = pinKey(user.tenantId, user.employeeNumber);
+  const key = pinKey(tenantId, user.employeeNumber);
   const slot = await reservePin(key);
-  if (!slot) return locked();
-  if (await pinMatches(pin, user.kioskPinHash)) {
-    await slot();
-    if (device.failedPins) await tx.trustedDevice.update({ where: { id: device.id }, data: { failedPins: 0 } });
-    return null;
-  }
-  const forget = device.failedPins + 1 >= QUICK_PIN_TRIES;
-  await tx.trustedDevice.update({ where: { id: device.id }, data: { failedPins: { increment: 1 }, ...(forget ? { revokedAt: new Date() } : {}) } });
+  if (!slot) throw locked();
+  if (await pinMatches(pin, user.kioskPinHash)) return slot();
+  const forgotten = await withTenant(tenantId, async (tx) => {
+    // One statement per wrong PIN, so parallel ones are counted one by one, and one of them forgets the device.
+    const { failedPins } = await tx.trustedDevice.update({ where: { id: device.id }, data: { failedPins: { increment: 1 } }, select: { failedPins: true } });
+    if (failedPins < QUICK_PIN_TRIES) return false;
+    const { count } = await tx.trustedDevice.updateMany({ where: { id: device.id, revokedAt: null }, data: { revokedAt: new Date() } });
+    if (count) await audit(tx, { tenantId, actorId: null, action: 'quick.device_forgotten', entity: 'User', entityId: user.id, after: { wrongPins: QUICK_PIN_TRIES } });
+    return true;
+  });
   const lock = await lockAfterFailure(key);
   if (lock) {
     kioskPinLocks.inc({ scope: 'employee' });
-    await audit(tx, { tenantId: user.tenantId, actorId: null, action: 'quick.pin_locked', entity: 'User', entityId: user.id, after: { locks: lock.locks } });
+    await withTenant(tenantId, (tx) => audit(tx, { tenantId, actorId: null, action: 'quick.pin_locked', entity: 'User', entityId: user.id, after: { locks: lock.locks } }));
   }
-  if (forget) {
-    await audit(tx, { tenantId: user.tenantId, actorId: null, action: 'quick.device_forgotten', entity: 'User', entityId: user.id, after: { wrongPins: QUICK_PIN_TRIES } });
-    return new HttpError(401, 'QUICK_FORGOTTEN', 'Too many wrong PINs, so this device was forgotten. Sign in to the app.');
-  }
-  return lock ? locked() : new HttpError(401, 'QUICK_WRONG_PIN', 'That PIN isn’t right.');
+  if (forgotten) throw new HttpError(401, 'QUICK_FORGOTTEN', 'Too many wrong PINs, so this device was forgotten. Sign in to the app.');
+  throw lock ? locked() : new HttpError(401, 'QUICK_WRONG_PIN', 'That PIN isn’t right.');
 }
 
 quickRouter.post(
@@ -177,40 +187,35 @@ quickRouter.post(
     const body = z.union([z.object({ pin: z.string().regex(/^\d{4,6}$/) }), z.object({ challengeId: uuid, response: credential })]).parse(req.body);
     const tenantId = req.tenantId!;
     const raw = rawOf(req);
+    const k = await withTenant(tenantId, (tx) => known(tx, raw));
+    if (!k) throw unknownDevice();
     let proven: { id: string; counter: number } | null = null;
-    if ('response' in body) {
+    if ('pin' in body) await checkPin(k, body.pin);
+    else {
       const response = body.response as unknown as AuthenticationResponseJSON;
-      const passkey = await withTenant(tenantId, async (tx) => {
-        const k = await known(tx, raw);
-        if (!k) throw unknownDevice();
-        return tx.passkey.findFirst({ where: { credentialId: String(response.id ?? ''), userId: k.user.id } });
-      });
+      const passkey = await withTenant(tenantId, (tx) => tx.passkey.findFirst({ where: { credentialId: String(response.id ?? ''), userId: k.user.id } }));
       const { newCounter } = await verifyAuthentication(await rpFor(req), body.challengeId, 'quick', response, passkey);
       proven = { id: passkey!.id, counter: newCounter };
     }
     const out = await withTenant(tenantId, async (tx) => {
-      const k = await known(tx, raw, true);
-      if (!k) return unknownDevice();
+      // Still this person's device, and still theirs to open: anything may have ended it while this was checked.
+      const still = await known(tx, raw);
+      if (!still || still.user.id !== k.user.id) return null;
       if (proven) {
-        // Removed while this waited, or another person's device by now: it opens nothing.
         const used = await tx.passkey.updateMany({ where: { id: proven.id, userId: k.user.id }, data: { counter: proven.counter, lastUsedAt: new Date() } });
-        if (!used.count) return unknownDevice();
-      } else if ('pin' in body) {
-        const refused = await checkPin(tx, k, body.pin);
-        if (refused) return refused;
-      }
+        if (!used.count) return null; // removed meanwhile
+      } else if (still.device.failedPins) await tx.trustedDevice.update({ where: { id: k.device.id }, data: { failedPins: 0 } });
       await audit(tx, { tenantId, actorId: k.user.id, action: 'quick.unlock', entity: 'User', entityId: k.user.id, after: { with: proven ? 'passkey' : 'pin' } });
-      return k.user;
+      return still.user;
     });
-    if (out instanceof HttpError) throw out;
+    if (!out) throw unknownDevice();
     res.json({ accessToken: await signAccessToken({ sub: out.id, tid: tenantId, roles: out.roles, quick: true, sv: out.sessionsVersion }, QUICK_TOKEN_SECONDS) });
   }),
 );
 
 /** Everything the quick screen shows: the open punch, the shift to clock in for (or where), and a working-alone session. */
-quickRouter.get(
+quickSignedInRouter.get(
   '/quick/state',
-  requireAuth,
   h(async (req, res) => {
     const a = authOf(req);
     const features = await tenantFeatures(a.tenantId);
