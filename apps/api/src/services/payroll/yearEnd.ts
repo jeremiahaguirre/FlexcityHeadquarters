@@ -456,6 +456,9 @@ export async function roeFigures(tx: Tx, userId: string, opts: { lastDay?: strin
   // Back at work after the last day: pay from then on is for another record.
   const next = lastDay ? mine.filter((s) => s.start > finalEnd && s.regular && s.worked).sort((a, b) => a.start.localeCompare(b.start))[0] : undefined;
   const rehired = lastDay && hireDate && iso(hireDate) > finalEnd ? iso(hireDate) : null;
+  // Work in regular pay between the last day and the hire date is another job's only if they left that one too. If not,
+  // it is late pay of this job, or the hire date is wrong: leaving it out would give a record that is short.
+  if (rehired && next && next.end < rehired && !(await tx.offboarding.count({ where: { userId, lastDay: { gte: new Date(next.start), lt: new Date(rehired) } } }))) problem ??= 'ROE_HIRE_DATE';
   // When the hire date is inside that next period, the earlier job's record goes up to the hire date.
   const until = rehired && (!next || next.end >= rehired) ? rehired : next?.start;
   // A payment dated across that hire date is on the next record, which counts it from the hire date.

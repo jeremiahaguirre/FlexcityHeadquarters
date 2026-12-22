@@ -360,6 +360,21 @@ describe('the pay periods on a Record of Employment', () => {
     expect(amounts((await as().file()).body)).toEqual([[1, 900], [2, 500]]);
   });
 
+  it('don’t leave out hours paid between the last day and a rehire, unless another departure explains them', async () => {
+    const leftOn = (d: string) => owner.offboarding.create({ data: { tenantId: t.tenant.id, userId: person, lastDay: new Date(d), reason: 'END_OF_SEASON', checklist: [], createdById: t.users[1]!.id, completedAt: new Date(d) } });
+    await leftOn('2024-01-12');
+    await owner.user.update({ where: { id: person }, data: { hireDate: new Date('2024-06-03') } });
+    await run('2024-01-01', 2, { hours: 40, insurable: 1000 });
+    await run('2024-01-15', 2, { hours: 5, insurable: 125 }); // approved late
+    await run('2024-01-29', 1, { hours: 0, insurable: 100 }, { kind: 'OFF_CYCLE' });
+    await run('2024-06-03', 2, { hours: 40, insurable: 1000 });
+    expect(await code({ lastDay: '2024-01-12' })).toBe('ROE_HIRE_DATE');
+    // They came back for those two weeks and left again: that pay has its own record.
+    await leftOn('2024-01-26');
+    expect(amounts((await as().file({ lastDay: '2024-01-12' })).body)).toEqual([[1, 1000]]);
+    expect(amounts((await as().file({ lastDay: '2024-01-26' })).body)[0]).toEqual([1, 225]);
+  });
+
   it('take a recorded departure into account when only a payout made after it is still inside the 53 weeks', async () => {
     const leftOn = (d: string) => owner.offboarding.create({ data: { tenantId: t.tenant.id, userId: person, lastDay: new Date(d), reason: 'END_OF_SEASON', checklist: [], createdById: t.users[1]!.id, completedAt: new Date(d) } });
     await owner.user.update({ where: { id: person }, data: { hireDate: new Date('2024-05-20') } });
