@@ -78,6 +78,7 @@ describe('new version ready', () => {
     expect(u.hasPendingQueue(memory({ 'fh-punch-queue:a': JSON.stringify([{ state: 'rejected' }]) }))).toBe(false);
     expect(u.hasPendingQueue(memory({ 'fh-punch-queue:a': JSON.stringify([{ state: 'waiting' }]) }))).toBe(true);
     expect(u.hasPendingQueue(memory({ 'fh-attendance-queue': JSON.stringify([{ clientId: 'x' }]) }))).toBe(true);
+    expect(u.hasPendingQueue(memory({ 'fh-attendance-queue:u1': JSON.stringify([{ clientId: 'x' }]) }))).toBe(true);
     expect(u.hasPendingQueue(memory({ 'fh-attendance-queue': '[]', other: 'x' }))).toBe(false);
     expect(u.hasPendingQueue(memory({ 'fh-punch-queue:a': 'not json' }))).toBe(false);
   });

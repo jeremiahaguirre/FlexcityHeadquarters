@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSignOutCheck } from '@/components/shell/SignOutCheck';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { installActivity, lastInput } from '@/lib/activity';
@@ -17,7 +18,8 @@ import { type Ends, type SessionLeft, endsFrom, timeoutStep } from '@/lib/sessio
  * screen: its refusal takes the app to the sign-in page (lib/session.tsx). Without a connection
  * nothing happens until it is back.
  */
-export function SessionTimeout({ onSignOut }: { onSignOut: () => Promise<void> }) {
+export function SessionTimeout() {
+  const signOut = useSignOutCheck();
   const { t, i18n } = useTranslation();
   const [warning, setWarning] = useState<'idle' | 'ending' | null>(null);
   const [seenEnding, setSeenEnding] = useState(false);
@@ -70,6 +72,7 @@ export function SessionTimeout({ onSignOut }: { onSignOut: () => Promise<void> }
   const left = e ? Math.max(0, Math.ceil((e.idleAt - now) / 1000)) : 0;
   return (
     <>
+      {signOut.dialog}
       <Dialog
         open={warning === 'idle'}
         onClose={stay}
@@ -78,7 +81,7 @@ export function SessionTimeout({ onSignOut }: { onSignOut: () => Promise<void> }
         description={t('sessionTimeout.idleBody', { time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` })}
         footer={
           <>
-            <Button variant="secondary" onClick={() => void onSignOut()}>{t('sessionTimeout.signOut')}</Button>
+            <Button variant="secondary" onClick={signOut.ask}>{t('sessionTimeout.signOut')}</Button>
             <Button onClick={stay}>{t('sessionTimeout.stay')}</Button>
           </>
         }

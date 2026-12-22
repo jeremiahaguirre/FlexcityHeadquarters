@@ -107,7 +107,7 @@ mfaCodeRouter.post(
   }),
 );
 
-type Outcome = { ok: true; channel: string } | { ok: false; code: 'MFA_CODE_EXPIRED' | 'MFA_CODE_LOCKED' } | { ok: false; code: 'MFA_CODE_WRONG'; left: number };
+type Outcome = { ok: true; channel: string; marked: string | undefined } | { ok: false; code: 'MFA_CODE_EXPIRED' | 'MFA_CODE_LOCKED' } | { ok: false; code: 'MFA_CODE_WRONG'; left: number };
 
 /** Checks the code. Success gives the session its second factor, as a passkey does. */
 mfaCodeRouter.post(
@@ -142,9 +142,9 @@ mfaCodeRouter.post(
       const used = await tx.mfaCode.updateMany({ where: { id: row.id, usedAt: null, attempts: { lt: MAX_ATTEMPTS }, expiresAt: { gt: now } }, data: { usedAt: now } });
       if (!used.count) return { ok: false, code: 'MFA_CODE_EXPIRED' };
       const raw = req.cookies?.[COOKIE] as string | undefined;
-      await markReauthenticated(tx, a.userId, raw, now, true);
+      const marked = await markReauthenticated(tx, a.userId, raw, now, true);
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'mfa.code', entity: 'User', entityId: a.userId, after: { channel: row.channel } });
-      return { ok: true, channel: row.channel };
+      return { ok: true, channel: row.channel, marked };
     });
     if (!out.ok) {
       if (out.code === 'MFA_CODE_WRONG') throw new HttpError(400, out.code, 'That code isn’t right.', { attemptsLeft: out.left });
@@ -152,6 +152,6 @@ mfaCodeRouter.post(
       throw new HttpError(400, out.code, 'This code has expired or was already used. Ask for a new one.');
     }
     // Where every role needs a passkey, the code only opens the first one: say so, so the screen goes on to it.
-    res.json({ accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(now), mfa: true, ...(a.ssoStrength ? { sso: a.ssoStrength } : {}), sid: a.session?.id, sv: a.sessionsVersion }), ...(a.passkeyEveryone ? { passkeyNext: true } : {}) });
+    res.json({ accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(now), mfa: true, ...(a.ssoStrength ? { sso: a.ssoStrength } : {}), sid: a.session?.id ?? out.marked, sv: a.sessionsVersion }), ...(a.passkeyEveryone ? { passkeyNext: true } : {}) });
   }),
 );

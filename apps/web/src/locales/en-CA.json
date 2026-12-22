@@ -990,6 +990,8 @@
     "offline": {
       "savedIn": "Clock-in saved on this phone. It will send when you’re back online.",
       "savedOut": "Clock-out saved on this phone. It will send when you’re back online.",
+      "savedInSignedOut": "Clock-in saved on this phone. Confirm it’s you on the sign-in page to send it.",
+      "savedOutSignedOut": "Clock-out saved on this phone. Confirm it’s you on the sign-in page to send it.",
       "savedOnPhone": "Saved on this phone — will send when you’re back online",
       "savedTitle": "Saved on this phone",
       "whenBack": "No connection right now. Your punches are safe here and will send by themselves when you’re back online.",

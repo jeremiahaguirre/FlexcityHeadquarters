@@ -29,7 +29,7 @@ export function isSupportVisit(): boolean {
   }
 }
 let accessToken: string | null = null;
-let refreshing: Promise<boolean> | null = null;
+let refreshing: ReturnType<typeof refresh> | null = null;
 
 export function tenantHeader(): Record<string, string> {
   // In development the API trusts this header; production resolves the tenant from Host.
@@ -46,19 +46,21 @@ function signedOut(code: string | undefined) {
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(SIGNED_OUT_EVENT, { detail: OVER[code ?? ''] ?? null }));
 }
 
-async function refresh(): Promise<boolean> {
+/** 'refused': the sign-in is over, and asking again can't bring it back (the reason has been announced). */
+async function refresh(): Promise<'ok' | 'refused' | 'failed'> {
   // A support visit isn't renewed (when it ends, it ends): a reload only gets its token back.
   const support = isSupportVisit();
   refreshing ??= fetch(support ? '/api/auth/support/resume' : '/api/auth/refresh', { method: 'POST', credentials: 'include', headers: { ...CLIENT_HEADERS, ...tenantHeader(), ...(support ? { 'x-fh-support': '1' } : {}) } })
     .then(async (r) => {
       if (!r.ok) {
-        if (r.status === 401 && !support) signedOut(((await r.json().catch(() => ({}))) as { code?: string }).code);
-        return false;
+        if (r.status !== 401) return 'failed';
+        if (!support) signedOut(((await r.json().catch(() => ({}))) as { code?: string }).code);
+        return 'refused';
       }
       accessToken = ((await r.json()) as { accessToken: string }).accessToken;
-      return true;
+      return 'ok' as const;
     })
-    .catch(() => false)
+    .catch(() => 'failed' as const)
     .finally(() => {
       refreshing = null;
     });
@@ -67,7 +69,7 @@ async function refresh(): Promise<boolean> {
 
 export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}, retry = true, steppedUp = false): Promise<T> {
   if (DEMO) return demoApi<T>(path, init);
-  if (!accessToken && retry && !path.startsWith('/api/auth/')) await refresh();
+  const refused = !accessToken && retry && !path.startsWith('/api/auth/') && (await refresh()) === 'refused';
   const method = init.method ?? 'GET';
   const send = () =>
     fetch(path, {
@@ -94,8 +96,8 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     if (body.code === 'MFA_REQUIRED' && !steppedUp && (await secondFactor(body.details))) return api<T>(path, init, retry, true);
     // Past its time limits: refreshing can't bring it back.
     if (res.status === 401 && OVER[body.code ?? '']) signedOut(body.code);
-    else if (res.status === 401 && body.code !== 'STEP_UP_REQUIRED' && retry && !path.startsWith('/api/auth/')) {
-      if (await refresh()) return api<T>(path, init, false, steppedUp);
+    else if (res.status === 401 && body.code !== 'STEP_UP_REQUIRED' && retry && !refused && !path.startsWith('/api/auth/')) {
+      if ((await refresh()) === 'ok') return api<T>(path, init, false, steppedUp);
     }
     // A new version of the agreement to sign: the app reloads the session and shows it.
     if (body.code === 'CONSENT_REQUIRED' && typeof window !== 'undefined') window.dispatchEvent(new Event(CONSENT_EVENT));
@@ -141,7 +143,7 @@ export function setAccessToken(token: string) {
  */
 export async function apiDownload(path: string, retry = true, body?: unknown): Promise<{ ok: true; blob: Blob; headers: Headers } | { ok: false; status: number; error: Record<string, unknown> }> {
   if (DEMO) return demoApi(path, { method: 'DOWNLOAD' });
-  if (!accessToken && retry) await refresh();
+  const refused = !accessToken && retry && (await refresh()) === 'refused';
   const res = await fetch(path, {
     credentials: 'include',
     ...(body !== undefined ? { method: 'POST', body: JSON.stringify(body) } : {}),
@@ -152,7 +154,7 @@ export async function apiDownload(path: string, retry = true, body?: unknown): P
     if (error.code === 'STEP_UP_REQUIRED' && retry && stepUpHandler && (await stepUpHandler())) return apiDownload(path, false, body);
     if (error.code === 'MFA_REQUIRED' && retry && (await secondFactor(error.details))) return apiDownload(path, false, body);
     if (res.status === 401 && OVER[String(error.code)]) signedOut(String(error.code));
-    else if (res.status === 401 && error.code !== 'STEP_UP_REQUIRED' && retry && (await refresh())) return apiDownload(path, false, body);
+    else if (res.status === 401 && error.code !== 'STEP_UP_REQUIRED' && retry && !refused && (await refresh()) === 'ok') return apiDownload(path, false, body);
     return { ok: false, status: res.status, error };
   }
   return { ok: true, blob: await res.blob(), headers: res.headers };

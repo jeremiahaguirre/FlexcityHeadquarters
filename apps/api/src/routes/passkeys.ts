@@ -125,9 +125,9 @@ passkeyAuthRouter.post(
     }
     const usedPasskey = !('password' in body);
     const raw = req.cookies?.[COOKIE] as string | undefined;
-    await withTenant(a.tenantId, (tx) => markReauthenticated(tx, a.userId, raw, new Date(), usedPasskey, usedPasskey));
+    const marked = await withTenant(a.tenantId, (tx) => markReauthenticated(tx, a.userId, raw, new Date(), usedPasskey, usedPasskey));
     // A password step-up doesn't settle what single sign-on didn't prove; the token keeps it (so does the refresh row).
-    res.json({ accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: a.mfa || usedPasskey, ...(usedPasskey || a.passkey ? { pk: true } : {}), ...(!usedPasskey && a.ssoStrength ? { sso: a.ssoStrength } : {}), sid: a.session?.id, sv: a.sessionsVersion }) });
+    res.json({ accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: a.mfa || usedPasskey, ...(usedPasskey || a.passkey ? { pk: true } : {}), ...(!usedPasskey && a.ssoStrength ? { sso: a.ssoStrength } : {}), sid: a.session?.id ?? marked, sv: a.sessionsVersion }) });
   }),
 );
 
@@ -226,8 +226,8 @@ const addPasskey = h(async (req, res) => {
   // Setting up a first passkey with the device's lock counts as the second factor.
   if (a.mfaPending) {
     const raw = req.cookies?.[COOKIE] as string | undefined;
-    await withTenant(a.tenantId, (tx) => markReauthenticated(tx, a.userId, raw, new Date(), true, true));
-    const accessToken = await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: true, pk: true, sid: a.session?.id, sv: a.sessionsVersion });
+    const marked = await withTenant(a.tenantId, (tx) => markReauthenticated(tx, a.userId, raw, new Date(), true, true));
+    const accessToken = await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: true, pk: true, sid: a.session?.id ?? marked, sv: a.sessionsVersion });
     return void res.status(201).json({ id: p.id, name: p.name, accessToken });
   }
   res.status(201).json({ id: p.id, name: p.name });

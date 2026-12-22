@@ -184,15 +184,17 @@ export const epochSeconds = (d: Date = new Date()) => Math.floor(d.getTime() / 1
  * decides: with no cookie, or one that isn't theirs, there is no such row and nothing is marked.
  * `mfa`: it was done with a passkey or a one-time code, so the session now has a second factor.
  * `passkey`: it was a passkey, which also settles what single sign-on didn't prove (ssoStrength).
+ * Returns the marked session's id, for the new access token: one from before sessions had an id (`sid`)
+ * gets it here, so confirming who you are never renews a token no limit applies to.
  */
-export async function markReauthenticated(tx: Tx, userId: string, raw: string | undefined, at: Date = new Date(), mfa = false, passkey = false): Promise<void> {
+export async function markReauthenticated(tx: Tx, userId: string, raw: string | undefined, at: Date = new Date(), mfa = false, passkey = false): Promise<string | undefined> {
   const existing = await tx.refreshToken.findUnique({ where: { tokenHash: sha256(raw ?? ''), userId } });
-  if (existing) {
-    // Waits for a refresh rotating this family right now, so the token it issues is marked too
-    // (the update below then sees it); without this the mark could land only on the revoked one.
-    await tx.$queryRaw`SELECT id FROM "RefreshToken" WHERE "familyId" = ${existing.familyId}::uuid AND "revokedAt" IS NULL FOR UPDATE`;
-    await tx.refreshToken.updateMany({ where: { familyId: existing.familyId, revokedAt: null }, data: { authenticatedAt: at, ...(mfa ? { mfaAt: at } : {}), ...(passkey ? { ssoStrength: null, passkeyAt: at } : {}) } });
-  }
+  if (!existing) return undefined;
+  // Waits for a refresh rotating this family right now, so the token it issues is marked too
+  // (the update below then sees it); without this the mark could land only on the revoked one.
+  await tx.$queryRaw`SELECT id FROM "RefreshToken" WHERE "familyId" = ${existing.familyId}::uuid AND "revokedAt" IS NULL FOR UPDATE`;
+  await tx.refreshToken.updateMany({ where: { familyId: existing.familyId, revokedAt: null }, data: { authenticatedAt: at, ...(mfa ? { mfaAt: at } : {}), ...(passkey ? { ssoStrength: null, passkeyAt: at } : {}) } });
+  return (await ensureSession(tx, existing.tenantId, userId, existing.familyId)).id;
 }
 
 /** The browser's current session (not rotated, nothing changed), or null when it has ended. */

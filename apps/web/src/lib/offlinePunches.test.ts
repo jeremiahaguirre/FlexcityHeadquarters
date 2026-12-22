@@ -6,7 +6,8 @@ vi.stubGlobal('localStorage', {
   setItem: (k: string, v: string) => void store.set(k, v),
   removeItem: (k: string) => void store.delete(k),
 });
-vi.mock('./api', () => ({ api: vi.fn() }));
+const live = vi.fn();
+vi.mock('./api', () => ({ api: (...a: unknown[]) => live(...a) }));
 
 const { ApiError } = await import('./apiError');
 const q = await import('./offlinePunches');
@@ -100,5 +101,35 @@ describe('offline punch queue', () => {
     const a = tap('in', '2026-11-11T16:00:00.000Z');
     q.enqueuePunch(A, { clientId: a.clientId, kind: 'in', occurredAt: a.occurredAt, body: inBody });
     expect(q.queuedPunches(A)).toHaveLength(1);
+  });
+});
+
+describe('a live tap', () => {
+  beforeEach(() => {
+    store.clear();
+    live.mockReset();
+  });
+  const out = () => ({ clientId: q.newPunchId(), kind: 'out' as const, occurredAt: '2026-11-11T20:00:00.000Z' });
+
+  it('that meets an automatic sign-out is kept, with its time and id, for the next sign-in', async () => {
+    const p = out();
+    live.mockRejectedValueOnce(new ApiError(401, 'SESSION_IDLE', 'Signed out'));
+    expect(await q.punchNow(A, p)).toEqual({ kept: 'signedOut' });
+    expect(q.queuedPunches(A)).toEqual([expect.objectContaining({ ...p, state: 'waiting' })]);
+  });
+
+  it('that the API refuses is reported, not kept', async () => {
+    live.mockRejectedValueOnce(new ApiError(409, 'NOT_CLOCKED_IN', 'No'));
+    await expect(q.punchNow(A, out())).rejects.toMatchObject({ code: 'NOT_CLOCKED_IN' });
+    expect(q.queuedPunches(A)).toEqual([]);
+  });
+
+  it('is sent at once, unless earlier punches wait: then it goes after them', async () => {
+    live.mockResolvedValue(undefined);
+    expect(await q.punchNow(A, out())).toEqual({ sent: undefined });
+    tap('in', '2026-11-11T16:00:00.000Z');
+    expect(await q.punchNow(A, out())).toEqual({ kept: 'later' });
+    expect(live).toHaveBeenCalledTimes(1);
+    expect(q.queuedPunches(A).map((p) => p.kind)).toEqual(['in', 'out']);
   });
 });

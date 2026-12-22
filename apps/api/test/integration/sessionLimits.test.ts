@@ -160,4 +160,16 @@ describe('the session row', () => {
     expect((await refresh({ cookie: `fc_refresh=${raw}` })).status).toBe(200);
     expect((await owner.userSession.findUniqueOrThrow({ where: { id: familyId } })).startedAt).toEqual(began);
   });
+
+  it('…and confirming it’s you gives its token the session, so the limits apply to it', async () => {
+    const userId = t.users[0]!.id;
+    const raw = await issueRefreshToken(owner as never, t.tenant.id, userId);
+    const { familyId } = await owner.refreshToken.findFirstOrThrow({ where: { userId }, orderBy: { createdAt: 'desc' } });
+    await owner.userSession.delete({ where: { id: familyId } });
+    const old = await signAccessToken({ sub: userId, tid: t.tenant.id, roles: ['LIFEGUARD'] });
+    const r = await request(server).post('/api/auth/step-up').set('x-tenant-subdomain', SUB).set('Cookie', `fc_refresh=${raw}`).auth(old, { type: 'bearer' }).send({ password: PASSWORD });
+    const token = r.body.accessToken as string;
+    expect((await verifyAccessToken(token)).sid).toBe(familyId);
+    expect((await get({ token })).status).toBe(200);
+  });
 });

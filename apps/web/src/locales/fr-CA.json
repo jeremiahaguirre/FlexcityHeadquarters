@@ -990,6 +990,8 @@
     "offline": {
       "savedIn": "Arrivée enregistrée sur ce téléphone. Elle sera envoyée à votre retour en ligne.",
       "savedOut": "Départ enregistré sur ce téléphone. Il sera envoyé à votre retour en ligne.",
+      "savedInSignedOut": "Arrivée enregistrée sur ce téléphone. Confirmez votre identité à la page de connexion pour l’envoyer.",
+      "savedOutSignedOut": "Départ enregistré sur ce téléphone. Confirmez votre identité à la page de connexion pour l’envoyer.",
       "savedOnPhone": "Enregistré sur ce téléphone — sera envoyé à votre retour en ligne",
       "savedTitle": "Enregistré sur ce téléphone",
       "whenBack": "Pas de connexion pour l’instant. Vos pointages sont en sécurité ici et seront envoyés d’eux-mêmes à votre retour en ligne.",
