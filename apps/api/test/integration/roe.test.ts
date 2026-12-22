@@ -385,6 +385,18 @@ describe('the pay periods on a Record of Employment', () => {
     expect(await code({ lastDay: '2024-01-12' })).toBe('ROE_HIRE_DATE');
   });
 
+  it('don’t take the current job’s departure for one that explains hours paid before it began', async () => {
+    const leftOn = (d: string) => owner.offboarding.create({ data: { tenantId: t.tenant.id, userId: person, lastDay: new Date(d), reason: 'END_OF_SEASON', checklist: [], createdById: t.users[1]!.id, completedAt: new Date(d) } });
+    await owner.user.update({ where: { id: person }, data: { hireDate: new Date('2024-01-29') } });
+    await run('2024-01-01', 2, { hours: 40, insurable: 1000 });
+    await run('2024-01-15', 2, { hours: 5, insurable: 125 }); // approved late
+    await run('2024-01-29', 2, { hours: 40, insurable: 900 });
+    await run('2024-02-12', 2, { hours: 40, insurable: 900 });
+    await leftOn('2024-01-12');
+    await leftOn('2024-02-23');
+    expect(await code({ lastDay: '2024-01-12' })).toBe('ROE_HIRE_DATE');
+  });
+
   it('don’t leave out hours paid after a departure when the hire date doesn’t say they came back', async () => {
     await run('2024-01-01', 2, { hours: 40, insurable: 1000 });
     await run('2024-01-15', 2, { hours: 5, insurable: 125 });

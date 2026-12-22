@@ -459,7 +459,7 @@ export async function roeFigures(tx: Tx, userId: string, opts: { lastDay?: strin
   const next = later[0];
   const rehired = lastDay && hireDate && iso(hireDate) > finalEnd ? iso(hireDate) : null;
   // Work paid in regular periods after the last day is another job's only if they left this one, came back and left
-  // again by the end of that work. Otherwise it may be hours of this job approved late, which would be left out. The
+  // again by the end of that work, before the hire date (a later departure is the current job's). Otherwise it may be hours of this job approved late, which would be left out. The
   // same when they left and the hire date doesn't say they came back. Without a departure on file, the record is for a
   // break (a layoff, a leave), and later work is simply after it.
   if (next && (!rehired || next.end < rehired)) {
@@ -467,7 +467,7 @@ export async function roeFigures(tx: Tx, userId: string, opts: { lastDay?: strin
     for (const s of later) if (s.start <= plus(through, 1) && s.end > through) through = s.end;
     const departures = (await tx.offboarding.findMany({ where: { userId, lastDay: { gte: new Date(finalStart), lte: new Date(through) } }, select: { lastDay: true } })).map((o) => iso(o.lastDay));
     const left = departures.some((d) => d < next.start);
-    if (rehired ? !left || !departures.some((d) => d >= next.start) : left) problem ??= 'ROE_HIRE_DATE';
+    if (rehired ? !left || !departures.some((d) => d >= next.start && d < rehired) : left) problem ??= 'ROE_HIRE_DATE';
   }
   // When the hire date is inside that next period, the earlier job's record goes up to the hire date.
   const until = rehired && (!next || next.end >= rehired) ? rehired : next?.start;
