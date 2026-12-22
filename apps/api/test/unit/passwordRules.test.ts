@@ -56,6 +56,16 @@ describe('password rules', () => {
     check('Cité de Dorval', 'cdd', ['dorval-paddle-42'], ['cite-paddle-42']);
     check('Ville d’Amos', 'va1', ['amos-paddle-42', 'VilleDAmos-2026'], ['famous-paddle-42']);
     check('Ville de L’Assomption', 'va2', ['assomption-paddle-42', 'l-assomption-2026', 'LAssomption-2026'], ['ville-paddle-2026']);
+    check('Municipal District of Greenview No. 16', 'md16', ['Greenview-paddle-42', 'greenview-16-otter'], ['municipal-paddle-42']);
+    check('Rural Municipality of Corman Park No. 344', 'rm344', ['CormanPark-paddle-42'], ['rural-park-paddle-42']);
+    check('Summer Village of Ghost Lake', 'sv1', ['GhostLake-paddle-42'], ['summer-lake-paddle-42', 'summer-village-42']);
+    check('Village nordique de Kuujjuaq', 'vn1', ['Kuujjuaq-paddle-42'], ['nordique-paddle-42']);
+    check('Municipalité des Cantons-Unis de Stoneham-et-Tewkesbury', 'mcu', ['StonehamEtTewkesbury-42'], ['cantons-paddle-42']);
+    check('United Counties of Prescott and Russell', 'ucpr', ['PrescottAndRussell-42'], ['united-paddle-42']);
+    check('Communauté rurale de Beaubassin-Est', 'crb', ['BeaubassinEst-paddle-42'], ['communaute-paddle-42']);
+    check('Region of Peel', 'rop', ['peel-paddle-2026'], ['region-paddle-42']);
+    check('City of Otter Falls, BC', 'of1', ['OtterFalls-paddle-42'], ['falls-paddle-42']);
+    check('M.R.C. de Papineau', 'mp1', ['papineau-paddle-42'], ['paddle-river-42']);
     check('Québec City', 'qc1', ['quebec-paddle-42', 'QuebecCity-2026'], ['city-paddle-otter-42']);
     check('Regional District of Otter Bay', 'city1', ['otter-bay-2026', 'RegionalDistrictOfOtterBay'], ['my-city-paddle-42!', 'regional-paddle-42']);
   });

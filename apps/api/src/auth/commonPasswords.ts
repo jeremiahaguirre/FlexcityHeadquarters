@@ -32,7 +32,7 @@ function spells(text: string[], name: string): boolean {
   return false;
 }
 /** What an organization calls itself around its place name: "City of", "County", "Municipalité de". */
-const ORG = '(?:(?:regional|district|resort|rural|metropolitan|specialized) (?:municipality|district)|municipalite regionale(?: de comte)?|corporation|city|town|village|township|municipality|district|county|hamlet|parish|ville|cite|municipalite|canton|paroisse|comte|mrc)';
+const ORG = '(?:(?:regional|district|resort|rural|metropolitan|specialized|island) (?:municipality|district)|(?:municipal|improvement) district|(?:summer|resort|northern|organized|regional) (?:village|hamlet)|united counties|charter community|municipalite regionale(?: de comte)?|village (?:nordique|cri|naskapi)|cantons unis|communaute (?:rurale|regionale|metropolitaine)|agglomeration|region|first nation|m r c|r m|m d|rm|md|corporation|city|town|village|township|municipality|district|county|hamlet|parish|ville|cite|municipalite|canton|paroisse|comte|mrc)';
 const LEAD = new RegExp(`^(?:(?:the|la|le) )?${ORG} (?:of|de|du|des|d) (?=.)`);
 const ARTICLE = new RegExp(`^(?:the|la|le) (?=${ORG} )`);
 const TRAIL = new RegExp(`(?<=.) ${ORG}$`);
@@ -44,8 +44,9 @@ const NOT_A_PLACE = new RegExp(`^(?:${ORG}|of|de|du|des|d|la|le|l|the|regional|\
  */
 function cityNames(c: { name: string; subdomain: string }): string[] {
   const full = tokens(c.name).join(' ');
-  const names = [full, full.replace(ARTICLE, '')];
-  let place = full;
+  // "Rural Municipality of X No. 344", "City of X, BC" and "Ville de X (Québec)" are X too.
+  let place = tokens(c.name.replace(/(?<=.)[,(].*$/, '')).join(' ').replace(/(?<=.) no \d+$/, '');
+  const names = [full, place, place.replace(ARTICLE, '')];
   while (LEAD.test(place)) names.push((place = place.replace(LEAD, '')), place.replace(ARTICLE, ''));
   while (TRAIL.test(place)) names.push((place = place.replace(TRAIL, '')));
   return [...names, place.replace(/^l (?=.)/, ''), tokens(c.subdomain).join(' ')].filter((n) => n.split(' ').some((w) => !NOT_A_PLACE.test(w))).map((n) => n.replaceAll(' ', '')).filter((n) => n.length >= 3);
