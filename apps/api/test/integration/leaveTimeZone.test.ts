@@ -6,6 +6,7 @@ import { signAccessToken } from '../../src/auth/tokens.js';
 import { withTenant } from '../../src/lib/db.js';
 import { leaveTimeZones, personLeaveTimeZone, weekdayRecount } from '../../src/services/people/leaveHours.js';
 import { lieuAvailable } from '../../src/services/payroll/lieu.js';
+import { statHolidays } from '../../src/services/payroll/statHolidays.js';
 import { decideTimeOff, requestTimeOff } from '../../src/services/people/timeOff.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
@@ -68,7 +69,10 @@ describe('leave is counted in the person’s time zone', () => {
 
 describe('recount report for hours charged before the fix', () => {
   it('lists approved weekday-counted requests whose recount differs, and changes nothing', async () => {
-    const friday = DateTime.now().setZone(VAN).plus({ weeks: 1 }).startOf('week').plus({ days: 4 }).set({ hour: 8 });
+    // The first week ahead whose Wednesday and Friday are no statutory holiday (one on Christmas Day would be charged 0, rightly).
+    const holiday = (d: DateTime) => statHolidays('BC', d.year).some((h) => [h.date, h.observedOn, h.weekdayOn].includes(d.toISODate()));
+    let friday = DateTime.now().setZone(VAN).plus({ weeks: 1 }).startOf('week').plus({ days: 4 }).set({ hour: 8 });
+    while (holiday(friday) || holiday(friday.minus({ days: 2 }))) friday = friday.plus({ weeks: 1 });
     const wednesday = friday.minus({ days: 2 });
     const base = { tenantId: t.tenant.id, userId: bc, type: 'OTHER' as const, status: 'APPROVED' as const, chargedBasis: 'WEEKDAYS', decidedById: hrId, decidedAt: new Date() };
     // Charged 0 under the UTC bug (counted as Saturday); a Wednesday charged right; one counted from shifts.
