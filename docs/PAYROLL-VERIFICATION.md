@@ -12,20 +12,28 @@ not code anyone assumes is right.
 | Quebec: QPP/QPP2, QPIP, Quebec tax, employer contributions | Revenu Québec TP-1015.F, TPZ-1015.R, QPIP rate notice | `QC` table | Same |
 
 **Starting values.** `apps/api/src/services/payroll/taxTables.ts` gives each year's tables unverified numbers to
-start from, and each table's note says where they came from:
+start from. The note of a 2027 table says where its numbers came from, until FH verifies the table: the note then
+names what it was checked against.
 
 - **2027:** copied from CRA's T4127, 124th edition (January 1, 2027), and for Quebec income tax from Finances
   Québec's *Parameters of the Personal Income Tax System for 2027*. `apps/api/test/unit/taxTables2027.test.ts`
-  checks them against the constants, credits and yearly maximums that CRA prints. FH still compares every
-  number before verifying, and again if CRA publishes a July edition.
+  checks the rate tables, basic amounts and contributions against the constants, credits and yearly maximums that
+  CRA prints, and holds the other figures (Ontario's surtax, reduction and health premium, the Canada employment
+  amount, Quebec's income tax) to what the publications say. FH still compares every number before verifying,
+  and again if CRA publishes a July edition.
 - **Quebec 2027, still open:** compare the four tax rates and the 6% employment deduction with TP-1015.F, and add
   the employer's contributions (health services fund, labour standards, workforce skills) from TPZ-1015.R.
-  Until they are added, the app works out no employer contributions for 2027.
-- **2026:** entered from memory. Some don't match CRA: Newfoundland and Labrador's basic personal amount for
-  2026 is $13,094, not the $11,288 in the table.
+  Until they are added, the Dev console refuses to verify the table, so no Quebec pay run dated 2027 can be approved.
+- **2026:** entered from memory, and not compared with CRA's 2026 editions. Newfoundland and Labrador's basic
+  personal amount is wrong: $13,094 from January 1, 2026, not $11,288. British Columbia's lowest rate (5.06%),
+  Newfoundland and Labrador's and Nova Scotia's brackets, Prince Edward Island's missing $200,000 bracket, and
+  the basic amounts of Nova Scotia, Prince Edward Island and Saskatchewan differ from the 2026 figures in the
+  124th edition (tables 8.22 and 8.23): check these first.
 - **Not modelled:** Manitoba's and Yukon's phase-out of the basic personal amount for high earners, Alberta's
-  extra credit on large claims (K5P), Yukon's employment credit (K4P), and provincial credits for dependants
-  beyond the TD1 claim amount.
+  extra credit on large claims (K5P), Yukon's employment credit (K4P), provincial credits for dependants
+  beyond the TD1 claim amount, and the flat 15% (10% in Quebec) on a bonus when the year's pay with it is $5,000 or
+  less. TD1 amounts typed on a pay profile are used as they are: without a new TD1, CRA asks the employer to index
+  them each January, so payroll staff update them by hand.
 
 Method follows T4127 option 1 (annualize, compute, divide by pay periods). Bonuses, retroactive pay
 and vacation payouts use T4127's bonus method: the tax on (regular pay × periods + the lump sum)

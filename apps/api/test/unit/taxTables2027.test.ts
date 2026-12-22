@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bracketTax, type FederalTable, type ProvincialTable, type QuebecTable } from '../../src/services/payroll/tax.js';
-import { STARTING_VALUES } from '../../src/services/payroll/taxTables.js';
+import { STARTING_VALUES, startingNote } from '../../src/services/payroll/taxTables.js';
 
 /**
  * The 2027 starting values against other figures the same publications print, so a mistyped number
@@ -74,6 +74,32 @@ describe('2027 payroll tax tables', () => {
   it('British Columbia’s reduction ends at the income CRA prints ($44,952)', () => {
     const r = (T.BC as ProvincialTable).reduction!;
     expect(Math.round(r.threshold + r.amount / r.rate)).toBe(44952);
+  });
+
+  it('the figures CRA prints only once: the employment amount, and Ontario’s surtax, reduction and health premium', () => {
+    const on = T.ON as ProvincialTable;
+    expect(fed.cea).toBe(1540);
+    // V1, S and V2 in chapter 4, step 5.
+    expect(on.surtax).toEqual([{ threshold: 5940, rate: 0.2 }, { threshold: 7603, rate: 0.36 }]);
+    expect(on.ontarioReduction).toEqual({ basic: 306 });
+    expect(on.healthPremium!.map((p) => [p.over, p.base, p.rate, p.max])).toEqual([
+      [20000, 0, 0.06, 300],
+      [36000, 300, 0.06, 450],
+      [48000, 450, 0.25, 600],
+      [72000, 600, 0.25, 750],
+      [200000, 750, 0.25, 900],
+    ]);
+  });
+
+  it('Quebec’s income tax: Finances Québec’s amounts, with 2026’s rates until TP-1015.F is checked', () => {
+    expect(qc.brackets).toEqual([{ upTo: 56055, rate: 0.14 }, { upTo: 112105, rate: 0.19 }, { upTo: 136410, rate: 0.24 }, { upTo: null, rate: 0.2575 }]);
+    expect(qc.basicPersonal).toBe(19549);
+    expect(qc.employmentDeduction).toEqual({ rate: 0.06, max: 1495 });
+    expect(qc.federalAbatement).toBe(0.165);
+  });
+
+  it('every starting note fits the console’s limit of 500 characters', () => {
+    for (const j of Object.keys(T)) expect(startingNote(2027, j).length, j).toBeLessThanOrEqual(500);
   });
 
   it('Quebec’s employer contributions are left out until they are confirmed', () => {

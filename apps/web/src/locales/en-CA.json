@@ -774,6 +774,7 @@
     "EMPLOYEE_NUMBER_TAKEN": "Someone in your organization already has this employee number.",
     "EXTERNAL_ID_TAKEN": "This external id is already used.",
     "FEATURE_OFF": "This feature is switched off for your organization.",
+    "QUEBEC_EMPLOYER_RATES_MISSING": "Add the employer’s contributions (health services fund, labour standards, workforce skills) before verifying Quebec’s table.",
     "FILING_INCOMPLETE": "Some details are missing before this file can be made.",
     "HOST_UNKNOWN": "That server name can’t be found.",
     "INVALID_CREDENTIALS": "Email or password is incorrect.",
