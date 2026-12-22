@@ -13,6 +13,7 @@ import { authOf, holdsForWholeOrganization, requireAuth, requirePermission, requ
 import { advisoryLock, audit, withTenant } from '../lib/db.js';
 import { canonicalPath } from '../lib/canonicalPath.js';
 import { HttpError, forbidden, invalid, notFound } from '../lib/errors.js';
+import { lockTenant } from '../lib/tenantSettings.js';
 import { dispatchSoon, recordEvents, withEvents } from '../lib/events.js';
 import { addDays, atLocal, localDate, localIso, localTime } from '../lib/time.js';
 import { resolveRules } from '../services/compliance/provincialRules.js';
@@ -615,6 +616,7 @@ api.put(
       })
       .parse(req.body);
     await withTenant(a.tenantId, async (tx) => {
+      await lockTenant(tx, a.tenantId);
       const t = await tx.tenant.findFirstOrThrow({ select: { payrollSettings: true } });
       const next = { ...readSettings(t.payrollSettings), providerExport: { format: b.format, adpCompanyCode: b.adpCompanyCode?.toUpperCase() ?? null, adpBatchId: b.adpBatchId ?? null } };
       await tx.tenant.update({ where: { id: a.tenantId }, data: { payrollSettings: JSON.parse(JSON.stringify(next)) } });

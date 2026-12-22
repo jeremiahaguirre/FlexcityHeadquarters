@@ -1,6 +1,5 @@
 /** The changes that need two people, and how each is made once the second one approves. */
 import type { ApprovalRequest } from '../../generated/prisma/client.js';
-import { accessOf } from '../../auth/middleware.js';
 import type { Permission } from '../../auth/permissions.js';
 import { isWholeOrgHrAdmin } from '../../auth/roles.js';
 import { type Tx, audit } from '../../lib/db.js';
@@ -19,10 +18,9 @@ const userIdOf = (payload: unknown) => (payload as { userId?: string | null }).u
 
 /** Someone who can be the second person without being an HR administrator already. */
 export async function assertCanBeSecondApprover(tx: Tx, userId: string) {
-  const u = await tx.user.findUnique({ where: { id: userId }, select: { tenantId: true, status: true, anonymizedAt: true, roles: true, ssoSubject: true } });
-  if (!u || u.status !== 'ACTIVE' || u.anonymizedAt) throw invalid('APPROVER_NOT_ACTIVE', 'Choose someone who works here now.');
-  const access = await accessOf(u.tenantId, userId, u.roles);
-  if (access && isWholeOrgHrAdmin(access)) throw invalid('APPROVER_IS_HR', 'HR administrators can already approve. Choose someone else.');
+  const u = await tx.user.findUnique({ where: { id: userId }, select: { status: true, anonymizedAt: true, processingRestrictedAt: true, roles: true, ssoSubject: true } });
+  if (!u || u.status !== 'ACTIVE' || u.anonymizedAt || u.processingRestrictedAt) throw invalid('APPROVER_NOT_ACTIVE', 'Choose someone who works here now.');
+  if (isWholeOrgHrAdmin(u)) throw invalid('APPROVER_IS_HR', 'HR administrators can already approve. Choose someone else.');
   if (!u.ssoSubject && !(await tx.passkey.count({ where: { userId } }))) throw invalid('APPROVER_NO_PASSKEY', 'They need to set up their own passkey first.');
 }
 
