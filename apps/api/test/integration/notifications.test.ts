@@ -4,7 +4,7 @@ import { createApp } from '../../src/app.js';
 import { hashPassword, signAccessToken } from '../../src/auth/tokens.js';
 import { withTenant } from '../../src/lib/db.js';
 import { onUserSignal, startLiveHub, stopLiveHub } from '../../src/services/notifications/liveHub.js';
-import { ConsoleMailer, deliverOutbox } from '../../src/services/notifications/mailer.js';
+import { ConsoleMailer, deliverOutbox, renderEmail } from '../../src/services/notifications/mailer.js';
 import { handleEvent } from '../../src/services/notifications/notifier.js';
 import { claimOffer } from '../../src/services/shiftboard/offers.js';
 import { app, owner, seedOpenOffer, seedTenant } from './fixtures.js';
@@ -66,6 +66,14 @@ describe('notifications', () => {
   });
 
   it('delivers queued email in the recipient’s language', async () => {
+    // Files that ran before this one left their emails in the same database. Sending them one by one
+    // took longer with every test added, up to this test's time limit: each is still written out, but not sent.
+    const others = { sentAt: null, attempts: { lt: 5 }, tenantId: { not: t.tenant.id } };
+    for (const m of await owner.emailOutbox.findMany({ where: others })) {
+      const { subject, text } = renderEmail(m.template, m.locale, m.params as Parameters<typeof renderEmail>[2]);
+      expect([m.template, !!subject, !!text]).toEqual([m.template, true, true]);
+    }
+    await owner.emailOutbox.updateMany({ where: others, data: { sentAt: new Date(), params: {} } });
     const mailer = new ConsoleMailer(true);
     const r = await deliverOutbox(owner, mailer);
     expect(r.failed).toBe(0);
