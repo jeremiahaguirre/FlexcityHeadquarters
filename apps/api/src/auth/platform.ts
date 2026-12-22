@@ -92,7 +92,10 @@ export async function startPlatformSession(adminId: string, mfa = false, from?: 
   await platformDb().$transaction(async (tx) => {
     // Before the insert, whose foreign key also locks the account: two sign-ins at once would wait for each other.
     await lockAdmin(tx, adminId);
-    if (from) await tx.platformSession.updateMany({ where: { adminId, tokenHash: sha256(from), revokedAt: null }, data: { revokedAt: new Date() } });
+    if (from) {
+      const { count } = await tx.platformSession.updateMany({ where: { adminId, tokenHash: sha256(from), revokedAt: null }, data: { revokedAt: new Date() } });
+      if (count) await tx.platformAudit.create({ data: { adminId, action: 'session.renewed', detail: { ended: count } } });
+    }
     const s = await tx.platformSession.create({ data: { adminId, tokenHash: sha256(raw), expiresAt: new Date(Date.now() + SESSION_MS), mfaAt: mfa ? new Date() : null } });
     if (mfa || !platformMfaRequired()) await endOthers(tx, adminId, s.id);
   });

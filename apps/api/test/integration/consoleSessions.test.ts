@@ -95,9 +95,22 @@ describe('one Dev console sign-in at a time', () => {
     expect(seen.map((x) => x.id)).toContain(kept.id);
     expect(seen.filter((x) => x.kind === 'sign_in')).toEqual([]);
     expect(((await get(reader, '/trust/overview')).body.alerts as Array<{ kind: string }>).filter((x) => x.kind === 'sign_in')).toEqual([]);
+    // The database is shared with other test files: what they left unsent isn't this test's.
+    await owner.trustAlert.updateMany({ where: { emailedAt: null, ownerId: { not: adminId } }, data: { emailedAt: new Date() } });
+    await owner.trustAlert.updateMany({ where: { emailedAt: null, ownerId: null }, data: { emailedAt: new Date() } });
     const sent: string[] = [];
     await deliverTrustAlerts(owner, { send: async (m) => void (m.text.includes('another device') && sent.push(m.to)) });
     expect(sent).toEqual([email]);
+    // Disabled before the email went out: still nobody else's business.
+    await startPlatformSession(adminId, true);
+    await owner.platformAdmin.update({ where: { id: adminId }, data: { disabledAt: new Date() } });
+    try {
+      sent.length = 0;
+      await deliverTrustAlerts(owner, { send: async (m) => void (m.text.includes('another device') && sent.push(m.to)) });
+      expect(sent).toEqual([]);
+    } finally {
+      await owner.platformAdmin.update({ where: { id: adminId }, data: { disabledAt: null } });
+    }
   });
 
   it('signing in again in the same browser is no other device: the earlier one ends without a notice', async () => {
@@ -109,6 +122,7 @@ describe('one Dev console sign-in at a time', () => {
     expect((await get(third, '/tenants')).status).toBe(200);
     for (const old of [first, raw]) expect((await get(old)).body.code).toBe('SESSION_ENDED');
     expect(await owner.trustAlert.count({ where: { ownerId: adminId } })).toBe(0);
+    expect(await owner.platformAudit.count({ where: { adminId, action: 'session.renewed' } })).toBe(2);
   });
 
   it('two passkey sign-ins at once: both answer, one stays', async () => {
