@@ -198,7 +198,6 @@ const UNREACHED: Array<{ route: string; why: string }> = [
   { route: 'POST /api/messages/conversations/:id/read', why: 'needs a conversation or message the sweep doesn’t seed (the rule of two is tested in messagingSecurity.test.ts)' },
   { route: 'POST /api/offboarding/:id/complete', why: 'needs an HR record the sweep doesn’t seed (hr.test.ts, injury.test.ts)' },
   { route: 'POST /api/overtime/entries/:id/void', why: 'needs an overtime entry the sweep doesn’t seed; the entry’s position is checked against the caller’s scope first (assertPositionInScope; overtime.test.ts)' },
-  { route: 'POST /api/payroll/runs', why: 'needs a pay run, statement or payroll order the sweep doesn’t seed (payroll.test.ts, fullPayroll.test.ts)' },
   { route: 'POST /api/payroll/runs/:id/approve', why: 'needs a pay run, statement or payroll order the sweep doesn’t seed (payroll.test.ts, fullPayroll.test.ts)' },
   { route: 'POST /api/payroll/runs/:id/paid', why: 'needs a pay run, statement or payroll order the sweep doesn’t seed (payroll.test.ts, fullPayroll.test.ts)' },
   { route: 'POST /api/payroll/runs/:id/recalculate', why: 'needs a pay run, statement or payroll order the sweep doesn’t seed (payroll.test.ts, fullPayroll.test.ts)' },
@@ -345,7 +344,7 @@ function valueFor(issue: { code: string; path: Array<string | number>; expected?
       if (issue.format === 'date') return day(k);
       if (issue.format === 'url') return 'https://example.test/x';
       const p = issue.pattern ?? '';
-      if (p.includes('\\d{4}-\\d{2}-\\d{2}')) return '2026-12-01';
+      if (p.includes('\\d{4}-\\d{2}-\\d{2}')) return day(k);
       if (p.includes('\\d{2}-\\d{2}')) return '11-01';
       if (p.includes(':')) return '09:00';
       if (/#|\[0-9a-fA-F\]\{6\}/.test(p)) return '#336699';
