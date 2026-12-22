@@ -32,6 +32,12 @@ describe('password rules', () => {
     expect([ok('MyLifeguardPass1'), blocked('MyLifeguardPass1')]).toEqual([true, false]);
   });
 
+  it('refuses the person’s own city anywhere, whatever comes before its name', () => {
+    const own = (organization: string, password: string) => isPersonalPassword(password, { organization });
+    expect([own('Ville d’Amos', 'MyAmosPaddle2026'), own('Ville de L’Assomption', 'myassomption42'), own('Strathcona County', 'MyStrathcona-42')]).toEqual([true, true, true]);
+    expect([own('Ville d’Amos', 'river-otter-42'), own('Strathcona County', 'county-paddle-42')]).toEqual([false, false]);
+  });
+
   it('knows a city by its full name, its name without “City of” and its subdomain', () => {
     const check = (name: string, subdomain: string, refused: string[], allowed: string[]) => {
       for (const p of refused) expect(hasBlockedWord(p, [{ name, subdomain }]), `${name}: ${p}`).toBe(true);
@@ -43,6 +49,14 @@ describe('password rules', () => {
     check('City of Otterbrook', 'ob1', ['CityOfOtterbrook42!', 'otterbrook-2026!', 'OTTERBROOK42paddle'], ['city-of-otters-42', 'ob-paddle-canoe-42']);
     check('Town of The Pas', 'thepas', ['ThePas-paddle-42'], ['je-ne-sais-pas-42']);
     check('100 Mile House', 'port-21', ['100MileHouse-otter', '100-mile-house!!'], ['mile-house-paddle-42', 'any-port-in-a-storm-42']);
+    check('Strathcona County', 'sc1', ['strathcona-2026!', 'StrathconaCounty42'], ['county-paddle-42']);
+    check('Halifax Regional Municipality', 'hrm', ['Halifax-2026!!', 'halifax-regional-municipality'], ['regional-paddle-42']);
+    check('The Corporation of the City of Victoria', 'cov', ['Victoria-2026!!', 'CityOfVictoria-26'], ['corporation-paddle-42', 'city-of-otters-42']);
+    check('Corporation of Delta', 'cod', ['delta-paddle-42'], ['corporation-paddle-42']);
+    check('Cité de Dorval', 'cdd', ['dorval-paddle-42'], ['cite-paddle-42']);
+    check('Ville d’Amos', 'va1', ['amos-paddle-42', 'VilleDAmos-2026'], ['famous-paddle-42']);
+    check('Ville de L’Assomption', 'va2', ['assomption-paddle-42', 'l-assomption-2026', 'LAssomption-2026'], ['ville-paddle-2026']);
+    check('Québec City', 'qc1', ['quebec-paddle-42', 'QuebecCity-2026'], ['city-paddle-otter-42']);
     check('Regional District of Otter Bay', 'city1', ['otter-bay-2026', 'RegionalDistrictOfOtterBay'], ['my-city-paddle-42!', 'regional-paddle-42']);
   });
 
