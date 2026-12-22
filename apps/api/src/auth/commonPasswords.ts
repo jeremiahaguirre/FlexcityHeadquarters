@@ -17,23 +17,37 @@ const core = (p: string) => p.toLowerCase().replace(/[^a-z]+$/, '').replace(/^[^
 const JOB_WORDS = new Set('admin root supervisor guard lifeguard hr steward frontdesk waterworks dev staging prod production operator'.split(' '));
 /** FH's own names, refused anywhere. The longer one contains the shorter. */
 const PRODUCT = 'flexcity';
-const GENERIC = /^(city|ville|of|de|du|la|le|the|town|municipality|county|district|regional|inc|ltd)$/;
-/** The words of a text: accents and case ignored, split at everything that isn't a letter. */
-const words = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z]+/).filter(Boolean);
+const GENERIC = /^(city|ville|of|de|du|la|le|the|town|village|township|municipality|county|district|regional|inc|ltd)$/;
+/** A text's words and numbers: accents and case ignored, "River42 Bend" is river, 42, bend. */
+const tokens = (v: string): string[] => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-z]+|\d+/g) ?? [];
+/** Whether some whole words of `text`, next to each other, spell `name`: written apart or together. */
+function spells(text: string[], name: string): boolean {
+  for (let from = 0; from < text.length; from++) {
+    let run = '';
+    for (let k = from; k < text.length && run.length < name.length; k++) {
+      run += text[k]!;
+      if (run === name) return true;
+    }
+  }
+  return false;
+}
+/** "City of", "Ville de", "Regional District of": what comes before a city's own name. */
+const PREFIX = /^(?:(?:the )?(?:city|town|village|township|municipality|district|county|regional district|regional municipality|district municipality|resort municipality) of|(?:la )?(?:ville|municipalite|village|mrc) (?:de|du|des|d)) (?=.)/;
+/** What a city goes by, joined: its full name, its name without "City of", its subdomain. Not one made only of such words. */
+function cityNames(c: { name: string; subdomain: string }): string[] {
+  const full = tokens(c.name).join(' ');
+  return [full, full.replace(PREFIX, ''), tokens(c.subdomain).join(' ')].filter((n) => n.split(' ').some((w) => !GENERIC.test(w) && !/^\d+$/.test(w))).map((n) => n.replaceAll(' ', '')).filter((n) => n.length >= 3);
+}
 
 /**
- * True when the password uses a job word or a city's name or subdomain as a word of its own, or FH's
- * name anywhere (owner decision 4). A name of several words counts written apart or together
- * ("new-westminster", "NewWestminster"). The person's own city is refused anywhere: isPersonalPassword.
+ * True when the password uses a job word as a word of its own, a city's name or subdomain as whole
+ * words (apart or together: "new-westminster", "NewWestminster"), or FH's name anywhere (owner
+ * decision 4). The person's own city is refused anywhere: isPersonalPassword.
  */
 export function hasBlockedWord(password: string, cities: Array<{ name: string; subdomain: string }>): boolean {
   if (fold(password).includes(PRODUCT)) return true;
-  const own = words(password);
-  if (own.some((w) => JOB_WORDS.has(w)) || own.some((w, i) => w === 'front' && own[i + 1] === 'desk')) return true;
-  const text = ` ${own.join(' ')} `;
-  return cities.some((c) =>
-    [words(c.name).filter((w) => !GENERIC.test(w)), words(c.subdomain)].some((name) => name.join('').length >= 3 && (text.includes(` ${name.join(' ')} `) || text.includes(` ${name.join('')} `))),
-  );
+  const own = tokens(password);
+  return own.some((w) => JOB_WORDS.has(w)) || spells(own, 'frontdesk') || cities.some((c) => cityNames(c).some((n) => spells(own, n)));
 }
 
 /** True when the password is a well-known one, a repeated character or a keyboard run. */

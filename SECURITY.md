@@ -89,7 +89,7 @@ is still **planned** in its section:
   - when a city truly has no second approver, FH support co-approves under the city-consent rule, with a city audit entry and an email to the HR admins;
   - switching off two-person approval of pay runs needs two people itself (D-7);
   - FH's own changes to a city's plan, price or closure in the Dev console wait for that city's HR administrator, or for a second FH operator once there is one. Closing an account for non-payment needs the second FH operator.
-- **Decision 4:** the role words admin, root, supervisor, guard, lifeguard, hr, steward, frontdesk, waterworks, dev, staging, prod, production, operator; each city's subdomain as well as its name. All of them are matched as whole words only (D-34).
+- **Decision 4:** the role words admin, root, supervisor, guard, lifeguard, hr, steward, frontdesk, waterworks, dev, staging, prod, production, operator; each city's subdomain as well as its name. Job words are matched as whole words only (D-34).
 
 Questions these leave open (stewards, attestation) are open decisions in section 3.2, with
 recommendations that are not decisions.
@@ -156,7 +156,7 @@ console locks aren't sent to the person (gap).
 
 **Passwords.** At least 12 characters, at most 128, letters with digits or symbols, 5 different
 characters, not on the common list (`apps/api/src/routes/auth.ts:30-37`), not containing the
-person's names, email or the organization's name or subdomain (`apps/api/src/auth/commonPasswords.ts:57-63`),
+person's names, email or the organization's name or subdomain (`apps/api/src/auth/commonPasswords.ts:71-77`),
 and no blocked word (`apps/api/src/routes/auth.ts:45`, error `PASSWORD_BLOCKED_WORD`).
 Hashed with scrypt at Node's default cost (`apps/api/src/auth/tokens.ts:155-159`). The breached-password
 check against HIBP is off unless `PASSWORD_BREACH_CHECK=on` (`apps/api/src/auth/breachedPasswords.ts:1-17`).
@@ -165,7 +165,7 @@ check against HIBP is off unless `PASSWORD_BREACH_CHECK=on` (`apps/api/src/auth/
 | :--- | :--- | :--- |
 | Common words | Inline list (`apps/api/src/auth/commonPasswords.ts:6-11`), matched whole after trimming digits and symbols at the ends | Unchanged |
 | FH's names and job words | FH's name anywhere in the password; the job words of section 2.0 as whole words, so `river-guard-42` is refused and `safeguard-42` isn't (`apps/api/src/auth/commonPasswords.ts:17-19`) | **Decided (decision 4, D-34);** done |
-| Each city's name and subdomain | The person's own, anywhere in the password. Every other city's, as whole words, apart or joined (`apps/api/src/auth/commonPasswords.ts:29-37`); the names come from a database function that returns names and subdomains only, both already public on each city's sign-in page (`apps/api/db/rls.sql:109-113`) | **Decided (decision 4, D-38);** done |
+| Each city's name and subdomain | The person's own, anywhere in the password. Every other city's, as whole words, apart or joined, with or without "City of" (derived; a name under 3 letters isn't checked) (`apps/api/src/auth/commonPasswords.ts:35-51`); the names come from a database function that returns names and subdomains only, both already public on each city's sign-in page (`apps/api/db/rls.sql:109-113`) | **Decided (decision 4, D-38);** done |
 | Excluded words | None of kelo, kelobot, lakeview, okanagan, kelowna and hcos is on a fixed list. A city's own name is still refused when it is a customer | **Decided (decision 4);** done |
 | Dev console accounts | The same common words, job words and names, checked by the script that sets the password (`apps/api/scripts/platform-admin.ts:32`) | Derived from decision 4; done |
 
