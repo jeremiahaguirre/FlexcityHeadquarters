@@ -138,10 +138,10 @@ async function storePasskey(u: Person, o: { createdAt?: Date } = {}) {
 const signedOnBefore = (u: Person, at = new Date('2026-11-15T12:00:00Z')) => owner.auditLog.create({ data: { tenantId: t.tenant.id, actorId: u.id, action: 'auth.sso', entity: 'SsoConnection', entityId: t.tenant.id, at } });
 const RESET = 'auth.sso.passkeys_reset';
 const resets = (u: Person) => owner.auditLog.count({ where: { entity: 'User', entityId: u.id, action: RESET } });
-/** What the person was told about their own account: the in-app notes' types and the emails' templates. */
+/** What the person was told about their own account: the in-app notes' types, then the emails' templates, each as they came (rows have no order of their own). */
 const told = async (u: Person) => [
-  ...(await owner.notification.findMany({ where: { userId: u.id, type: { not: { startsWith: 'staff_' } } }, select: { type: true } })).map((n) => n.type),
-  ...(await owner.emailOutbox.findMany({ where: { toEmail: email(u.name) }, select: { template: true } })).map((e) => e.template),
+  ...(await owner.notification.findMany({ where: { userId: u.id, type: { not: { startsWith: 'staff_' } } }, orderBy: [{ createdAt: 'asc' }, { type: 'asc' }], select: { type: true } })).map((n) => n.type),
+  ...(await owner.emailOutbox.findMany({ where: { toEmail: email(u.name) }, orderBy: [{ createdAt: 'asc' }, { template: 'asc' }], select: { template: true } })).map((e) => e.template),
 ];
 /** The organization as it is at the release: the run hasn't been through it (setting up its provider above counted as one). */
 const atRelease = () => owner.auditLog.deleteMany({ where: { tenantId: t.tenant.id, entity: 'Tenant', action: RESET } });
