@@ -25,6 +25,7 @@ const federal = z.object({
   cea: money,
 });
 const provincial = z.object({
+  from: z.iso.date().optional(),
   brackets,
   basicPersonal: money,
   surtax: z.array(z.object({ threshold: money, rate })).max(5).optional(),

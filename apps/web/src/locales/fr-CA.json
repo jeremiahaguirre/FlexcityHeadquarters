@@ -5771,6 +5771,7 @@
     "QUEBEC_UNVERIFIED": "La table de paie du Québec {{year}} n’a pas encore été vérifiée par rapport au TP-1015.F de Revenu Québec.",
     "NO_PROVINCE_TABLE": "Il n’y a pas de table de paie pour {{province}} en {{year}}. Demandez au soutien FH de l’ajouter.",
     "PROVINCE_UNVERIFIED": "La table de paie {{province}} {{year}} n’a pas encore été vérifiée par rapport au T4127 de l’ARC.",
+    "PROVINCE_TABLE_FROM": "La table de paie {{province}} {{year}} vaut pour les dates de paie à partir du {{from}}. Cette date de paie est antérieure : l’impôt provincial peut être inexact. Demandez les chiffres antérieurs au soutien FH.",
     "NEGATIVE_NET": "Les retenues de {{name}} dépassent sa paie. Vérifiez l’impôt supplémentaire de son TD1.",
     "NO_BANK": "{{name}} n’a pas de compte de dépôt direct vérifié et recevra un chèque.",
     "NO_SIN": "{{name}} n’a pas de NAS au dossier; il est requis pour son T4.",

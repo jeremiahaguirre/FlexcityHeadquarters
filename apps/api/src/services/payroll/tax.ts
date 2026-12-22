@@ -29,6 +29,8 @@ export interface FederalTable {
 }
 
 export interface ProvincialTable {
+  /** First pay date these figures are for, when they changed during the year. */
+  from?: string;
   brackets: Bracket[];
   basicPersonal: number;
   /** Ontario surtax: rate × (basic provincial tax − threshold), for each tier. */

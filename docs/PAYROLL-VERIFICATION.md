@@ -25,14 +25,16 @@ names what it was checked against.
   employer's health services fund rates are Revenu Québec's for 2027; the labour standards rate (0.06%) and the
   workforce skills rule (1% of a payroll over $2 million) come from the regulations in force in 2026, so compare
   them with TPZ-1015.R for 2027. The Dev console refuses to verify a Quebec table without these contributions.
-- **2026: pay dates from July 1 to December 31 only.** Copied from CRA's T4127, 123rd edition (July 1, 2026),
-  which prorates what changed during the year so that the second half makes up for the first: British Columbia's
-  lowest rate (6.14%) and reduction ($805, nothing above $44,952 of income), Newfoundland and Labrador's basic
-  amount ($15,000), and Prince Edward Island's rate above $200,000 (21%). A pay date from January to June needs the
-  122nd edition's figures instead. CPP, QPP, EI and QPIP are the 2026 tables of the 124th edition, and Quebec's
-  income tax is Finances Québec's *Parameters of the Personal Income Tax System for 2026*.
-  `apps/api/test/unit/taxTables2026.test.ts` checks them like 2027's. A 2026 table added before these figures keeps
-  its old values until someone corrects it in the Dev console.
+- **2026:** copied from CRA's T4127, 123rd edition (July 1, 2026), which prorates what changed during the year
+  so that the second half makes up for the first: British Columbia's lowest rate (6.14%) and reduction ($805,
+  nothing above $44,952 of income), Newfoundland and Labrador's basic amount ($15,000), and Prince Edward
+  Island's rate above $200,000 (21%). These three tables carry a `from` date (2026-07-01), and a pay run with an
+  earlier pay date shows a warning: January to June needs the 122nd edition's figures instead. Newfoundland and
+  Labrador: CRA asks employers to move a claim of the old basic amount to $15,000 without a new TD1NL, so
+  payroll staff correct any that was typed on a pay profile. CPP, QPP, EI and QPIP are the 2026 tables of the
+  124th edition, and Quebec's income tax is Finances Québec's *Parameters of the Personal Income Tax System for
+  2026*. `apps/api/test/unit/taxTables2026.test.ts` checks them like 2027's. A 2026 table added before these
+  figures keeps its old values until someone corrects it in the Dev console.
 - **Not modelled:** Manitoba's and Yukon's phase-out of the basic personal amount for high earners, Alberta's
   extra credit on large claims (K5P), Yukon's employment credit (K4P), provincial credits for dependants
   beyond the TD1 claim amount, and the flat 15% (10% in Quebec) on a bonus when the year's taxable income with it is

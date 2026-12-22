@@ -83,6 +83,11 @@ describe('2026 payroll tax tables (pay dates from July 1)', () => {
     expect(qc.employer!.hsf.maxFrom).toBe(7_800_000);
   });
 
+  it('the three tables CRA prorated for July to December say from when they apply', () => {
+    expect(Object.keys(T).filter((j) => p(j).from)).toEqual(['BC', 'PE', 'NL']);
+    for (const j of ['BC', 'PE', 'NL']) expect(p(j).from).toBe('2026-07-01');
+  });
+
   it('every starting note fits the console’s limit of 500 characters', () => {
     for (const j of Object.keys(T)) expect(startingNote(2026, j).length, j).toBeLessThanOrEqual(500);
   });

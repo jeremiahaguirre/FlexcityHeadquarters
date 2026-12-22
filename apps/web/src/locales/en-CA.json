@@ -5771,6 +5771,7 @@
     "QUEBEC_UNVERIFIED": "The Quebec {{year}} payroll table hasn’t been verified against Revenu Québec’s TP-1015.F yet.",
     "NO_PROVINCE_TABLE": "There is no {{province}} payroll table for {{year}}. Ask FH support to add it.",
     "PROVINCE_UNVERIFIED": "The {{province}} {{year}} payroll table hasn’t been verified against CRA’s T4127 yet.",
+    "PROVINCE_TABLE_FROM": "The {{province}} {{year}} payroll table is for pay dates from {{from}}. This pay date is earlier, so its provincial tax may be wrong: ask FH support for the earlier figures.",
     "NEGATIVE_NET": "{{name}}’s deductions are more than their pay. Check their TD1 extra tax.",
     "NO_BANK": "{{name}} has no verified direct deposit account and will need a cheque.",
     "NO_SIN": "{{name}} has no SIN on file; it’s needed for their T4.",

@@ -9,6 +9,7 @@
  * (and the January / July editions when rates change mid-year) and mark the
  * table verified in the Dev console.
  */
+import { isDeepStrictEqual } from 'node:util';
 import { db, type Tx, platformDb } from '../../lib/db.js';
 import type { FederalTable, ProvincialTable, QuebecTable } from './tax.js';
 
@@ -30,6 +31,7 @@ export const STARTING_VALUES: Record<number, Record<string, FederalTable | Provi
       cea: 1501,
     } satisfies FederalTable,
     BC: {
+      from: '2026-07-01',
       brackets: [
         { upTo: 50363, rate: 0.0614 },
         { upTo: 100728, rate: 0.077 },
@@ -111,6 +113,7 @@ export const STARTING_VALUES: Record<number, Record<string, FederalTable | Provi
       basicPersonal: 11932,
     } satisfies ProvincialTable,
     PE: {
+      from: '2026-07-01',
       brackets: [
         { upTo: 33928, rate: 0.095 },
         { upTo: 65820, rate: 0.1347 },
@@ -122,6 +125,7 @@ export const STARTING_VALUES: Record<number, Record<string, FederalTable | Provi
       basicPersonal: 15000,
     } satisfies ProvincialTable,
     NL: {
+      from: '2026-07-01',
       brackets: [
         { upTo: 44678, rate: 0.087 },
         { upTo: 89354, rate: 0.145 },
@@ -361,15 +365,15 @@ export const STARTING_VALUES: Record<number, Record<string, FederalTable | Provi
 const NOT_MODELLED = 'Not modelled: Manitoba’s and Yukon’s phase-out of the basic personal amount for high earners, Alberta’s extra credit on large claims (K5P), Yukon’s employment credit (K4P), and provincial credits for dependants beyond the TD1 claim amount.';
 const NOTES: Record<number, { other: string; QC: string }> = {
   2026: {
-    other: `Unverified. For pay dates from July 1 to December 31, 2026 only: copied from CRA’s T4127, 123rd edition (July 1, 2026), which prorates that year’s changes in BC, NL and PE. Compare every number before verifying. ${NOT_MODELLED}`,
-    QC: 'Unverified. QPP, QPIP and EI: CRA’s T4127, 124th edition, tables 8.24 to 8.29. Income tax: Finances Québec’s 2026 parameters. Employer’s contributions: Revenu Québec’s 2026 rates. Compare every number with TP-1015.F and TPZ-1015.R for 2026 before verifying.',
+    other: `Unverified. Copied from CRA’s T4127, 123rd edition (July 1, 2026): compare every number before verifying. A table with a “from” date holds figures prorated for July to December. ${NOT_MODELLED}`,
+    QC: 'Unverified. QPP, QPIP and EI: CRA’s T4127, 124th edition, tables 8.24 to 8.29. Thresholds, basic amount and maximum deduction: Finances Québec’s 2026 parameters. Still to compare with TP-1015.F and TPZ-1015.R for 2026: the four tax rates, the 6% employment deduction and the employer’s contributions.',
   },
   2027: {
     other: `Unverified. Copied from CRA’s T4127, 124th edition (January 1, 2027): compare every number before verifying. ${NOT_MODELLED} Also not modelled: the flat 15% on a bonus when the year’s taxable income is $5,000 or less.`,
     QC: 'Unverified. QPP, QPIP and EI: CRA’s T4127, 124th edition. Income tax: Finances Québec’s 2027 parameters. Health services fund: Revenu Québec’s changes for 2027. Still to compare with TP-1015.F and TPZ-1015.R for 2027: the four tax rates and the 6% employment deduction (2026’s, kept), and the labour standards (0.06%) and workforce skills (1% over $2 million) rates, taken from the regulations.',
   },
 };
-export const startingNote = (year: number, jurisdiction: string) => NOTES[year]![jurisdiction === 'QC' ? 'QC' : 'other'];
+export const startingNote = (year: number, jurisdiction: string) => NOTES[year]?.[jurisdiction === 'QC' ? 'QC' : 'other'] ?? 'Unverified starting values. Compare every number with the year’s publications before verifying.';
 
 /** Adds this year's starting tables (unverified) if they aren't there yet. */
 export async function ensureTaxTables(tx: Tx, year: number) {
@@ -381,8 +385,13 @@ export async function ensureTaxTables(tx: Tx, year: number) {
     }
     // A table not yet verified gets any parts added since it was created (a verified one is never touched).
     const current = row.data as Record<string, unknown>;
-    const missing = Object.entries(data).filter(([k]) => !(k in current));
-    if (!row.verifiedAt && missing.length) await tx.payrollTaxTable.update({ where: { id: row.id }, data: { data: { ...current, ...Object.fromEntries(missing) } as object } });
+    const same = Object.entries(data).every(([k, v]) => !(k in current) || isDeepStrictEqual(current[k], JSON.parse(JSON.stringify(v))));
+    // `from` describes the starting figures, so it isn't put on others.
+    const missing = Object.entries(data).filter(([k]) => !(k in current) && (k !== 'from' || same));
+    if (row.verifiedAt || !missing.length) continue;
+    // Its note says so: whoever verifies the table has to know which numbers nobody typed or checked.
+    const note = same ? startingNote(year, jurisdiction) : `Added from the unverified starting values: ${missing.map(([k]) => k).join(', ')}. ${row.note ?? ''}`.trim().slice(0, 500);
+    await tx.payrollTaxTable.update({ where: { id: row.id }, data: { data: { ...current, ...Object.fromEntries(missing) } as object, note } });
   }
 }
 

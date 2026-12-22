@@ -3,6 +3,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { hashPassword, signAccessToken } from '../../src/auth/tokens.js';
+import { startingNote } from '../../src/services/payroll/taxTables.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
 const server = createApp();
@@ -188,10 +189,13 @@ describe('payroll tax tables', () => {
       // A table saved before the starting values had them, or edited without them.
       const { employer: started, ...without } = listed.find((x) => x.jurisdiction === 'QC')!.data as { employer?: object };
       expect(started).toBeDefined();
-      await owner.payrollTaxTable.update({ where: at, data: { data: without } });
+      await owner.payrollTaxTable.update({ where: at, data: { data: without, note: 'Missing: the employer’s contributions.' } });
       const refused = await verify('QC');
       expect([refused.status, refused.body.code]).toEqual([400, 'QUEBEC_EMPLOYER_RATES_MISSING']);
       expect((await owner.payrollTaxTable.findUniqueOrThrow({ where: at })).verifiedAt).toBeNull();
+      // Filled in from the starting values when next listed, and the note says what still has to be compared.
+      const refilled = ((await dev().get('/api/platform/payroll-tax?year=2027')).body.tables as Array<{ jurisdiction: string; data: object; note: string }>).find((x) => x.jurisdiction === 'QC')!;
+      expect([refilled.data, refilled.note]).toEqual([{ ...without, employer: started }, startingNote(2027, 'QC')]);
       const employer = { hsf: { publicRate: 0.01, minRate: 0.01, maxRate: 0.02, minUpTo: 1, maxFrom: 2 }, cntRate: 0.01, wsdrf: { rate: 0.01, threshold: 1 } }; // made up
       expect((await dev().put('/api/platform/payroll-tax/2027/QC', { data: { ...listed.find((x) => x.jurisdiction === 'QC')!.data, employer } })).status).toBe(200);
       // The table changed after this person opened it: they'd be vouching for numbers they never compared.
