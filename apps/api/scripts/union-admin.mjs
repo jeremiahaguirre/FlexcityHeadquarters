@@ -22,12 +22,14 @@ async function tenantOf(localId) {
   return l.rows[0].tenant_id;
 }
 
-/** The staff member with this email in that organization. */
-async function staffIn(tenantId, email, lock = '') {
-  const u = await c.query(`SELECT id FROM "User" WHERE "tenantId" = $1 AND email = $2 ${lock}`, [tenantId, String(email).toLowerCase()]);
+/** The staff member a search by email found. */
+function found(u) {
   if (!u.rowCount) throw new Error('No staff member with that email in this organization');
   return u.rows[0].id;
 }
+
+/** The staff member with this email in that organization. */
+const staffIn = async (tenantId, email) => found(await c.query('SELECT id FROM "User" WHERE "tenantId" = $1 AND email = $2', [tenantId, String(email).toLowerCase()]));
 
 /**
  * The same, with what decides whether they manage staff locked until the end: the organization's role
@@ -40,7 +42,7 @@ async function staffIn(tenantId, email, lock = '') {
 async function lockedStaffIn(localId, email) {
   const tenantId = await tenantOf(localId);
   await c.query('SELECT 1 FROM "Tenant" WHERE id = $1 FOR SHARE', [tenantId]);
-  const id = await staffIn(tenantId, email, 'FOR UPDATE');
+  const id = found(await c.query('SELECT id FROM "User" WHERE "tenantId" = $1 AND email = $2 FOR UPDATE', [tenantId, String(email).toLowerCase()]));
   await c.query('SELECT 1 FROM "CustomRole" WHERE id IN (SELECT "customRoleId" FROM "UserCustomRole" WHERE "userId" = $1) ORDER BY id FOR SHARE', [id]);
   return id;
 }
