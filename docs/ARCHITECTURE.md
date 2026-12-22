@@ -248,6 +248,8 @@ Work moves to the worker or out of the request in these cases:
 
 Each sign-in is one `UserSession` row; its id is the refresh tokens' family and the access token's `sid`. `requireAuth` holds it to the limits in `auth/sessions.ts` on every request: 30 minutes without use and 12 hours in all, or 15 minutes and 4 hours for people with an HR-level power (`ADMIN_LEVEL`). Screens refresh by themselves, so a request isn't use: the web app keeps the time of the last tap, key or scroll, for each tab (`lib/activity.ts`) and sends how long ago it was in `x-fh-idle`. The API caches a session's times for 30 seconds and writes activity at most that often, and it reads the row again before refusing anyone. `SessionTimeout.tsx` warns before either end and, after it, sends the person to the sign-in page, which says why. A punch tapped at that moment is kept on the phone (`punchNow`, `lib/offlinePunches.ts`) and sent at the next quick punch or sign-in; once signed out, clocking in needs a connection. Every way of ending sessions goes through `endSessions()`.
 
+A person has 3 places for sign-ins, or 1 with an HR-level power (`auth/sessionCount.ts`). A sign-in takes a place on its first request that owes nothing else, so every way of signing in goes through the same check. When all are taken, `requireAuth` asks for a second factor (403 `MFA_REQUIRED`, `details.sessions`), whoever the person is; then the oldest ends, that device says why, and the person gets a notification. `routes/sessions.ts` lists a person's own sign-ins and the devices that still take quick punch, ends them, and lets HR end everything a person has open.
+
 ## Routes without a sign-in
 
 Most of `/api` needs a signed-in person. These don't (`src/app.ts`):
