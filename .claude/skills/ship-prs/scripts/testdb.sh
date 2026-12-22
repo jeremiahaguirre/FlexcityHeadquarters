@@ -11,20 +11,24 @@ admin="postgresql://postgres:postgres@localhost:5432"
 pg_isready -q -h localhost || { service postgresql start >/dev/null; sleep 3; }
 psql -qAt "$admin/postgres" -c 'select 1' >/dev/null 2>&1 || su postgres -c "psql -qc \"alter user postgres password 'postgres'\""
 sum=$(cd "$api" && cat prisma/schema.prisma db/*.sql $(find prisma/migrations -name '*.sql' | sort) | sha256sum | cut -c1-12)
-tpl="fh_tpl_$sum"; db="fh_run_$$"
+tpl="fh_tpl_$sum"; build="${tpl}_b$$"; db="fh_run_$$"
+files=("$@"); cfg="$api/vitest.testdb.$$.config.ts"; out=$(mktemp -d)
+drop() { psql -q "$admin/postgres" -c "drop database if exists $1 with (force)" >/dev/null 2>&1 || true; }
+clean() { rm -f "$cfg"; drop "$build"; for n in $(seq 1 ${#files[@]}); do drop "${db}_$n"; done; }
+trap clean EXIT
+quiet() { "$@" >"$out/setup.log" 2>&1 || { echo "FAILED: $*"; tail -20 "$out/setup.log"; exit 1; }; }
+has_tpl() { [ "$(psql -qAt "$admin/postgres" -c "select 1 from pg_database where datname='$tpl'")" = 1 ]; }
 cd "$api"
-[ -d src/generated/prisma ] && [ ! prisma/schema.prisma -nt src/generated/prisma ] || npx prisma generate >/dev/null 2>&1
-if [ "$(psql -qAt "$admin/postgres" -c "select 1 from pg_database where datname='$tpl'")" != 1 ]; then
-  psql -q "$admin/postgres" -c "create database ${tpl}_b" >/dev/null
-  DATABASE_URL="$admin/${tpl}_b" npx prisma migrate deploy >/tmp/testdb.log 2>&1 || { tail -20 /tmp/testdb.log; exit 1; }
-  for f in roles rls union_hub; do PGOPTIONS='-c client_min_messages=error' psql -q -v ON_ERROR_STOP=1 "$admin/${tpl}_b" -f "db/$f.sql" >/dev/null; done
-  psql -q "$admin/postgres" -c "alter database ${tpl}_b rename to $tpl" >/dev/null
+[ -d src/generated/prisma ] && [ ! prisma/schema.prisma -nt src/generated/prisma ] || quiet npx prisma generate
+if ! has_tpl; then   # built under this run's own name, so an interrupted or parallel run is never in the way
+  quiet psql -q "$admin/postgres" -c "create database $build"
+  quiet env DATABASE_URL="$admin/$build" npx prisma migrate deploy
+  for f in roles rls union_hub; do quiet env PGOPTIONS='-c client_min_messages=error' psql -q -v ON_ERROR_STOP=1 "$admin/$build" -f "db/$f.sql"; done
+  # If another run finished the same template first, use that one.
+  psql -q "$admin/postgres" -c "alter database $build rename to $tpl" >"$out/setup.log" 2>&1 || has_tpl || { tail -20 "$out/setup.log"; exit 1; }
 fi
-cfg="$api/vitest.testdb.$$.config.ts"; out=$(mktemp -d)
 grep -v globalSetup vitest.integration.config.ts > "$cfg"
-clean() { rm -f "$cfg"; for n in $(seq 1 $#); do psql -q "$admin/postgres" -c "drop database if exists ${db}_$n with (force)" >/dev/null 2>&1; done; }
-trap 'clean "${files[@]}"' EXIT
-files=("$@"); max=$(( $(nproc) / 2 )); [ "$max" -ge 1 ] || max=1
+max=$(( $(nproc) / 2 )); [ "$max" -ge 1 ] || max=1
 one() { # one <n> <file>: its own database copy, so files can run side by side
   export DATABASE_URL="$admin/${db}_$1" APP_DATABASE_URL="postgresql://flexcity_app:change-me@localhost:5432/${db}_$1"
   npx vitest run --config "$cfg" "$2" > "$out/$1.log" 2>&1; echo $? > "$out/$1.rc"

@@ -5,8 +5,8 @@
 
 Takes the citations that were right at REF (lines of SECURITY.md unchanged since REF) and follows
 each cited line to where it is now. Prints every move; --write applies them. A cited line that was
-itself edited or removed can't be followed: it is listed under CHECK, to look at by hand. So is
-nothing else: a citation you added since REF is yours to get right.
+itself edited or removed can't be followed, nor can one in a file that is gone or was renamed: each is
+listed under CHECK, to look at by hand. A citation you added since REF is yours to get right.
 """
 import difflib, re, subprocess, sys
 
@@ -34,9 +34,10 @@ maps = {}
 
 
 def mapping(path):
+    """Old line -> new line. None: the file didn't change. Empty: nothing in it can be followed."""
     if path not in maps:
         old, new = at(base, path), now(path)
-        m = None
+        m = {} if new is None else None
         if old is not None and new is not None and old != new:
             m = {}
             for i, j, n in difflib.SequenceMatcher(None, old, new, autojunk=False).get_matching_blocks():
@@ -49,14 +50,14 @@ old_ledger = set(at(base, LEDGER) or [])
 lines, moved, check = now(LEDGER), 0, 0
 for n, line in enumerate(lines):
     if line not in old_ledger:
-        if any(mapping(m[1]) for m in CITE.finditer(line)):
+        if any(mapping(m[1]) is not None for m in CITE.finditer(line)):
             print(f'{LEDGER}:{n + 1}: edited since {base}, citations not touched: check them')
         continue
 
     def fix(m):
         global moved, check
         mp = mapping(m[1])
-        if not mp:
+        if mp is None:
             return m[0]
 
         def one(x):
@@ -64,7 +65,7 @@ for n, line in enumerate(lines):
             v = mp.get(int(x[0]))
             if v is None:
                 check += 1
-                print(f'CHECK {LEDGER}:{n + 1}  {m[1]}:{x[0]} was edited or removed')
+                print(f'CHECK {LEDGER}:{n + 1}  {m[1]}:{x[0]} was edited or removed, or its file is gone')
                 return x[0]
             return str(v)
 

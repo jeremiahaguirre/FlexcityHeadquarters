@@ -14,6 +14,9 @@ CLAUDE.md sets the rules; this is the cheap way to follow them. Run the scripts 
 | Run API integration test files | `$D/testdb.sh . sso.test.ts ssoLinks.test.ts` |
 | Fix SECURITY.md line numbers after an edit | `$D/cites.py` to look, `$D/cites.py --write` to apply; then read each CHECK line by hand |
 
+`testdb.sh` gives each file its own fresh database, while CI runs every file on one. If CI fails where
+`testdb.sh` passes, suspect data that another file left there.
+
 ## Flow
 
 1. Fix on the pull request's own branch, in its own worktree. Run only the test files the change touches;
@@ -34,7 +37,7 @@ The cost is mostly the whole conversation being read again on every call, so a l
 a big file.
 
 - **Coordinating session: at most 400k tokens of context.** Set `autoCompactWindow` to 400000 in the personal
-  `.claude/settings.local.json` (not committed; a new container needs it again).
+  `.claude/settings.local.json` (ignored by git; a new container needs it again).
 - **Child session or agent: at most 250k.** Read `context_usage.used_tokens` with `get_session` before giving a
   child session more work. At 250k or more, don't continue it: have it push its work and write a short handoff
   (branch, commit, what is done, what is left), start a new one from that handoff, and archive the old one.
