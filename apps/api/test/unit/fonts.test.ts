@@ -6,6 +6,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
+import PDFDocument from 'pdfkit';
 import { describe, expect, it } from 'vitest';
 import { EMAIL_FONT_STACK, emailHtml } from '../../src/services/notifications/emailHtml.js';
 import { EMAIL_KIND, renderEmail } from '../../src/services/notifications/mailer.js';
@@ -53,11 +54,16 @@ describe('PDF fonts', () => {
   });
 
   it('PDFKit’s base-14 font metrics ship inside the installed package (nothing to download)', () => {
+    // Generated metric modules, loaded at run time (PDFKit 0.21 no longer ships the .afm files beside them).
     const req = createRequire(__filename);
-    const data = join(dirname(req.resolve('pdfkit')), 'data');
-    for (const f of ['Helvetica.afm', 'Helvetica-Bold.afm', 'Courier.afm']) expect(existsSync(join(data, f)), f).toBe(true);
-    // PDFKit 0.20+ loads generated metric modules (pdfkit/standard-fonts/*) at run time; those ship in the package too.
-    for (const f of ['Helvetica', 'HelveticaBold', 'Courier']) expect(existsSync(req.resolve(`pdfkit/standard-fonts/${f}`)), f).toBe(true);
+    const root = join(dirname(req.resolve('pdfkit')), 'standard-fonts');
+    for (const f of ['Helvetica', 'HelveticaBold', 'Courier']) {
+      const file = req.resolve(`pdfkit/standard-fonts/${f}`);
+      expect(dirname(file)).toBe(root);
+      expect(existsSync(file), f).toBe(true);
+    }
+    const doc = new PDFDocument();
+    for (const f of ['Helvetica', 'Helvetica-Bold', 'Courier']) expect(doc.font(f).widthOfString('Paie'), f).toBeGreaterThan(0);
   });
 });
 

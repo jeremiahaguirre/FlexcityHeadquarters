@@ -76,13 +76,13 @@ jobs:
         with:
           ref: ${{ needs.config.outputs.sha }}
           persist-credentials: false
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.STAGING_AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION || 'ca-central-1' }}
           role-duration-seconds: 7200
       - id: ecr
-        uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
       - name: Build and push
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
@@ -126,7 +126,7 @@ jobs:
         with:
           ref: ${{ needs.config.outputs.sha }}
           persist-credentials: false
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.STAGING_AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION || 'ca-central-1' }}
@@ -165,7 +165,7 @@ jobs:
         with:
           ref: ${{ needs.config.outputs.sha }}
           persist-credentials: false
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.PRODUCTION_AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION || 'ca-central-1' }}

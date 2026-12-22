@@ -30,7 +30,8 @@ updates:
     cooldown:
       default-days: 3
   - package-ecosystem: terraform
-    directory: /ops/terraform
+    # The bootstrap folder has its own provider version (it creates the state bucket).
+    directories: [/ops/terraform, /ops/terraform/bootstrap]
     schedule:
       interval: weekly
     cooldown:
