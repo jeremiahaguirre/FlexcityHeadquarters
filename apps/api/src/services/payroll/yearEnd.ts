@@ -393,15 +393,16 @@ export async function roeFigures(tx: Tx, userId: string, opts: { lastDay?: strin
   const days = latest.days;
   // Their payroll: runs for everyone, or for a department that has paid them.
   const departments = [...new Set(own.flatMap((s) => s.departmentId ?? []))];
-  const wasRun = async (start: string) =>
-    (await tx.payRun.count({ where: { ...PAID, kind: { not: 'OFF_CYCLE' }, periodStart: new Date(start), periodEnd: new Date(plus(start, days - 1)), OR: [{ departmentId: null }, { departmentId: { in: departments } }] } })) > 0;
+  const wasRun = async (start: string, by: Array<string | null> = departments) =>
+    (await tx.payRun.count({ where: { ...PAID, kind: { not: 'OFF_CYCLE' }, periodStart: new Date(start), periodEnd: new Date(plus(start, days - 1)), OR: [{ departmentId: null }, ...by.map((departmentId) => ({ departmentId }))] } })) > 0;
   let finalStart = latest.start;
   if (lastDay && lastDay < latest.start) problem = 'ROE_FINAL_PAY_MISSING';
   else if (lastDay && lastDay > latest.end) {
     const start = plus(latest.start, Math.floor(between(latest.start, lastDay) / days) * days);
     // A run of the same payroll, on other dates or of another length, covers that day: approving one wouldn't help.
     const other = { ...PAID, kind: { not: 'OFF_CYCLE' as const }, periodStart: { lte: new Date(lastDay) }, periodEnd: { gte: new Date(lastDay) }, OR: [{ departmentId: null }, { departmentId: latest.departmentId }] };
-    if (await wasRun(start)) finalStart = start;
+    // Only their latest department's run (or one for everyone) shows what they were paid for the last days.
+    if (await wasRun(start, [latest.departmentId])) finalStart = start;
     else problem = (await tx.payRun.count({ where: other })) ? 'ROE_PERIODS_IRREGULAR' : 'ROE_FINAL_PAY_MISSING';
   }
   const finalEnd = plus(finalStart, days - 1);
@@ -413,8 +414,11 @@ export async function roeFigures(tx: Tx, userId: string, opts: { lastDay?: strin
   if (hired) {
     // The departure comes after the last work of the earlier job, which may be from before the 53 weeks.
     const earlier = statements.filter((s) => s.end < hired);
-    const lastWorked = earlier.filter((s) => s.worked).map((s) => s.start).sort().at(-1);
-    const left = { ...(lastWorked && { gte: new Date(lastWorked) }), lt: new Date(hired) };
+    // It can't be long before their last regular pay either: that's leave taken in the job, not paid out after it.
+    const last = (of: typeof earlier) => of.map((s) => s.start).sort().at(-1);
+    const lastRegular = last(earlier.filter((s) => s.regular && (s.earnings || s.hours)));
+    const since = [last(earlier.filter((s) => s.worked)), lastRegular && plus(lastRegular, -60)].filter((d) => d != null).sort().at(-1);
+    const left = { ...(since && { gte: new Date(since) }), lt: new Date(hired) };
     if (earlier.some((s) => s.start >= oldest && (s.earnings || s.hours)) && !(await tx.offboarding.count({ where: { userId, lastDay: left } }))) problem ??= 'ROE_HIRE_DATE';
   }
   let lengthChanged = false;
@@ -451,7 +455,9 @@ export async function roeFigures(tx: Tx, userId: string, opts: { lastDay?: strin
   const next = lastDay ? mine.filter((s) => s.start > finalEnd && s.regular && s.worked).sort((a, b) => a.start.localeCompare(b.start))[0] : undefined;
   const rehired = lastDay && hireDate && iso(hireDate) > finalEnd ? iso(hireDate) : null;
   const until = [next?.start, rehired].filter((d) => d != null).sort()[0];
-  const covered = mine.filter((x) => x.at >= oldest && (x.start <= finalEnd || !until || x.start < until));
+  // An off-cycle payment dated across that hire date is on the next record, which counts it from the hire date.
+  const nextRecords = (x: (typeof mine)[number]) => !x.regular && rehired != null && x.start < rehired && x.end >= rehired;
+  const covered = mine.filter((x) => x.at >= oldest && !nextRecords(x) && (x.start <= finalEnd || !until || x.start < until));
   if (covered.some((s) => s.waiting)) problem ??= 'ROE_PAY_WAITING';
   for (const s of covered.filter((x) => !x.waiting)) {
     // A payout has no hours. With hours (leave approved late), it belongs to days this can't tell; and when the
