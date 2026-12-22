@@ -23,6 +23,7 @@ const EN: Record<string, (p: Record<string, string | number>) => string> = {
   QUEBEC_UNVERIFIED: (p) => `The Quebec ${p.year} payroll table hasn’t been verified against Revenu Québec’s TP-1015.F yet.`,
   NO_PROVINCE_TABLE: (p) => `There is no ${p.province} payroll table for ${p.year}. Ask FH support to add it.`,
   PROVINCE_UNVERIFIED: (p) => `The ${p.province} ${p.year} payroll table hasn’t been verified against CRA’s T4127 yet.`,
+  PROVINCE_TABLE_FROM: (p) => `The ${p.province} ${p.year} payroll table is for pay dates from ${p.from}. This pay date is earlier, so its provincial tax may be wrong: ask FH support for the earlier figures.`,
   NEGATIVE_NET: (p) => `${p.name}’s deductions are more than their pay. Check their TD1 extra tax.`,
   NO_BANK: (p) => `${p.name} has no verified direct deposit account and will need a cheque.`,
   NO_SIN: (p) => `${p.name} has no SIN on file; it’s needed for their T4.`,

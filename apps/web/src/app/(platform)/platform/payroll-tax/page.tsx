@@ -12,7 +12,7 @@ import { StatusPill } from '@/components/ui/StatusPill';
 import { papi, usePlatformQuery } from '@/lib/platform';
 import { useAction } from '@/lib/useQuery';
 
-interface Table { id: string; year: number; jurisdiction: string; data: unknown; verifiedAt: string | null; verifiedBy: string | null; note: string | null }
+interface Table { id: string; year: number; jurisdiction: string; data: unknown; verifiedAt: string | null; verifiedBy: string | null; note: string | null; updatedAt: string }
 
 /**
  * CRA and provincial payroll tables used by every city's pay runs. Nothing is
@@ -45,7 +45,7 @@ export default function PayrollTaxPage() {
                     </div>
                   }
                 />
-                {open === j ? <CardBody className="pt-2"><Editor year={year} jurisdiction={j} row={row ?? null} reload={data.reload} /></CardBody> : null}
+                {open === j ? <CardBody className="pt-2"><Editor key={row?.updatedAt ?? 'new'} year={year} jurisdiction={j} row={row ?? null} reload={data.reload} /></CardBody> : null}
               </Card>
             );
           })}
@@ -73,8 +73,9 @@ function Editor({ year, jurisdiction, row, reload }: { year: number; jurisdictio
   async function verify(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    const r = await run('verify', () => papi(`/payroll-tax/${year}/${jurisdiction}/verify`, { method: 'POST', body: { attest: f.get('attest') === 'on', source: String(f.get('source')) } }), t('payTax.verifiedDone'));
-    if (r !== undefined) await reload();
+    await run('verify', () => papi(`/payroll-tax/${year}/${jurisdiction}/verify`, { method: 'POST', body: { attest: f.get('attest') === 'on', source: String(f.get('source')), seen: row!.updatedAt } }), t('payTax.verifiedDone'));
+    // Refused too: the table may have changed, and what's on screen must be what gets compared next.
+    await reload();
   }
   return (
     <div className="grid gap-5">

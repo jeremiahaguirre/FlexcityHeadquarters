@@ -90,10 +90,13 @@ async function connect(tenantId: string, link: BankLink): Promise<Client> {
       },
     };
     c.on('ready', () => resolve(c));
-    c.on('error', (e) => {
+    const failed = () => {
       if (seen && seen !== want) reject(new HttpError(502, 'BANK_HOST_MISMATCH', `The bank’s server identified itself as SHA256:${seen}, not the fingerprint on file. Nothing was sent. Confirm the fingerprint with your bank.`));
       else reject(new HttpError(502, 'BANK_UNREACHABLE', 'Couldn’t connect to the bank’s server. Check the address, port and that your bank expects FlexcityHeadquarters’ address.'));
-    });
+    };
+    c.on('error', failed);
+    // A server that closes the connection cleanly while signing on raises no error.
+    c.on('close', failed);
     c.connect(cfg);
   });
 }

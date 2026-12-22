@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bracketTax, type FederalTable, type ProvincialTable, type QuebecTable } from '../../src/services/payroll/tax.js';
+import { bracketTax, hsfRate, type FederalTable, type ProvincialTable, type QuebecTable } from '../../src/services/payroll/tax.js';
 import { STARTING_VALUES, startingNote } from '../../src/services/payroll/taxTables.js';
 
 /**
@@ -102,7 +102,12 @@ describe('2027 payroll tax tables', () => {
     for (const j of Object.keys(T)) expect(startingNote(2027, j).length, j).toBeLessThanOrEqual(500);
   });
 
-  it('Quebec’s employer contributions are left out until they are confirmed', () => {
-    expect(qc.employer).toBeUndefined();
+  it('Quebec’s employer contributions: Revenu Québec’s health services fund table for 2027, and the regulations’ two rates', () => {
+    const { hsf, cntRate, wsdrf } = qc.employer!;
+    expect([hsf.publicRate, hsf.minRate, hsf.maxRate, hsf.minUpTo, hsf.maxFrom]).toEqual([0.0426, 0.0165, 0.0426, 1_000_000, 7_800_000]);
+    // Its formula between the two, as a percentage: 1.2662 + 0.3838 × payroll ÷ 1,000,000.
+    for (const payroll of [1_000_001, 2_500_000, 5_000_000, 7_799_999]) expect(hsfRate(hsf, payroll, 'private') * 100).toBeCloseTo(1.2662 + (0.3838 * payroll) / 1e6, 3);
+    expect(cntRate).toBe(0.0006);
+    expect(wsdrf).toEqual({ rate: 0.01, threshold: 2_000_000 });
   });
 });

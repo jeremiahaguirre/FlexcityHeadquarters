@@ -12,7 +12,7 @@ not code anyone assumes is right.
 | Quebec: QPP/QPP2, QPIP, Quebec tax, employer contributions | Revenu Québec TP-1015.F, TPZ-1015.R, QPIP rate notice | `QC` table | Same |
 
 **Starting values.** `apps/api/src/services/payroll/taxTables.ts` gives each year's tables unverified numbers to
-start from. The note of a 2027 table says where its numbers came from, until FH verifies the table: the note then
+start from. A table's note says where its numbers came from, until FH verifies the table: the note then
 names what it was checked against.
 
 - **2027:** copied from CRA's T4127, 124th edition (January 1, 2027), and for Quebec income tax from Finances
@@ -21,15 +21,21 @@ names what it was checked against.
   CRA prints, and holds the other figures (Ontario's surtax, reduction and health premium, the Canada employment
   amount, Quebec's thresholds, basic amount and maximum deduction) to what the publications say. FH still
   compares every number before verifying, and again if CRA publishes a July edition.
-- **Quebec 2027, still open:** compare the four tax rates and the 6% employment deduction with TP-1015.F, and add
-  the employer's contributions (health services fund, labour standards, workforce skills) from TPZ-1015.R.
-  Until they are added, the Dev console refuses to verify the table, so no Quebec pay run dated 2027 can be approved.
-- **2026:** entered from memory, and not compared with CRA's 2026 editions. Newfoundland and Labrador's basic
-  personal amount is wrong: $13,094 from January 1, 2026, not $11,288. British Columbia's lowest rate (5.06%),
-  Newfoundland and Labrador's and Nova Scotia's brackets, Prince Edward Island's missing $200,000 bracket, and
-  the basic amounts of Nova Scotia, Prince Edward Island and Saskatchewan differ from the 2026 figures in the
-  124th edition (tables 8.22 and 8.23). Quebec's QPP rate is 6.40% (base 5.40%); tables 8.24 and 8.25 give 6.30%
-  (base 5.30%). Check these first.
+- **Quebec 2027, still open:** compare the four tax rates and the 6% employment deduction with TP-1015.F. The
+  employer's health services fund rates are Revenu Québec's for 2027; the labour standards rate (0.06%) and the
+  workforce skills rule (1% of a payroll over $2 million) come from the regulations in force in 2026, so compare
+  them with TPZ-1015.R for 2027. The Dev console refuses to verify a Quebec table without these contributions.
+- **2026:** copied from CRA's T4127, 123rd edition (July 1, 2026), which prorates what changed during the year
+  so that the second half makes up for the first: British Columbia's lowest rate (6.14%) and reduction ($805,
+  nothing above $44,952 of income), Newfoundland and Labrador's basic amount ($15,000), and Prince Edward
+  Island's rate above $200,000 (21%). These three tables carry a `from` date (2026-07-01), and a pay run with an
+  earlier pay date shows a warning: January to June needs the 122nd edition's figures instead. Newfoundland and
+  Labrador: CRA asks employers to move a claim of the old basic amount to $15,000 without a new TD1NL, so
+  payroll staff correct any that was typed on a pay profile. CPP, QPP, EI and QPIP are the 2026 tables of the
+  124th edition, and Quebec's income tax is Finances Québec's *Parameters of the Personal Income Tax System for
+  2026*. `apps/api/test/unit/taxTables2026.test.ts` checks them like 2027's. A 2026 table added before these
+  figures keeps its old values until someone corrects it in the Dev console, and one that was already verified has
+  no `from` date, so it gives no warning.
 - **Not modelled:** Manitoba's and Yukon's phase-out of the basic personal amount for high earners, Alberta's
   extra credit on large claims (K5P), Yukon's employment credit (K4P), provincial credits for dependants
   beyond the TD1 claim amount, and the flat 15% (10% in Quebec) on a bonus when the year's taxable income with it is

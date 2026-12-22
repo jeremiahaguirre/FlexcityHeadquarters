@@ -334,6 +334,7 @@ export async function buildRun(tx: Tx, tenantId: string, preparedById: string, i
       else if (!tables.quebec.verified) blockers.add(issue('QUEBEC_UNVERIFIED', { year }));
     } else if (!prov) blockers.add(issue('NO_PROVINCE_TABLE', { province, year }));
     else if (!prov.verified) blockers.add(issue('PROVINCE_UNVERIFIED', { province, year }));
+    if (prov?.data.from && input.payDate < prov.data.from) warnings.add(issue('PROVINCE_TABLE_FROM', { province, year, from: prov.data.from }));
     const ytd = await yearToDate(tx, userId, year, runId);
     // Benefits and deductions: each plan's employee and employer share for this pay.
     const benefits = enrollments

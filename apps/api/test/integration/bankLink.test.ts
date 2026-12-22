@@ -40,7 +40,7 @@ let bankPgp: { publicKey: string; privateKey: string };
 beforeAll(async () => {
   sftpServer = new Server({ hostKeys: [hostKey.private] }, (client) => {
     client.on('error', () => undefined); // the client hanging up on a fingerprint mismatch
-    client.on('authentication', (ctx) => (ctx.method === 'password' && ctx.username === 'city' && ctx.password === 's3cret-pw' ? ctx.accept() : ctx.reject(['password'])));
+    client.on('authentication', (ctx) => (ctx.username === 'hangup' ? client.end() : ctx.method === 'password' && ctx.username === 'city' && ctx.password === 's3cret-pw' ? ctx.accept() : ctx.reject(['password'])));
     client.on('ready', () => {
       client.on('session', (acceptSession) => {
         const session = acceptSession();
@@ -149,6 +149,13 @@ describe('sending payroll straight to the bank', () => {
     const r = await call(tok.approver).post('/api/payroll/bank-connection/test');
     expect(r.status).toBe(502);
     expect(r.body.code).toBe('BANK_HOST_MISMATCH');
+    await call(tok.approver).put('/api/payroll/bank-connection', link());
+  });
+
+  it('answers when the server closes the connection during sign-on', async () => {
+    await call(tok.approver).put('/api/payroll/bank-connection', { ...link(), username: 'hangup' });
+    const r = await call(tok.approver).post('/api/payroll/bank-connection/test');
+    expect([r.status, r.body.code]).toEqual([502, 'BANK_UNREACHABLE']);
     await call(tok.approver).put('/api/payroll/bank-connection', link());
   });
 

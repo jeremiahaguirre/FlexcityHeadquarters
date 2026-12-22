@@ -104,6 +104,8 @@ describe('pay runs', () => {
     runId = r.body.id;
     expect(r.body.status).toBe('DRAFT');
     expect(r.body.blockers.map(issueText).join(' ')).toMatch(/hasn’t been verified/);
+    // BC's 2026 table holds July's prorated figures, so a run paid earlier in the year says so (PAY_DATE is before July).
+    expect(r.body.warnings).toContainEqual({ code: 'PROVINCE_TABLE_FROM', params: { province: 'BC', year: 2026, from: '2026-07-01' } });
     const detail = (await call(tok.prep).get(`/api/payroll/runs/${runId}`)).body;
     expect(detail.statements).toHaveLength(2);
     for (const s of detail.statements) {
