@@ -241,7 +241,7 @@ lesson attendance not sent yet, kept per person and sent when they next sign in 
   an editor whose access covers theirs: an HR administrator for the whole organization, or someone holding
   every supervisory or administrator capability the person holds. Never an HR administrator's or union
   steward's by anyone else (`ACCOUNT_PROTECTED`; `SESSIONS_PROTECTED` for ending their sign-ins; `apps/api/src/services/people/emailChange.ts:30`, called from
-  `apps/api/src/services/people/staffAdmin.ts:151,204`). A public API key can't change the email of anyone with
+  `apps/api/src/services/people/staffAdmin.ts:151,204` and `apps/api/src/routes/sessions.ts:122`). A public API key can't change the email of anyone with
   supervisory or administrator access (`KEY_CANNOT_CHANGE_EMAIL`, `apps/api/src/routes/publicApiWrite.ts:266`).
 - **Field-level rules (8.1.2):** response shapes are hand-picked per route (`apps/api/src/routes/serializers.ts`);
   there is no per-model table of readable and writable fields (gap).
