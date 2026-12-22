@@ -87,7 +87,8 @@ export async function deliverTrustAlerts(p: PrismaClient, mailer: Mailer): Promi
     const claimed = await p.trustAlert.updateMany({ where: { id: a.id, emailedAt: null }, data: { emailedAt: new Date() } });
     if (!claimed.count) continue;
     const owner = a.ownerId ? admins.find((x) => x.id === a.ownerId) : undefined;
-    const to = owner ? [owner] : managers;
+    // Someone's own sign-in notice is for them alone, even once their account is disabled.
+    const to = owner ? [owner] : a.kind === 'sign_in' ? [] : managers;
     for (const r of to) {
       try {
         // Console admins have no language setting: every alert email is in English and French.

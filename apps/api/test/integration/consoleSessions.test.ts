@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { isLivePlatformSession, markPlatformMfa, startPlatformSession } from '../../src/auth/platform.js';
 import { hashPassword } from '../../src/auth/tokens.js';
+import { deliverTrustAlerts } from '../../src/services/trust/reminders.js';
 import { app as appDb, owner } from './fixtures.js';
 
 /** The Dev console's automatic sign-out and its one sign-in at a time (the owner's decision 2, an administrator's values). */
@@ -82,6 +83,54 @@ describe('one Dev console sign-in at a time', () => {
     expect((await get(first)).body.code).toBe('SESSION_REPLACED');
     expect(await owner.trustAlert.findMany({ where: { ownerId: adminId } })).toEqual([expect.objectContaining({ kind: 'sign_in', emailedAt: null })]);
     expect(await owner.platformAudit.count({ where: { adminId, action: 'session.replaced' } })).toBe(1);
+  });
+
+  it('only its owner hears of it, by email: not everyone who reads Trust', async () => {
+    const other = (await owner.platformAdmin.create({ data: { email: `other-${email}`, name: 'Trust Reader', passwordHash: 'x', permissions: ['trust.read', 'trust.manage'] } })).id;
+    const kept = await owner.trustAlert.create({ data: { kind: 'reminder', title: 'Vendor review due', titleFr: 'Révision à faire', ownerId: adminId } });
+    await startPlatformSession(adminId, true);
+    await startPlatformSession(adminId, true);
+    const reader = await startPlatformSession(other, true);
+    const seen = (await get(reader, '/trust/alerts')).body as Array<{ id: string; kind: string }>;
+    expect(seen.map((x) => x.id)).toContain(kept.id);
+    expect(seen.filter((x) => x.kind === 'sign_in')).toEqual([]);
+    expect(((await get(reader, '/trust/overview')).body.alerts as Array<{ kind: string }>).filter((x) => x.kind === 'sign_in')).toEqual([]);
+    // The database is shared with other test files: what they left unsent isn't this test's.
+    await owner.trustAlert.updateMany({ where: { emailedAt: null, ownerId: { not: adminId } }, data: { emailedAt: new Date() } });
+    await owner.trustAlert.updateMany({ where: { emailedAt: null, ownerId: null }, data: { emailedAt: new Date() } });
+    const sent: string[] = [];
+    await deliverTrustAlerts(owner, { send: async (m) => void (m.text.includes('another device') && sent.push(m.to)) });
+    expect(sent).toEqual([email]);
+    // Disabled before the email went out: still nobody else's business.
+    await startPlatformSession(adminId, true);
+    await owner.platformAdmin.update({ where: { id: adminId }, data: { disabledAt: new Date() } });
+    try {
+      sent.length = 0;
+      await deliverTrustAlerts(owner, { send: async (m) => void (m.text.includes('another device') && sent.push(m.to)) });
+      expect(sent).toEqual([]);
+    } finally {
+      await owner.platformAdmin.update({ where: { id: adminId }, data: { disabledAt: null } });
+    }
+  });
+
+  it('signing in again in the same browser is no other device: the earlier one ends without a notice', async () => {
+    const first = await startPlatformSession(adminId, true);
+    const r = await request(server).post('/api/platform/auth/login').set('x-fh-platform', '1').set('Cookie', `fh_platform=${first}`).send({ email, password: 'right password!' });
+    const raw = /fh_platform=([^;]+)/.exec(String(r.headers['set-cookie']))![1]!;
+    await markPlatformMfa((await rowOf(raw)).id);
+    const third = await startPlatformSession(adminId, true, raw);
+    expect((await get(third, '/tenants')).status).toBe(200);
+    for (const old of [first, raw]) expect((await get(old)).body.code).toBe('SESSION_ENDED');
+    expect(await owner.trustAlert.count({ where: { ownerId: adminId } })).toBe(0);
+    expect(await owner.platformAudit.count({ where: { adminId, action: 'session.renewed' } })).toBe(2);
+  });
+
+  it('two passkey sign-ins at once: both answer, one stays', async () => {
+    for (let i = 0; i < 8; i++) {
+      const raws = await Promise.all([startPlatformSession(adminId, true), startPlatformSession(adminId, true)]);
+      const codes = await Promise.all(raws.map(async (raw) => (await get(raw)).status));
+      expect(codes.sort()).toEqual([200, 401]);
+    }
   });
 
   it('a password alone ends nothing: only its passkey does', async () => {

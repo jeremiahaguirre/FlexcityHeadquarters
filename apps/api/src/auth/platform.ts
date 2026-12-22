@@ -82,10 +82,20 @@ export async function endPlatformSessionsOf(adminId: string): Promise<number> {
   return (await platformDb().platformSession.updateMany({ where: { adminId, revokedAt: null }, data: { revokedAt: new Date() } })).count;
 }
 
-/** `mfa`: the sign-in used a passkey, which is a second factor on its own. */
-export async function startPlatformSession(adminId: string, mfa = false): Promise<string> {
+/**
+ * `mfa`: the sign-in used a passkey, which is a second factor on its own. `from`: the console cookie
+ * this browser already held, if any. The new one takes its place, so that sign-in ends as if signed out:
+ * signing in again in the same browser is no other device.
+ */
+export async function startPlatformSession(adminId: string, mfa = false, from?: string): Promise<string> {
   const raw = randomBytes(32).toString('base64url');
   await platformDb().$transaction(async (tx) => {
+    // Before the insert, whose foreign key also locks the account: two sign-ins at once would wait for each other.
+    await lockAdmin(tx, adminId);
+    if (from) {
+      const { count } = await tx.platformSession.updateMany({ where: { adminId, tokenHash: sha256(from), revokedAt: null }, data: { revokedAt: new Date() } });
+      if (count) await tx.platformAudit.create({ data: { adminId, action: 'session.renewed', detail: { ended: count } } });
+    }
     const s = await tx.platformSession.create({ data: { adminId, tokenHash: sha256(raw), expiresAt: new Date(Date.now() + SESSION_MS), mfaAt: mfa ? new Date() : null } });
     if (mfa || !platformMfaRequired()) await endOthers(tx, adminId, s.id);
   });
@@ -96,6 +106,7 @@ export async function startPlatformSession(adminId: string, mfa = false): Promis
 export async function markPlatformMfa(sessionId: string): Promise<void> {
   await platformDb().$transaction(async (tx) => {
     const { adminId } = await tx.platformSession.findUniqueOrThrow({ where: { id: sessionId }, select: { adminId: true } });
+    await lockAdmin(tx, adminId);
     await endOthers(tx, adminId, sessionId);
     const { count } = await tx.platformSession.updateMany({ where: { id: sessionId, revokedAt: null }, data: { mfaAt: new Date() } });
     // Ended while the passkey was being asked for: it stays ended, and so does nothing to the others (rolled back).
@@ -103,14 +114,15 @@ export async function markPlatformMfa(sessionId: string): Promise<void> {
   });
 }
 
+/** Two sign-ins at once can't both stay: one waits for the other. */
+const lockAdmin = (tx: Prisma.TransactionClient, adminId: string) => tx.$queryRaw`SELECT id FROM "PlatformAdmin" WHERE id = ${adminId}::uuid FOR UPDATE`;
+
 /**
- * One sign-in at a time: ends the account's others and tells its owner, in the console and by email
- * (services/trust/reminders.ts sends it). Only once the new one is complete: a password alone ends nothing.
+ * One sign-in at a time (under lockAdmin): ends the account's others and tells its owner by email
+ * (services/trust/reminders.ts sends it; the Trust pages, which others read too, leave it out). Only once the new one is complete: a password alone ends nothing.
  * One waiting for its passkey isn't a sign-in yet, and is left alone.
  */
 async function endOthers(tx: Prisma.TransactionClient, adminId: string, sessionId: string) {
-  // Two sign-ins at once can't both stay.
-  await tx.$queryRaw`SELECT id FROM "PlatformAdmin" WHERE id = ${adminId}::uuid FOR UPDATE`;
   const open = await tx.platformSession.findMany({ where: { adminId, id: { not: sessionId }, revokedAt: null, expiresAt: { gt: new Date() }, ...(platformMfaRequired() ? { mfaAt: { not: null } } : {}) } });
   const live = open.filter((o) => !pastLimit({ startedAt: o.createdAt, lastActiveAt: o.lastActiveAt }, ADMIN_LIMITS));
   if (!live.length) return;

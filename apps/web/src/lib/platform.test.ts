@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { pdownload, platformHeaders } from './platform';
+import { noteInput, resetActivity } from './activity';
+import { CONSOLE_OUT_EVENT, papi, pdownload, platformHeaders } from './platform';
+import { liveTrustRequest } from './trust';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -23,5 +25,34 @@ describe('Dev console requests', () => {
     expect(called.every((u) => u.startsWith('/api/platform/'))).toBe(true);
     await expect(pdownload('/books/journal.csv?from=2026-01-01&to=2026-01-31', 'j.csv')).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(String((fetch.mock.calls.at(-1) as unknown[])[0])).toBe('/api/platform/books/journal.csv?from=2026-01-01&to=2026-01-31');
+  });
+
+  it('a refused request says why the sign-in ended by itself; any other refusal says nothing', async () => {
+    const heard: unknown[] = [];
+    vi.stubGlobal('document', { cookie: '' });
+    vi.stubGlobal('window', { dispatchEvent: (e: CustomEvent) => heard.push([e.type, e.detail]) });
+    const answer = (status: number, code: string) => vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ code }), { status }));
+    for (const [status, code] of [[401, 'SESSION_IDLE'], [401, 'SESSION_EXPIRED'], [401, 'SESSION_REPLACED'], [401, 'UNAUTHENTICATED'], [403, 'SESSION_IDLE']] as const) {
+      answer(status, code);
+      await expect(papi('/me')).rejects.toMatchObject({ code });
+    }
+    expect(heard).toEqual([[CONSOLE_OUT_EVENT, 'idle'], [CONSOLE_OUT_EVENT, 'limit'], [CONSOLE_OUT_EVENT, 'replaced']]);
+  });
+
+  it('a Trust page refreshing by itself says how long nobody has touched it', async () => {
+    vi.stubGlobal('document', { cookie: '' });
+    const fetch = vi.fn(async (_url: string, _init: { headers: Record<string, string> }) => new Response('{}'));
+    vi.stubGlobal('fetch', fetch);
+    vi.useFakeTimers();
+    try {
+      resetActivity();
+      noteInput();
+      vi.advanceTimersByTime(16 * 60_000);
+      await liveTrustRequest('/trust/overview', '"x"');
+      expect(fetch.mock.calls[0]![1].headers).toMatchObject({ 'x-fh-idle': '960', 'if-none-match': '"x"' });
+    } finally {
+      vi.useRealTimers();
+      resetActivity();
+    }
   });
 });

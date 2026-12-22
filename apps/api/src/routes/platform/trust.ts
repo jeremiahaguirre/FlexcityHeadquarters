@@ -83,7 +83,7 @@ trustRouter.get(
       p.trustCommitment.findMany({ where: { status: 'OPEN', dueAt: { lt: new Date(now.getTime() + 90 * DAY) } }, orderBy: { dueAt: 'asc' }, select: { id: true, title: true, customer: true, kind: true, dueAt: true } }),
       policyAckProgress(p),
       // Failing tests have their own card beside this list: here only reminders, overdue notices and recoveries.
-      p.trustAlert.findMany({ where: { kind: { not: 'test_failed' } }, orderBy: { createdAt: 'desc' }, take: 8, select: { id: true, kind: true, title: true, titleFr: true, link: true, createdAt: true, readAt: true } }),
+      p.trustAlert.findMany({ where: { kind: { notIn: ['test_failed', 'sign_in'] } }, orderBy: { createdAt: 'desc' }, take: 8, select: { id: true, kind: true, title: true, titleFr: true, link: true, createdAt: true, readAt: true } }),
       p.trustTest.findFirst({ where: { lastRunAt: { not: null } }, orderBy: { lastRunAt: 'desc' }, select: { lastRunAt: true } }),
     ]);
     const body = {
@@ -132,16 +132,18 @@ trustRouter.patch(
 
 trustRouter.get('/trust/people', read, h(async (_req, res) => res.json((await people()).map(({ id, name }) => ({ id, name })))));
 
+/** Everyone who reads Trust sees these; a notice about someone's own sign-in is theirs alone, by email. */
+const shared = { kind: { not: 'sign_in' } };
 trustRouter.get(
   '/trust/alerts',
   read,
-  h(async (_req, res) => res.json(await platformDb().trustAlert.findMany({ orderBy: { createdAt: 'desc' }, take: 100, select: { id: true, kind: true, title: true, titleFr: true, link: true, createdAt: true, readAt: true } }))),
+  h(async (_req, res) => res.json(await platformDb().trustAlert.findMany({ where: shared, orderBy: { createdAt: 'desc' }, take: 100, select: { id: true, kind: true, title: true, titleFr: true, link: true, createdAt: true, readAt: true } }))),
 );
 trustRouter.post(
   '/trust/alerts/read',
   read,
   h(async (_req, res) => {
-    await platformDb().trustAlert.updateMany({ where: { readAt: null }, data: { readAt: new Date() } });
+    await platformDb().trustAlert.updateMany({ where: { ...shared, readAt: null }, data: { readAt: new Date() } });
     res.status(204).end();
   }),
 );
