@@ -13,6 +13,7 @@ import { createApp } from '../../src/app.js';
 import { resetLimits } from '../../src/auth/rateLimit.js';
 import { hashPassword, issueRefreshToken, rotateRefreshToken, signAccessToken, verifyAccessToken } from '../../src/auth/tokens.js';
 import { withTenant } from '../../src/lib/db.js';
+import { forgetFeatures } from '../../src/services/platform/features.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
 // The OIDC client secret is sealed with the city's key.
@@ -297,6 +298,21 @@ describe('OpenID Connect (Microsoft Entra ID)', () => {
     expect(reason((await oidcRound({ email: hrEmail, sub: 'whoever-the-provider-says' }, { session: oldFactor })).location)).toBe('SSO_LINK_FIRST');
     expect((await owner.user.findUniqueOrThrow({ where: { id: hrId } })).ssoSubject).toBeNull();
     expect(await owner.auditLog.count({ where: { tenantId: t.tenant.id, action: 'auth.sso.refused', actorId: hrId } })).toBeGreaterThanOrEqual(4);
+    // Where every role needs a passkey (D-38), an emailed or texted code doesn't link it: only a passkey does.
+    await owner.tenant.update({ where: { id: t.tenant.id }, data: { passkeysRequired: true } });
+    forgetFeatures(t.tenant.id);
+    try {
+      expect(reason((await oidcRound({ email: hrEmail, sub: 'whoever-the-provider-says' }, { session: await session(hrId, { mfa: true }) })).location)).toBe('SSO_LINK_FIRST');
+      const oldPasskey = await issueRefreshToken(owner as never, t.tenant.id, hrId, undefined, new Date(), new Date(), null, new Date(Date.now() - 30 * 60_000));
+      expect(reason((await oidcRound({ email: hrEmail, sub: 'whoever-the-provider-says' }, { session: oldPasskey })).location)).toBe('SSO_LINK_FIRST');
+      expect((await owner.user.findUniqueOrThrow({ where: { id: hrId } })).ssoSubject).toBeNull();
+      const withPasskey = await issueRefreshToken(owner as never, t.tenant.id, hrId, undefined, new Date(), new Date(), null, new Date());
+      expect(reason((await oidcRound({ email: hrEmail, sub: 'hr-directory-id' }, { session: withPasskey })).location)).toBe('signed-in');
+      await owner.user.update({ where: { id: hrId }, data: { ssoSubject: null, ssoLinkCheckedAt: null } });
+    } finally {
+      await owner.tenant.update({ where: { id: t.tenant.id }, data: { passkeysRequired: false } });
+      forgetFeatures(t.tenant.id);
+    }
     // Their own recent sign-in with a passkey links it,
     expect(reason((await oidcRound({ email: hrEmail, sub: 'hr-directory-id' }, { session: await session(hrId, { mfa: true }) })).location)).toBe('signed-in');
     expect((await owner.user.findUniqueOrThrow({ where: { id: hrId } })).ssoSubject).toContain('hr-directory-id');

@@ -13,6 +13,7 @@ import { isWholeOrgHrAdmin } from '../auth/roles.js';
 import { asSsoStrength, epochSeconds, issueRefreshToken, liveSession, signAccessToken } from '../auth/tokens.js';
 import { audit, withTenant } from '../lib/db.js';
 import { HttpError } from '../lib/errors.js';
+import { tenantSettings } from '../services/platform/features.js';
 import { checkIssuerHost, checkIssuerUrl, connectionFor, finishSso, samlMetadata, sealClientSecret, spUrls, SsoError, startSso, STATE_COOKIE, stateCookieOpts } from '../services/auth/sso.js';
 import { COOKIE, cookieOpts } from './auth.js';
 import { h, subdomainOf } from './context.js';
@@ -21,15 +22,17 @@ import { formBody } from '../lib/bodyParsers.js';
 export const ssoAuthRouter = Router();
 
 /**
- * The account signed in in this browser, if it proved a second factor and signed in within the last
- * few minutes: only that account can be linked to a directory account by a sign-in started here.
+ * The account signed in in this browser, if it proved its passkey within the last few minutes (an
+ * emailed or texted code is never the factor, D-38): only that account can be linked to a directory account by a sign-in started here.
  */
 async function linkingUser(req: express.Request): Promise<string | undefined> {
   const raw = req.cookies?.[COOKIE] as string | undefined;
   if (!raw) return undefined;
   const s = await withTenant(req.tenantId!, (tx) => liveSession(tx, raw));
-  // The second factor itself must be recent, not only the sign-in (a password step-up doesn't renew it).
-  if (!s || s.tenantId !== req.tenantId || !s.mfaAt || Date.now() - s.mfaAt.getTime() > RECENT_AUTH_MS) return undefined;
+  if (!s || s.tenantId !== req.tenantId) return undefined;
+  // The factor itself must be recent, not only the sign-in (a password step-up doesn't renew it).
+  const provenAt = (await tenantSettings(s.tenantId)).passkeysRequired ? s.passkeyAt : s.mfaAt;
+  if (!provenAt || Date.now() - provenAt.getTime() > RECENT_AUTH_MS) return undefined;
   return s.userId;
 }
 

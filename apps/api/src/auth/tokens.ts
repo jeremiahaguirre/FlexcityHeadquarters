@@ -187,8 +187,8 @@ export async function markReauthenticated(tx: Tx, userId: string, raw: string | 
 }
 
 /** The browser's current session (not rotated, nothing changed), or null when it has ended. */
-export async function liveSession(tx: Tx, raw: string): Promise<{ userId: string; tenantId: string; authenticatedAt: Date; mfaAt: Date | null } | null> {
-  const s = await tx.refreshToken.findUnique({ where: { tokenHash: sha256(raw) }, select: { userId: true, tenantId: true, authenticatedAt: true, mfaAt: true, revokedAt: true, expiresAt: true } });
+export async function liveSession(tx: Tx, raw: string): Promise<{ userId: string; tenantId: string; authenticatedAt: Date; mfaAt: Date | null; passkeyAt: Date | null } | null> {
+  const s = await tx.refreshToken.findUnique({ where: { tokenHash: sha256(raw) }, select: { userId: true, tenantId: true, authenticatedAt: true, mfaAt: true, passkeyAt: true, revokedAt: true, expiresAt: true } });
   if (!s || s.revokedAt || s.expiresAt < new Date()) return null;
-  return { userId: s.userId, tenantId: s.tenantId, authenticatedAt: s.authenticatedAt, mfaAt: s.mfaAt };
+  return { userId: s.userId, tenantId: s.tenantId, authenticatedAt: s.authenticatedAt, mfaAt: s.mfaAt, passkeyAt: s.passkeyAt };
 }
