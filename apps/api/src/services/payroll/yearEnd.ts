@@ -456,7 +456,8 @@ export async function roeFigures(tx: Tx, userId: string, opts: { lastDay?: strin
   // Back at work after the last day: pay from then on is for another record.
   const next = lastDay ? mine.filter((s) => s.start > finalEnd && s.regular && s.worked).sort((a, b) => a.start.localeCompare(b.start))[0] : undefined;
   const rehired = lastDay && hireDate && iso(hireDate) > finalEnd ? iso(hireDate) : null;
-  const until = [next?.start, rehired].filter((d) => d != null).sort()[0];
+  // When the hire date is inside that next period, the earlier job's record goes up to the hire date.
+  const until = rehired && (!next || next.end >= rehired) ? rehired : next?.start;
   // A payment dated across that hire date is on the next record, which counts it from the hire date.
   const nextRecords = (x: (typeof mine)[number]) => rehired != null && x.start < rehired && x.end >= rehired;
   const covered = mine.filter((x) => x.at >= oldest && !nextRecords(x) && (x.start <= finalEnd || !until || x.start < until));
