@@ -323,22 +323,77 @@ export async function workforceSkills(tx: Tx, year: number, payroll: number, wsd
   };
 }
 
-/** Figures for a Record of Employment: insurable earnings and hours per pay period, newest first (last 53 weeks). */
-export async function roeFigures(tx: Tx, userId: string) {
-  const since = new Date(Date.now() - 53 * 7 * 86_400_000);
-  const rows = await tx.payStatement.findMany({ where: { userId, payDate: { gte: since }, payRun: PAID }, include: { payRun: { select: { periodStart: true, periodEnd: true } } }, orderBy: { payDate: 'desc' } });
-  const periods = rows.map((s) => ({
-    periodStart: s.payRun.periodStart.toISOString().slice(0, 10),
-    periodEnd: s.payRun.periodEnd.toISOString().slice(0, 10),
-    insurableEarnings: r2((s.deductions as unknown as Deductions).insurable ?? Number(s.gross)),
-    hours: statementHours(s.earnings, Number(s.hours)),
-  }));
+/** The last day of the person's latest departure, unless they were hired again since. */
+export async function lastDayOf(tx: Tx, userId: string): Promise<string | null> {
+  const last = (await tx.offboarding.findFirst({ where: { userId }, orderBy: { lastDay: 'desc' }, select: { lastDay: true } }))?.lastDay;
+  const hired = (await tx.user.findUnique({ where: { id: userId }, select: { hireDate: true } }))?.hireDate;
+  return last && !(hired && last < hired) ? last.toISOString().slice(0, 10) : null;
+}
+
+/**
+ * Figures for a Record of Employment, newest pay period first (Service Canada's guide, blocks 12, 15A and 15C):
+ * up to 53 weeks back from the final pay period, whenever the record is made. The final period is the one that
+ * holds `lastDay` (without it, the latest one the person was paid for).
+ *
+ * - Each pay period is listed once, however many runs paid the person for it. An off-cycle payment counts in the
+ *   regular period it falls in.
+ * - A period the person's payroll was run for, but not them, is listed with nothing. A period no approved run
+ *   covers is not: what was paid then isn't known here.
+ * - Pay without hours from after the final period (a vacation payout) counts in the final one. Pay with hours is
+ *   from work after a return, so it isn't part of this record. Nor is pay from before the hire date.
+ */
+export async function roeFigures(tx: Tx, userId: string, opts: { lastDay?: string | null } = {}) {
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const span = (p: { start: string; end: string }) => Math.round((Date.parse(p.end) - Date.parse(p.start)) / 86_400_000) + 1;
+  const hired = (await tx.user.findUnique({ where: { id: userId }, select: { hireDate: true } }))?.hireDate;
+  const paid = (await tx.payStatement.findMany({ where: { userId, payRun: PAID }, select: { gross: true, hours: true, earnings: true, deductions: true, payRun: { select: { kind: true, departmentId: true, periodStart: true, periodEnd: true } } } }))
+    .map((s) => ({
+      start: iso(s.payRun.periodStart),
+      end: iso(s.payRun.periodEnd),
+      regular: s.payRun.kind !== 'OFF_CYCLE',
+      departmentId: s.payRun.departmentId,
+      earnings: (s.deductions as unknown as Deductions).insurable ?? Number(s.gross),
+      hours: statementHours(s.earnings, Number(s.hours)),
+    }))
+    .filter((s) => !hired || s.end >= iso(hired))
+    .sort((a, b) => b.end.localeCompare(a.end));
+  // Someone only ever paid off-cycle has no regular periods: theirs are the runs' own.
+  const own = paid.some((s) => s.regular) ? paid.filter((s) => s.regular) : paid;
+  const none = { userId, periods: [], totalInsurableEarnings: 0, totalInsurableHours: 0, firstDay: null, lastPaidDay: null, finalPayMissing: false };
+  if (!own.length) return none;
+
+  const list = new Map(own.map((s) => [`${s.start} ${s.end}`, { start: s.start, end: s.end, earnings: 0, hours: 0 }]));
+  // Their payroll's other periods: runs for everyone, or for a department that has paid them.
+  const departments = [...new Set(own.flatMap((s) => s.departmentId ?? []))];
+  const runs = await tx.payRun.findMany({ where: { ...PAID, kind: { not: 'OFF_CYCLE' }, OR: [{ departmentId: null }, { departmentId: { in: departments } }] }, select: { periodStart: true, periodEnd: true } });
+  for (const r of runs) {
+    const p = { start: iso(r.periodStart), end: iso(r.periodEnd) };
+    if (hired && p.end < iso(hired)) continue;
+    if ([...list.values()].some((x) => x.start <= p.end && x.end >= p.start)) continue;
+    list.set(`${p.start} ${p.end}`, { ...p, earnings: 0, hours: 0 });
+  }
+  const all = [...list.values()].sort((a, b) => b.end.localeCompare(a.end));
+  const holdsLastDay = opts.lastDay ? all.find((p) => p.start <= opts.lastDay! && p.end >= opts.lastDay!) : undefined;
+  const final = holdsLastDay ?? all.find((p) => p.start === own[0]!.start && p.end === own[0]!.end)!;
+  const days = span(final);
+  const from = iso(new Date(Date.parse(final.end) + 86_400_000 - Math.ceil((53 * 7) / days) * days * 86_400_000));
+  const listed = all.filter((p) => p.end <= final.end && p.start >= from);
+
+  for (const s of paid) {
+    // Between two listed periods (off-cycle only): the later one.
+    const into = s.start > final.end ? (s.hours === 0 ? final : undefined) : (listed.find((p) => p.start <= s.start && p.end >= s.start) ?? (s.start >= from ? listed.filter((p) => p.end >= s.start).at(-1) : undefined));
+    if (!into) continue;
+    into.earnings += s.earnings;
+    into.hours += s.hours;
+  }
   return {
     userId,
-    periods,
-    totalInsurableEarnings: r2(periods.reduce((a, p) => a + p.insurableEarnings, 0)),
-    totalInsurableHours: r2(periods.reduce((a, p) => a + p.hours, 0)),
-    firstDay: periods.at(-1)?.periodStart ?? null,
-    lastPaidDay: periods[0]?.periodEnd ?? null,
+    periods: listed.map((p) => ({ periodStart: p.start, periodEnd: p.end, insurableEarnings: r2(p.earnings), hours: r2(p.hours) })),
+    totalInsurableEarnings: r2(listed.reduce((a, p) => a + p.earnings, 0)),
+    totalInsurableHours: r2(listed.reduce((a, p) => a + p.hours, 0)),
+    firstDay: listed.at(-1)!.start,
+    lastPaidDay: final.end,
+    /** No approved run covers the last day yet, so the final pay period isn't in the figures. */
+    finalPayMissing: !!opts.lastDay && !holdsLastDay,
   };
 }

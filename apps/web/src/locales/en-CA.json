@@ -775,6 +775,7 @@
     "EXTERNAL_ID_TAKEN": "This external id is already used.",
     "FEATURE_OFF": "This feature is switched off for your organization.",
     "FILING_INCOMPLETE": "Some details are missing before this file can be made.",
+    "ROE_FINAL_PAY_MISSING": "No approved pay run covers the last day paid. Approve that pay run first, or correct the day.",
     "HOST_UNKNOWN": "That server name can’t be found.",
     "INVALID_CREDENTIALS": "Email or password is incorrect.",
     "KIOSK_LOCKED": "Too many wrong PINs. Try again later, or punch on your phone.",

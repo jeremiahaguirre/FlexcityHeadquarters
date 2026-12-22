@@ -775,6 +775,7 @@
     "EXTERNAL_ID_TAKEN": "Cet identifiant externe est déjà utilisé.",
     "FEATURE_OFF": "Cette fonction est désactivée pour votre organisation.",
     "FILING_INCOMPLETE": "Il manque des renseignements pour produire ce fichier.",
+    "ROE_FINAL_PAY_MISSING": "Aucune paie approuvée ne couvre le dernier jour payé. Approuvez d’abord cette paie ou corrigez la date.",
     "HOST_UNKNOWN": "Ce nom de serveur est introuvable.",
     "INVALID_CREDENTIALS": "Le courriel ou le mot de passe est incorrect.",
     "KIOSK_LOCKED": "Trop de NIP erronés. Réessayez plus tard ou pointez sur votre téléphone.",

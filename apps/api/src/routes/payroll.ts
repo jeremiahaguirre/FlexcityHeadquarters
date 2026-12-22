@@ -20,7 +20,7 @@ import { linkView, testBankLink } from '../services/payroll/bankLink.js';
 import { bankLinkBody, buildBankLink } from '../services/payroll/setup.js';
 import { type PayrollSettings, SEND_SETTLE_MS, approveRun, assertNotOwnPay, bankHasIt, buildRun, depositFile, lockRun, prepareBankFile, readSettings, runFingerprint, runInput, sealReturnsAccount, sendToBank } from '../services/payroll/payRuns.js';
 import type { Deductions } from '../services/payroll/tax.js';
-import { remittance, rl1s, roeFigures, t4s } from '../services/payroll/yearEnd.js';
+import { lastDayOf, remittance, rl1s, roeFigures, t4s } from '../services/payroll/yearEnd.js';
 import { type Person, ROE_REASONS, type Rl1Transmitter, type RoeReason, assignRl1Numbers, payPeriodType, rl1Problems, rl1Xml, roeXml, t4Problems, t4Xml } from '../services/payroll/filingXml.js';
 import type { MailingAddress } from '../services/payroll/bank.js';
 import { h } from './context.js';
@@ -814,18 +814,18 @@ payrollRouter.post(
       const settings = await settingsOf(tx);
       requirePasskey(a, settings);
       if (!(await tx.user.findUnique({ where: { id: userId }, select: { id: true } }))) throw notFound('Person');
-      const f = await roeFigures(tx, userId);
-      if (!f.periods.length) throw badRequest('This person has no approved pay in the last 53 weeks.');
+      const lastDay = b.lastDay ?? (await lastDayOf(tx, userId));
+      const f = await roeFigures(tx, userId, { lastDay });
+      if (!f.periods.length) throw badRequest('This person has no approved pay.');
+      if (f.finalPayMissing) throw new HttpError(400, 'ROE_FINAL_PAY_MISSING', 'No approved pay run covers the last day paid. Approve that pay run first, or correct the day.');
       const tenant = await tx.tenant.findFirstOrThrow({ select: { name: true } });
       const employer = filingEmployer(tenant.name, settings);
       const person = (await filingPeople(tx, a.tenantId, [userId])).get(userId) ?? null;
       const name = await tx.user.findUnique({ where: { id: userId }, select: { firstName: true, lastName: true, hireDate: true } });
       const problems = t4Problems(employer, new Map([[userId, person]]), [{ userId, name: `${name?.firstName} ${name?.lastName}` }]);
       if (problems.length) throw new HttpError(400, 'FILING_INCOMPLETE', 'Some details are missing before this file can be made.', { problems });
-      // Their latest departure (someone rehired may have left before).
-      const off = await tx.offboarding.findFirst({ where: { userId }, orderBy: { lastDay: 'desc' } });
-      const first = f.periods.at(-1)!;
-      const days = Math.round((Date.parse(first.periodEnd) - Date.parse(first.periodStart)) / 86_400_000) + 1;
+      const final = f.periods[0]!;
+      const days = Math.round((Date.parse(final.periodEnd) - Date.parse(final.periodStart)) / 86_400_000) + 1;
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'payroll.roe.xml', entity: 'User', entityId: userId, after: { reason: b.reason, recall: b.recall } });
       return roeXml({
         employer,
@@ -833,8 +833,8 @@ payrollRouter.post(
         payrollReference: person!.employeeNumber ?? userId.slice(0, 8),
         payPeriodType: payPeriodType(Math.round(days / 7)),
         firstDay: name?.hireDate ? name.hireDate.toISOString().slice(0, 10) : f.firstDay!,
-        lastDayPaid: b.lastDay ?? off?.lastDay.toISOString().slice(0, 10) ?? f.lastPaidDay!,
-        finalPeriodEnd: f.periods[0]!.periodEnd,
+        lastDayPaid: lastDay ?? f.lastPaidDay!,
+        finalPeriodEnd: final.periodEnd,
         occupation: b.occupation ?? null,
         recall: { code: b.recall, date: b.recallDate ?? null },
         totalInsurableHours: f.totalInsurableHours,
@@ -861,7 +861,7 @@ payrollRouter.get(
       await withTenant(a.tenantId, async (tx) => {
         if (!(await tx.user.findUnique({ where: { id: userId }, select: { id: true } }))) throw notFound('Person');
         await assertUserInScope(tx, a, userId);
-        return roeFigures(tx, userId);
+        return roeFigures(tx, userId, { lastDay: await lastDayOf(tx, userId) });
       }),
     );
   }),

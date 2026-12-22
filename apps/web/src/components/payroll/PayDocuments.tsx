@@ -54,7 +54,7 @@ export function PayDocuments() {
         toast(t('payroll.filing.saved'), 'ok');
       } else if (r.error.code === 'FILING_INCOMPLETE') {
         setProblems({ key: key.startsWith('rl1') ? 'rl1' : key === 'roe' ? 'roe' : 't4', list: (r.error.details as { problems?: Array<{ code: string; name?: string }> } | undefined)?.problems ?? [] });
-      } else toast(String(r.error.message ?? t('common.error')), 'warn');
+      } else toast(t(`errors.${r.error.code}`, { defaultValue: String(r.error.message ?? t('common.error')) }), 'warn');
     } finally {
       setBusy(null);
     }
