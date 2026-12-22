@@ -80,7 +80,7 @@ platformAuthRouter.post(
       throw invalid();
     }
     const admin = outcome.signedIn;
-    setPlatformCookies(res, await startPlatformSession(admin.id));
+    setPlatformCookies(res, await startPlatformSession(admin.id, false, req.cookies?.[PLATFORM_COOKIE] as string | undefined));
     const hasPasskey = (await platformDb().platformPasskey.count({ where: { adminId: admin.id } })) > 0;
     // A password alone isn't enough: the console asks for a passkey next (or to set one up).
     res.json({ admin: { id: admin.id, email: admin.email, name: admin.name }, mfaRequired: platformMfaRequired(), hasPasskey });

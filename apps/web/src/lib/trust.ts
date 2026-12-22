@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Tone } from '@/components/ui/StatusPill';
 import { ApiError } from './apiError';
 import { DEMO } from './demo';
-import { papi, platformHeaders } from './platform';
+import { idleHeader } from './activity';
+import { overReason, papi, platformHeaders } from './platform';
 
 /** Dev console › Trust: types, live polling and the small pure helpers the charts use. */
 
@@ -52,6 +53,9 @@ export const pick = (o: object, field: string, lang: string): string => {
   return String((fr(lang) && r[`${field}Fr`]) || r[field] || '');
 };
 
+/** One look at a live Trust page. It repeats by itself, so it says how long ago someone was last here: a screen left open isn't use. */
+export const liveTrustRequest = (path: string, etag: string | null) => fetch(`/api/platform${path}`, { credentials: 'include', headers: { ...idleHeader(), ...platformHeaders(), ...(etag ? { 'if-none-match': etag } : {}) } });
+
 /**
  * The Overview, kept live: it polls every 20 s while the tab is visible (and at once when it comes
  * back), sending the last ETag so an unchanged posture costs a 304 and no re-render.
@@ -77,13 +81,16 @@ export function useLiveTrust<T>(path: string, intervalMs = 20_000) {
         setError(null);
         return;
       }
-      const res = await fetch(`/api/platform${p}`, { credentials: 'include', headers: { ...platformHeaders(), ...(etag.current && !fresh ? { 'if-none-match': etag.current } : {}) } });
+      const res = await liveTrustRequest(p, fresh ? null : etag.current);
       if (current.current !== p) return;
       setCheckedAt(Date.now());
       if (res.status === 304) return;
       if (!res.ok) {
         const b = (await res.json().catch(() => ({}))) as { code?: string; message?: string };
-        if (res.status === 401) window.location.assign('/platform/login');
+        if (res.status === 401) {
+          const why = overReason(res.status, b.code);
+          window.location.assign(`/platform/login${why ? `?ended=${why}` : ''}`);
+        }
         throw new ApiError(res.status, b.code ?? 'ERROR', b.message ?? res.statusText);
       }
       etag.current = res.headers.get('etag');

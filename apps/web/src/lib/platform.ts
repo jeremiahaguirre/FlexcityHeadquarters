@@ -20,8 +20,10 @@ export function platformHeaders(): Record<string, string> {
 
 /** This console sign-in ended by itself; `detail` says why ('idle', 'limit' or 'replaced'). The shell goes to the sign-in page. */
 export const CONSOLE_OUT_EVENT = 'fh:console-signed-out';
+/** Why a refused request's sign-in ended by itself, if that is why. */
+export const overReason = (status: number, code: string | undefined): string | undefined => (status === 401 ? OVER[code ?? ''] : undefined);
 function noteOver(status: number, code: string | undefined) {
-  const why = status === 401 ? OVER[code ?? ''] : undefined;
+  const why = overReason(status, code);
   if (why) window.dispatchEvent(new CustomEvent(CONSOLE_OUT_EVENT, { detail: why }));
 }
 
