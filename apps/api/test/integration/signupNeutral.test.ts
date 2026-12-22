@@ -168,9 +168,9 @@ async function world(enrolled: boolean, onFile: OnFile, capacity: number) {
     /** Staff put an address's entry ahead of the line, if it is a registration waiting: into a held spot, or first in line. */
     passLine: async (email: string) => {
       for (const e of await owner.lessonEnrollment.findMany({ where: { householdId: { in: (await made(email)).map((f) => f.id) }, status: 'WAITLISTED' } })) {
-        const { takes, ahead } = (await staff('get', `/api/registrations/${e.id}/pass-line`)) as { takes: { id: string } | null; ahead: unknown[] };
+        const { takes, ahead, seen } = (await staff('get', `/api/registrations/${e.id}/pass-line`)) as { takes: { id: string } | null; ahead: unknown[]; seen: string };
         if (takes) intoHeld++;
-        if (takes || ahead.length) await staff('post', `/api/registrations/${e.id}/pass-line`, { reason: 'Moved here from a cancelled class', takes: takes?.id ?? null });
+        if (takes || ahead.length) await staff('post', `/api/registrations/${e.id}/pass-line`, { reason: 'Moved here from a cancelled class', seen });
       }
     },
     /** How often that used a spot a request held. */

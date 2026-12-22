@@ -283,7 +283,7 @@ function OnlineSignups() {
  * only go first in line, and who they pass; asks why (kept in the audit log). When another person's
  * request lost its spot, stays open with who to call: they may have been told it was theirs.
  */
-interface PassPlan { free: boolean; takes: { id: string; requester: string; phone: string; participant: string; own: boolean; childHasSpot: boolean } | null; ahead: Array<{ name: string; requester: string | null }> }
+interface PassPlan { free: boolean; takes: { id: string; requester: string; phone: string; participant: string; own: boolean; childHasSpot: boolean } | null; ahead: Array<{ name: string; requester: string | null; own: boolean }>; seen: string }
 function PassLine({ id, name, onDone, onClose }: { id: string; name: string; onDone: () => Promise<void>; onClose: () => void }) {
   const { t } = useTranslation();
   const q = useQuery<PassPlan>(`/api/registrations/${id}/pass-line`);
@@ -302,7 +302,7 @@ function PassLine({ id, name, onDone, onClose }: { id: string; name: string; onD
     );
   if (q.error) return <p className="text-small text-warn">{errorText(t, q.error)}</p>;
   if (!q.data) return <Skeleton className="h-32" />;
-  const { free, takes, ahead } = q.data;
+  const { free, takes, ahead, seen } = q.data;
   if (!free && !takes && !ahead.length) return <p className="text-small">{t('errors.ALREADY_FIRST')}</p>;
   const names = takes ? { name, requester: takes.requester, participant: takes.participant } : { name };
   return (
@@ -311,7 +311,7 @@ function PassLine({ id, name, onDone, onClose }: { id: string; name: string; onD
       onSubmit={(e) => {
         e.preventDefault();
         const reason = String(new FormData(e.currentTarget).get('why')).trim();
-        void run('pass', () => api<{ status: string }>(`/api/registrations/${id}/pass-line`, { method: 'POST', body: { reason, takes: takes?.id ?? null } }), t(free || takes ? 'members.passedSpot' : 'members.passedFirst', { name })).then(async (r) => {
+        void run('pass', () => api<{ status: string }>(`/api/registrations/${id}/pass-line`, { method: 'POST', body: { reason, seen } }), t(free || takes ? 'members.passedSpot' : 'members.passedFirst', { name })).then(async (r) => {
           // Refused: the line may have changed. Show who is affected now.
           if (!r) return q.reload();
           await onDone();
@@ -324,7 +324,7 @@ function PassLine({ id, name, onDone, onClose }: { id: string; name: string; onD
       {ahead.length ? (
         <div>
           <p className="font-semibold">{t('members.passAhead', { count: ahead.length })}</p>
-          <ul className="list-disc pl-5">{ahead.map((x, i) => <li key={i}>{x.requester ? t('members.passAheadRequest', { name: x.name, requester: x.requester }) : x.name}</li>)}</ul>
+          <ul className="list-disc pl-5">{ahead.map((x, i) => <li key={i}>{x.requester ? t(x.own ? 'members.passAheadOwn' : 'members.passAheadRequest', { name: x.name, requester: x.requester }) : x.name}</li>)}</ul>
           <p className="text-caption text-muted">{t('members.passAheadHelp')}</p>
         </div>
       ) : null}

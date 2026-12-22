@@ -4,6 +4,7 @@
  * Children's records hold only what's needed: name, birth date, a short safety
  * note for the instructor, and the guardians' contacts.
  */
+import { createHash } from 'node:crypto';
 import type { GuardianRequest, LessonClass, LessonEnrollment, Prisma } from '../generated/prisma/client.js';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -371,7 +372,8 @@ async function passPlan(tx: Tx, set: LessonClass, e: LessonEnrollment) {
   }
   const held = about.filter((x) => x.r.holdsSpot);
   const takes = taken === set.maxSwimmers ? held.find((x) => x.own) ?? held.find((x) => x.hasSpot) ?? held[0] : undefined;
-  const ahead = line.slice(0, line.findIndex((x) => x.reg?.id === e.id)).filter((x) => !x.ask || !about.find((y) => y.r.id === x.ask.id)?.own);
+  // A request for this same child counts too: the next free spot would go to it, and nobody would call this family.
+  const ahead = line.slice(0, line.findIndex((x) => x.reg?.id === e.id)).map((x) => ({ ...x, own: !!about.find((y) => y.r.id === x.ask?.id)?.own }));
   return { free: taken < set.maxSwimmers, takes, ahead };
 }
 
@@ -390,29 +392,35 @@ async function passable(tx: Tx, id: string) {
   return { e, plan: await passPlan(tx, e.lessonClass, e) };
 }
 
-/** Before staff put a child ahead of the line: whose held spot they get, if any, and who they pass. */
+/**
+ * What staff are shown before they confirm: whose held spot the child gets, if any, and who they pass.
+ * `seen` stands for all of it: sent back with the confirmation, it no longer matches once anything
+ * shown has changed (someone else is passed, or a request's child lost the spot of their own).
+ */
+function passView({ free, takes, ahead }: Awaited<ReturnType<typeof passPlan>>) {
+  const r = takes?.r;
+  const shown = {
+    free,
+    takes: r ? { id: r.id, requester: `${r.firstName} ${r.lastName}`, phone: r.phone, participant: r.participantName ?? '', own: takes.own, childHasSpot: takes.hasSpot } : null,
+    ahead: ahead.map((x) => (x.reg ? { name: x.reg.swimmerName, requester: null, own: false } : { name: x.ask.participantName ?? '', requester: `${x.ask.firstName} ${x.ask.lastName}`, own: x.own })),
+  };
+  // The ids too: two children waiting may have the same name.
+  return { ...shown, seen: createHash('sha256').update(JSON.stringify([shown, ahead.map((x) => (x.reg ?? x.ask).id)])).digest('hex') };
+}
+
 membersRouter.get(
   '/registrations/:id/pass-line',
   requirePermission('members.manage'),
   h(async (req, res) => {
     const a = authOf(req);
-    const out = await withTenant(a.tenantId, async (tx) => {
-      const { plan } = await passable(tx, uuid.parse(req.params.id));
-      const r = plan.takes?.r;
-      return {
-        free: plan.free,
-        takes: r ? { id: r.id, requester: `${r.firstName} ${r.lastName}`, phone: r.phone, participant: r.participantName ?? '', own: plan.takes!.own, childHasSpot: plan.takes!.hasSpot } : null,
-        ahead: plan.ahead.map((x) => (x.reg ? { name: x.reg.swimmerName, requester: null } : { name: x.ask.participantName ?? '', requester: `${x.ask.firstName} ${x.ask.lastName}` })),
-      };
-    });
-    res.json(out);
+    res.json(await withTenant(a.tenantId, async (tx) => passView((await passable(tx, uuid.parse(req.params.id))).plan)));
   }),
 );
 
 /**
  * Puts a waiting child ahead of the line, on purpose: never by default, only from the waitlist, with a
- * reason kept in the audit log. `takes` is the request staff were shown: if another one would lose its
- * spot by now, nothing happens. That request goes back to its own place in line. The spots taken stay
+ * reason kept in the audit log. `seen` is what staff were shown: if anything in it has changed by now,
+ * nothing happens and they look again. The request whose spot is used goes back to its own place in line. The spots taken stay
  * the same, so the sign-up page shows nothing. Payment is taken as for anyone moved off the waitlist.
  */
 membersRouter.post(
@@ -420,10 +428,11 @@ membersRouter.post(
   requirePermission('members.manage'),
   h(async (req, res) => {
     const a = authOf(req);
-    const b = z.object({ reason: z.string().trim().min(3).max(200), takes: uuid.nullable() }).parse(req.body);
+    const b = z.object({ reason: z.string().trim().min(3).max(200), seen: z.string().max(100) }).parse(req.body);
     const out = await withTenant(a.tenantId, async (tx) => {
-      const { e, plan: { free, takes, ahead } } = await passable(tx, uuid.parse(req.params.id));
-      if ((takes?.r.id ?? null) !== b.takes) throw conflict('LINE_CHANGED', 'The waitlist changed since you opened it. Check who is affected, then try again.');
+      const { e, plan } = await passable(tx, uuid.parse(req.params.id));
+      const { free, takes, ahead } = plan;
+      if (passView(plan).seen !== b.seen) throw conflict('LINE_CHANGED', 'The waitlist changed since you opened it. Check who is affected, then try again.');
       if (!takes && !free && !ahead.length) throw conflict('ALREADY_FIRST', 'Already first in line: the next free spot is theirs.');
       const now = new Date();
       // For the same child, what the person who asked was told is still true.

@@ -4501,6 +4501,7 @@
     "passAhead_one": "{{count}} personne qui attendait avant se fait dépasser",
     "passAhead_other": "{{count}} personnes qui attendaient avant se font dépasser",
     "passAheadRequest": "{{name}} (demande de {{requester}})",
+    "passAheadOwn": "{{name}} : la demande de {{requester}} pour ce même enfant",
     "passAheadHelp": "Leur ordre sur la liste d’attente ne change pas, et personne n’est avisé.",
     "passWhy": "Pourquoi passer devant la liste d’attente?",
     "passWhyHelp": "Conservé dans le journal d’audit avec votre nom. N’y mettez pas de détails sur la santé.",

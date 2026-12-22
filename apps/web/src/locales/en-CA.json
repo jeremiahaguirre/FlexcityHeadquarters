@@ -4501,6 +4501,7 @@
     "passAhead_one": "{{count}} person waiting before them is passed",
     "passAhead_other": "{{count}} people waiting before them are passed",
     "passAheadRequest": "{{name}} (request from {{requester}})",
+    "passAheadOwn": "{{name}}: {{requester}}’s request for this same child",
     "passAheadHelp": "They stay on the waitlist, in the same order. They aren’t told.",
     "passWhy": "Why pass the waitlist?",
     "passWhyHelp": "Kept in the audit log with your name. Don’t include health details.",

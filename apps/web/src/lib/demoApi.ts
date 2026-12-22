@@ -186,7 +186,7 @@ async function answer<T>(path: string, init: { method?: string; body?: unknown }
     if (h) return { ...h, members: [...h.members, child], enrollments: [...h.enrollments, { id: WAITING.id, memberId: WAITING.id, swimmerName: 'Mia Singh', status: spotTaken ? 'ENROLLED' : 'WAITLISTED', priceCents: 8000, paid: false, set: { name: 'Preschool 2', startsOn: '2026-11-23', endsOn: '2027-01-17', daysOfWeek: [6], startMinute: 600 } }] } as T;
   }
   if (path === `/api/registrations/${WAITING.id}/pass-line`) {
-    if (method === 'GET') return { free: false, takes: { id: 'demo-guardian-request', requester: 'Alex Martin', phone: '250-555-0142', participant: 'Léa Tremblay', own: false, childHasSpot: true }, ahead: [{ name: 'Theo Bouchard', requester: null }] } as T;
+    if (method === 'GET') return { free: false, takes: { id: 'demo-guardian-request', requester: 'Alex Martin', phone: '250-555-0142', participant: 'Léa Tremblay', own: false, childHasSpot: true }, ahead: [{ name: 'Theo Bouchard', requester: null, own: false }], seen: 'demo' } as T;
     spotTaken = new Date().toISOString();
     return { status: 'ENROLLED' } as T;
   }

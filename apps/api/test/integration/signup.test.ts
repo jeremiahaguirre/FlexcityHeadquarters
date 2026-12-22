@@ -1056,13 +1056,13 @@ describe('requests to add a guardian and the waitlist (second review of #171)', 
 
 describe('front-desk staff may pass the waitlist or use a held spot, on purpose and with a reason (the owner’s decision, 22 December 2026)', () => {
   const REASON = 'Moved here from a cancelled class';
-  type Plan = { takes: { id: string; requester: string; phone: string; participant: string; own: boolean; childHasSpot: boolean } | null; ahead: Array<{ name: string; requester: string | null }> };
+  type Plan = { takes: { id: string; requester: string; phone: string; participant: string; own: boolean; childHasSpot: boolean } | null; ahead: Array<{ name: string; requester: string | null; own: boolean }>; seen: string };
   /** A city, with the ways to look before passing the line, to pass it, and to count the spots taken. */
   const deskCity = async (sub: string) => {
     const c = await city(sub);
     const idOf = async (set: string, child: string) => (await owner.lessonEnrollment.findFirstOrThrow({ where: { classId: set, swimmerName: `${child} Tremblay`, status: { not: 'CANCELLED' } }, orderBy: { createdAt: 'desc' } })).id;
     const look = async (set: string, child: string) => c.staffGet(`/api/registrations/${await idOf(set, child)}/pass-line`);
-    const pass = async (set: string, child: string, body?: object) => c.staffPost(`/api/registrations/${await idOf(set, child)}/pass-line`, body ?? { reason: REASON, takes: ((await look(set, child)).body as Plan).takes?.id ?? null });
+    const pass = async (set: string, child: string, body?: object) => c.staffPost(`/api/registrations/${await idOf(set, child)}/pass-line`, body ?? { reason: REASON, seen: ((await look(set, child)).body as Plan).seen });
     const taken = async (set: string) => (await owner.lessonEnrollment.count({ where: { classId: set, status: 'ENROLLED' } })) + (await owner.guardianRequest.count({ where: { classId: set, holdsSpot: true, holdUntil: { gt: new Date() } } }));
     return { ...c, idOf, look, pass, taken };
   };
@@ -1077,10 +1077,11 @@ describe('front-desk staff may pass the waitlist or use a held spot, on purpose 
     // Today's answer first, whatever is sent along.
     expect((await c.staffPost('/api/registrations', { setId: id, memberId: walkIn, paymentMethod: 'DEBIT', reason: REASON, passLine: true })).body.status).toBe('WAITLISTED');
     const r = await owner.guardianRequest.findFirstOrThrow({ where: { classId: id } });
-    expect((await c.look(id, 'Walkin')).body).toEqual({ free: false, takes: { id: r.id, requester: 'Sam Roy', phone: '250-555-0100', participant: 'Léa Tremblay', own: false, childHasSpot: true }, ahead: [{ name: 'Later Tremblay', requester: null }] });
-    // Without a reason, or for another request than the one shown, nothing happens.
-    for (const body of [{ takes: r.id }, { takes: r.id, reason: '  ' }, { reason: REASON }]) expect((await c.pass(id, 'Walkin', body)).status).toBe(400);
-    for (const takes of [null, crypto.randomUUID()]) expect((await c.pass(id, 'Walkin', { reason: REASON, takes })).body.code).toBe('LINE_CHANGED');
+    expect((await c.look(id, 'Walkin')).body).toEqual({ free: false, takes: { id: r.id, requester: 'Sam Roy', phone: '250-555-0100', participant: 'Léa Tremblay', own: false, childHasSpot: true }, ahead: [{ name: 'Later Tremblay', requester: null, own: false }], seen: expect.any(String) });
+    const { seen } = (await c.look(id, 'Walkin')).body as Plan;
+    // Without a reason, or without what staff were shown, nothing happens.
+    for (const body of [{ seen }, { seen, reason: '  ' }, { reason: REASON }]) expect((await c.pass(id, 'Walkin', body)).status).toBe(400);
+    for (const other of ['', seen.replace(/^./, (x) => (x === '0' ? '1' : '0'))]) expect((await c.pass(id, 'Walkin', { reason: REASON, seen: other })).body.code).toBe('LINE_CHANGED');
     expect(await c.statuses(id)).toEqual({ Léa: 'ENROLLED', Later: 'WAITLISTED', Walkin: 'WAITLISTED' });
 
     expect((await c.pass(id, 'Walkin')).body).toEqual({ status: 'ENROLLED' });
@@ -1107,12 +1108,12 @@ describe('front-desk staff may pass the waitlist or use a held spot, on purpose 
     await c.signUp(id, 'First', 'parent2@example.net'); // a request, waiting
     await c.atDesk(id, await c.onFile('Third', 'third@example.ca'));
     await c.atDesk(id, await c.onFile('Fourth', 'fourth@example.ca'));
-    expect((await c.look(id, 'Third')).body).toEqual({ free: false, takes: null, ahead: [{ name: 'Second Tremblay', requester: null }, { name: 'First Tremblay', requester: 'Sam Roy' }] });
+    expect((await c.look(id, 'Third')).body).toEqual({ free: false, takes: null, ahead: [{ name: 'Second Tremblay', requester: null, own: false }, { name: 'First Tremblay', requester: 'Sam Roy', own: false }], seen: expect.any(String) });
     expect((await c.pass(id, 'Third')).body).toEqual({ status: 'WAITLISTED' });
     expect((await c.statuses(id)).First).toBe('ENROLLED');
     // Again changes nothing; someone put ahead later goes before them.
     expect((await c.pass(id, 'Third')).body.code).toBe('ALREADY_FIRST');
-    expect((await c.look(id, 'Fourth')).body.ahead[0]).toEqual({ name: 'Third Tremblay', requester: null });
+    expect((await c.look(id, 'Fourth')).body.ahead[0]).toEqual({ name: 'Third Tremblay', requester: null, own: false });
     expect((await c.pass(id, 'Fourth')).body).toEqual({ status: 'WAITLISTED' });
     expect(((await c.staffGet(`/api/registrations?setId=${id}`)).body as Array<{ swimmerName: string }>).map((x) => x.swimmerName.split(' ')[0])).toEqual(['First', 'Fourth', 'Third', 'Second']);
     expect((await c.cancel(id, 'First')).body.promoted).toMatchObject({ swimmerName: 'Fourth Tremblay' });
@@ -1220,7 +1221,7 @@ describe('front-desk staff may pass the waitlist or use a held spot, on purpose 
     await c.signUp(id, 'First', 'first@example.org');
     const lia = await c.onFile('Lia', 'family@example.ca');
     await c.atDesk(id, lia);
-    const body = { reason: REASON, takes: null };
+    const body = { reason: REASON, seen: '' };
     expect([(await c.look(id, 'First')).body.code, (await c.pass(id, 'First', body)).body.code]).toEqual(['NOT_WAITING', 'NOT_WAITING']);
     expect((await c.staffPost(`/api/registrations/${crypto.randomUUID()}/pass-line`, body)).status).toBe(404);
     // Someone who plans programs, without member services: not theirs to do, as for registering.
@@ -1243,10 +1244,50 @@ describe('front-desk staff may pass the waitlist or use a held spot, on purpose 
     await c.atDesk(id, await c.onFile('Léa', 'family@example.ca'));
     await c.signUp(id, 'Léa', 'parent2@example.net');
     for (const n of [1, 2]) await c.atDesk(id, await c.onFile(`W${n}`, `w${n}@example.ca`));
-    const takes = ((await c.look(id, 'W1')).body as Plan).takes!.id;
-    const done = await Promise.all([1, 2].map((n) => c.pass(id, `W${n}`, { reason: REASON, takes })));
+    const seen = await Promise.all([1, 2].map(async (n) => ((await c.look(id, `W${n}`)).body as Plan).seen));
+    const done = await Promise.all([1, 2].map((n) => c.pass(id, `W${n}`, { reason: REASON, seen: seen[n - 1] })));
     expect(done.map((r) => r.body.status ?? r.body.code).sort()).toEqual(['ENROLLED', 'LINE_CHANGED']);
     expect(await c.taken(id)).toBe(2);
+  });
+
+  it('a request for the same child that waits before them counts as ahead: passed, the child gets the next spot, not the request', async () => {
+    const c = await deskCity('passownahead');
+    const id = await c.set('One', 1);
+    await c.signUp(id, 'First', 'first@example.org');
+    const child = await c.onFile('Léa', 'family@example.ca');
+    await c.atDesk(id, child);
+    await c.signUp(id, 'Léa', 'parent2@example.net');
+    await c.cancel(id, 'Léa', false);
+    await c.atDesk(id, child); // registered again, now after the request
+    expect((await c.look(id, 'Léa')).body).toMatchObject({ free: false, takes: null, ahead: [{ name: 'Léa Tremblay', requester: 'Sam Roy', own: true }] });
+    expect((await c.pass(id, 'Léa')).body.status).toBe('WAITLISTED');
+    expect((await c.pass(id, 'Léa')).body.code).toBe('ALREADY_FIRST');
+    expect((await c.cancel(id, 'First', false)).body).toMatchObject({ promoted: { swimmerName: 'Léa Tremblay' }, heldByRequest: null });
+  });
+
+  it('what staff confirm is what they were shown: once someone else is passed, or the spot is the child’s only one, they look again', async () => {
+    const c = await deskCity('passseen');
+    const seen = async (set: string, child: string) => ((await c.look(set, child)).body as Plan).seen;
+    // No held spot: another desk puts someone first between the look and the confirmation.
+    const one = await c.set('One', 1);
+    await c.signUp(one, 'First', 'first@example.org');
+    for (const n of ['A', 'B', 'C']) await c.atDesk(one, await c.onFile(n, `${n.toLowerCase()}@example.ca`));
+    const before = await seen(one, 'B');
+    await c.pass(one, 'C');
+    expect((await c.pass(one, 'B', { reason: REASON, seen: before })).body.code).toBe('LINE_CHANGED');
+    expect(((await c.look(one, 'B')).body as Plan).ahead.map((x) => x.name)).toEqual(['C Tremblay', 'A Tremblay']);
+    // The same request holds the spot, but its child's own registration was cancelled, and the spot went to someone else.
+    const two = await c.set('Two', 2);
+    await c.atDesk(two, await c.onFile('Léa', 'family@example.ca'));
+    await c.signUp(two, 'Léa', 'parent2@example.net');
+    for (const n of ['D', 'E', 'F']) await c.atDesk(two, await c.onFile(n, `${n.toLowerCase()}@example.ca`));
+    const spare = (await c.look(two, 'E')).body as Plan;
+    await c.cancel(two, 'Léa', false);
+    const only = (await c.look(two, 'E')).body as Plan;
+    expect([spare.takes!.childHasSpot, only.takes!.childHasSpot, only.takes!.id]).toEqual([true, false, spare.takes!.id]);
+    expect((await c.pass(two, 'E', { reason: REASON, seen: spare.seen })).body.code).toBe('LINE_CHANGED');
+    expect((await c.statuses(two)).E).toBe('WAITLISTED');
+    expect((await c.pass(two, 'E', { reason: REASON, seen: only.seen })).body.status).toBe('ENROLLED');
   });
 });
 
