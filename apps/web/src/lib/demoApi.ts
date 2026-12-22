@@ -169,9 +169,9 @@ async function answer<T>(path: string, init: { method?: string; body?: unknown }
   const updates = demoWhatsNew(path, method);
   if (updates !== undefined) return updates as T;
 
-  // Member services' requests to add a guardian (SEC-27): one sample; deciding goes through the generic write below.
+  // Member services' requests to add a guardian (SEC-27): two samples, one of them a first sign-up nobody has checked; deciding goes through the generic write below.
   if (path === '/api/guardian-requests' && method === 'GET') {
-    return [{ id: 'demo-guardian-request', reference: 'R-DEMO77', requester: 'Alex Martin', email: 'alex.martin@example.ca', phone: '250-555-0142', participant: 'Léa Tremblay', set: 'Preschool 2', householdId: 'demo-household', familyRefused: false, registrationCancelled: false, createdAt: new Date(Date.now() - 86_400_000).toISOString(), expiresAt: new Date(Date.now() + 13 * 86_400_000).toISOString() }] as T;
+    return [{ id: 'demo-guardian-request', reference: 'R-DEMO77', requester: 'Alex Martin', email: 'alex.martin@example.ca', phone: '250-555-0142', participant: 'Léa Tremblay', set: 'Preschool 2', householdId: 'demo-household', family: ['Marie Tremblay'], familyChecked: true, familyAsked: true, familyRefused: false, registrationCancelled: false, birthDateMissing: false, holdsSpot: true, createdAt: new Date(Date.now() - 86_400_000).toISOString(), expiresAt: new Date(Date.now() + 13 * 86_400_000).toISOString() }, { id: 'demo-guardian-request-2', reference: 'R-DEMO78', requester: 'Jordan Roy', email: 'jordan.roy@example.ca', phone: '250-555-0143', participant: 'Noah Roy', set: 'Preschool 2', householdId: 'demo-household-2', family: ['Sam Roy'], familyChecked: false, familyAsked: false, familyRefused: false, registrationCancelled: false, birthDateMissing: false, holdsSpot: true, createdAt: new Date(Date.now() - 2 * 86_400_000).toISOString(), expiresAt: new Date(Date.now() + 12 * 86_400_000).toISOString() }] as T;
   }
   if (path === '/api/shiftboard/offers') {
     return SHIFTS.filter((s) => !state.claimed.includes(s.offerId)).map((s) => toOffer(s, state)) as T;

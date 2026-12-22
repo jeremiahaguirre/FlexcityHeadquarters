@@ -1744,13 +1744,24 @@ model GuardianRequest {
   email        String
   phone        String
   locale       String                @default("en-CA")
+  /// The child as this person typed them: a second try is recognized by what they typed, never by
+  /// the family's file, which staff can correct in between. Null on requests made before this was kept.
+  participantName      String?
+  participantBirthDate DateTime? @db.Date
+  /// The rest of the sign-up form (address, emergency contact, safety note): used if approving it
+  /// registers the child, and cleared as soon as anyone answers the request.
+  familyDetails Json?
+  /// The family was emailed the link. Only when staff registered them, and set back if one of their
+  /// email addresses changes: the link works only while this is true.
+  familyAsked  Boolean               @default(false)
   /// Counted as a spot taken until holdUntil; false while it waits in line, as a waitlisted sign-up.
   holdsSpot    Boolean
   /// As long as a registration would keep its spot: the program's end, or the moment the request is
   /// approved or member services reject it (as cancelling a registration would free it).
   holdUntil    DateTime              @db.Timestamptz(3)
   status       GuardianRequestStatus @default(PENDING)
-  /// SHA-256 of the family's one-time link; the link works until expiresAt and once.
+  /// SHA-256 of the family's one-time link; the link works until expiresAt and once. When the
+  /// family isn't asked, the link was never given to anyone.
   tokenHash    String                @unique
   expiresAt    DateTime              @db.Timestamptz(3)
   decidedAt    DateTime?             @db.Timestamptz(3)

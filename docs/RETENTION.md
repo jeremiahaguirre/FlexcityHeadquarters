@@ -33,6 +33,7 @@ with their records retention by-law.
 | Shift preferences (shifts a person would like or avoid, preferred weekly hours and days, a note) | While the person works here; seasonal staff away keep theirs | Deleted | Replaced whenever the person edits them; deleted when the person is anonymized, and by the hourly job 90 days after someone who left last changed them |
 | Saved reports | Until the owner deletes them | Deleted | Emailing stops when the owner loses access to the report |
 | Families and children (program registrations) | Until 3 years without a registration or purchase (*set by the city*) | Personal details removed | Names, birth dates, contacts, safety notes removed; payment records kept as "Former family" |
+| Requests to add a guardian (who asked, their contacts, the child's name and birth date, the rest of the sign-up form) | 30 days after the request stops keeping a place (approved, rejected by member services, or the program over) | Deleted | Address, emergency contact and safety note are cleared as soon as anyone answers the request; hourly job |
 | Facility booking requests | 2 years after the booking (*set by the city*) | Contact details removed | Hourly job |
 | Working-alone check-in locations | Deleted when the person turns sharing off; otherwise 30 days after the session | Deleted | On request; hourly job |
 | Device push subscriptions | Until the person signs out on that device or turns notifications off; dropped when the push service reports the device gone, or after 10 failed sends | Deleted | Immediately / each send |

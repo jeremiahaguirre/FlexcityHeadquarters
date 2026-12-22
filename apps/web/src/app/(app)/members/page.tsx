@@ -178,11 +178,13 @@ function FamilySearch() {
 }
 
 /** Who got a freed spot: a waitlisted family to call for payment, or a request to add a guardian, only to decide. */
-interface NextInLine { promoted?: { swimmerName: string } | null; heldByRequest?: { requester: string; participant: string } | null }
+interface NextInLine { promoted?: { swimmerName: string } | null; heldByRequest?: { requester: string; participant: string } | null; registered?: { swimmerName: string; status: string } | null }
 function useTellNext() {
   const { t } = useTranslation();
   const toast = useToast();
   return (r: NextInLine | undefined) => {
+    // The child, given the place the request held after the family had cancelled.
+    if (r?.registered) toast(t(r.registered.status === 'WAITLISTED' ? 'members.guardianRegisteredWaiting' : 'members.guardianRegistered', { name: r.registered.swimmerName }), 'ok');
     if (r?.promoted) toast(t('members.promoted', { name: r.promoted.swimmerName }), 'ok');
     if (r?.heldByRequest) toast(t('members.heldByRequest', { name: r.heldByRequest.requester, participant: r.heldByRequest.participant }), 'ok');
   };
@@ -190,12 +192,13 @@ function useTellNext() {
 
 /**
  * Someone signed up a child who is already registered, with an address not on the family's file
- * (SEC-27): no second registration. Member services approve or reject adding them as a guardian;
- * the family on file can answer by their emailed link too.
+ * (SEC-27): no second registration. Member services approve or reject adding them as a guardian.
+ * The family on file is emailed a link to answer too, only when member services registered them:
+ * a first sign-up made online may itself be the stranger's, and the list says so.
  */
 function GuardianRequests() {
   const { t, i18n } = useTranslation();
-  const q = useQuery<Array<{ id: string; reference: string; requester: string; email: string; phone: string; participant: string; set: string; householdId: string; familyRefused: boolean; registrationCancelled: boolean; createdAt: string }>>('/api/guardian-requests');
+  const q = useQuery<Array<{ id: string; reference: string; requester: string; email: string; phone: string; participant: string; set: string; householdId: string; family: string[]; familyChecked: boolean; familyAsked: boolean; familyRefused: boolean; registrationCancelled: boolean; birthDateMissing: boolean; holdsSpot: boolean; createdAt: string }>>('/api/guardian-requests');
   const { run, busy } = useAction();
   const tellNext = useTellNext();
   if (!q.data || !q.data.length) return null;
@@ -215,10 +218,13 @@ function GuardianRequests() {
                 <span className="font-semibold">{t('members.guardianFor', { name: r.requester, participant: r.participant })}</span>
                 <span className="block text-caption text-muted">{r.set} · {r.reference} · {r.email} · {r.phone} · {dateFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(r.createdAt))}</span>
                 {r.familyRefused ? <span className="block text-caption text-warn">{t('members.guardianFamilyRefused')}</span> : null}
-                {r.registrationCancelled ? <span className="block text-caption text-warn">{t('members.guardianRegistrationCancelled')}</span> : null}
+                {!r.familyChecked && !r.registrationCancelled ? <span className="block text-caption text-warn">{t('members.guardianUnchecked', { family: r.family.join(', ') })}</span> : null}
+                {r.birthDateMissing ? <span className="block text-caption text-warn">{t('members.guardianNoBirthDate', { participant: r.participant })}</span> : null}
+                {r.registrationCancelled && !r.familyRefused ? <span className="block text-caption text-warn">{t(r.holdsSpot ? 'members.guardianRegistrationCancelled' : 'members.guardianCancelledWaiting', { participant: r.participant })}</span> : null}
+                {r.familyAsked && !r.familyRefused ? <span className="block text-caption text-muted">{t('members.guardianFamilyAsked')}</span> : null}
               </Link>
               <span className="flex gap-2">
-                {r.familyRefused || r.registrationCancelled ? null : <Button size="sm" loading={busy === `approve-${r.id}`} onClick={() => decide(r.id, 'approve')}>{t('members.guardianApprove')}</Button>}
+                {r.familyRefused ? null : <Button size="sm" loading={busy === `approve-${r.id}`} onClick={() => decide(r.id, 'approve')}>{t(r.registrationCancelled ? 'members.guardianApproveRegister' : 'members.guardianApprove')}</Button>}
                 <Button size="sm" variant="ghost" loading={busy === `reject-${r.id}`} onClick={() => decide(r.id, 'reject')}>{t(r.familyRefused ? 'members.guardianFreeSpot' : 'members.guardianReject')}</Button>
               </span>
             </li>

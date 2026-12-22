@@ -183,6 +183,9 @@ membersRouter.patch(
         throw new HttpError(400, 'NEEDS_GUARDIAN', 'Add at least one parent, guardian or adult.');
       }
       await tx.member.update({ where: { id: m.id }, data: memberData(b) });
+      // A link already emailed to an address no longer on the file stops working; member services
+      // still have the request (SEC-27).
+      if (m.email && b.email !== undefined && b.email?.toLowerCase() !== m.email.toLowerCase()) await tx.guardianRequest.updateMany({ where: { householdId: m.householdId, status: 'PENDING' }, data: { familyAsked: false } });
       // Children's details and health notes: which fields really changed is on record (not the values).
       const now = { ...m, ...memberData(b) } as Record<string, unknown>;
       const same = (k: string) => {
@@ -266,7 +269,10 @@ membersRouter.post(
       if (await tx.lessonEnrollment.findFirst({ where: { classId: set.id, memberId: member.id, status: { not: 'CANCELLED' } } })) throw conflict('ALREADY_REGISTERED', 'Already registered in this set.');
       // Nor from another family's file: a child is never registered twice, as for online sign-ups.
       const swimmerName = `${member.firstName} ${member.lastName}`;
-      if (member.dateOfBirth && (await registrationsOf(tx, set.id, swimmerName, iso(member.dateOfBirth)!)).some((d) => d.status !== 'CANCELLED')) throw conflict('ALREADY_REGISTERED', 'Already registered in this set.');
+      const others = (await registrationsOf(tx, set.id, swimmerName, iso(member.dateOfBirth))).filter((d) => d.status !== 'CANCELLED');
+      if (others.some((d) => d.sameBirthDate)) throw conflict('ALREADY_REGISTERED', 'Already registered in this set.');
+      // The same name, and a birth date missing on one of the two files: it may be the same child.
+      if (others.length) throw conflict('SAME_NAME_NO_BIRTH_DATE', 'Someone with this name is already registered in this set, and a birth date is missing. Add the birth date on both files to check it isn’t the same person.');
       // Age at the first lesson.
       if (set.minAgeMonths !== null || set.maxAgeMonths !== null) {
         if (!member.dateOfBirth && !b.ageOverride) throw new HttpError(400, 'NEEDS_BIRTH_DATE', 'Add a birth date to check the age for this level.');

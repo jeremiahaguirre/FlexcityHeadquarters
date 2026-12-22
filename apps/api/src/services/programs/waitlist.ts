@@ -53,14 +53,39 @@ export async function isFull(tx: Tx, set: { id: string; maxSwimmers: number }): 
 /** When a request's hold ends on its own: the day after the program's last day. */
 export const holdEnd = (endsOn: Date) => new Date(endsOn.getTime() + 86_400_000);
 
+/** A name as compared to find the same person: "Jean-Luc ROY", "jean luc roy" and "Jéan-Luc Roy" are one. */
+export const nameKey = (name: string) => {
+  const plain = name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  return plain.replace(/[^\p{L}\p{N}]+/gu, ' ').trim() || plain.trim();
+};
+
+export interface ChildRegistration {
+  id: string;
+  status: 'ENROLLED' | 'WAITLISTED' | 'CANCELLED';
+  memberId: string;
+  householdId: string;
+  /** False when a birth date is missing, so the shared name may be another child's. */
+  sameBirthDate: boolean;
+}
+
 /**
- * A child's registrations in a set, cancelled ones included, oldest first: the same name AND birth
- * date, however they were made (online or at the desk). Another child who shares a name isn't one.
+ * A child's registrations in a set, cancelled ones included, oldest first, however they were made
+ * (online or at the desk): the same name, as registered or as now corrected on the family's file,
+ * and the same birth date. A registration whose birth date (or the one given) is missing counts
+ * too, marked: nothing shows it is another child. Class-list entries typed by an instructor have
+ * no family on file and aren't compared.
  */
-export async function registrationsOf(tx: Tx, classId: string, swimmerName: string, dateOfBirth: string) {
-  const sameName = await tx.lessonEnrollment.findMany({ where: { classId, swimmerName: { equals: swimmerName, mode: 'insensitive' }, memberId: { not: null }, householdId: { not: null } }, orderBy: { createdAt: 'asc' } });
-  const born = await tx.member.findMany({ where: { id: { in: sameName.map((d) => d.memberId!) }, dateOfBirth: new Date(dateOfBirth) }, select: { id: true } });
-  return sameName.filter((d) => born.some((m) => m.id === d.memberId)).map((d) => ({ id: d.id, status: d.status, householdId: d.householdId! }));
+export async function registrationsOf(tx: Tx, classId: string, name: string, dateOfBirth: string | null): Promise<ChildRegistration[]> {
+  const all = await tx.lessonEnrollment.findMany({ where: { classId, memberId: { not: null }, householdId: { not: null } }, select: { id: true, status: true, swimmerName: true, memberId: true, householdId: true }, orderBy: { createdAt: 'asc' } });
+  const members = new Map((await tx.member.findMany({ where: { id: { in: all.map((d) => d.memberId!) } }, select: { id: true, firstName: true, lastName: true, dateOfBirth: true } })).map((m) => [m.id, m]));
+  const key = nameKey(name);
+  return all.flatMap((d) => {
+    const m = members.get(d.memberId!);
+    if (nameKey(d.swimmerName) !== key && !(m && nameKey(`${m.firstName} ${m.lastName}`) === key)) return [];
+    const born = m?.dateOfBirth?.toISOString().slice(0, 10);
+    if (born && dateOfBirth && born !== dateOfBirth) return [];
+    return [{ id: d.id, status: d.status, memberId: d.memberId!, householdId: d.householdId!, sameBirthDate: !!born && !!dateOfBirth }];
+  });
 }
 
 /**

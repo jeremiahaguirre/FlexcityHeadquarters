@@ -106,14 +106,15 @@ const TEMPLATES: Record<string, { 'en-CA': Template; 'fr-CA': Template }> = {
       text: `${p.requester} a inscrit ${p.participant} à ${p.set} auprès de ${p.organization} avec une adresse courriel qui ne figure pas au dossier de votre famille. ${p.participant} est déjà inscrit : rien n’a été ajouté.\n\nCette personne a donné cette adresse courriel et ce numéro de téléphone : ${p.requesterEmail}, ${p.requesterPhone}. Ne l’ajoutez que si vous reconnaissez les deux : n’importe qui peut taper un nom.\n\nSi ${p.requester} est un parent ou un tuteur, vous pouvez l’ajouter à votre famille. Si vous ne connaissez pas cette personne, refusez; le service aux membres verra aussi la demande.\n\n${p.link}\n\nCe lien fonctionne une seule fois, pendant ${p.days} jours. Si cette demande vous inquiète, communiquez avec l’installation.`,
     }),
   },
+  // registered: ENROLLED or WAITLISTED when the family had cancelled, so this sign-up became the child's registration.
   signup_guardian_approved: {
     'en-CA': (p) => ({
       subject: `You’ve been added as a guardian: ${p.participant}`,
-      text: `You're now on file with ${p.organization} as a guardian of ${p.participant}, registered in ${p.set}. ${p.participant} was already registered, so there is no second registration and nothing more is owed.\n\nQuestions? Contact the facility.`,
+      text: `You're now on file with ${p.organization} as a guardian of ${p.participant}, ${p.registered === 'WAITLISTED' ? `on the waitlist for ${p.set}. Reference: ${p.reference}. We'll contact you if a spot opens; nothing is owed until then.` : p.registered ? `registered in ${p.set}. Reference: ${p.reference}. The price and payment details in your first email apply.` : `registered in ${p.set}. ${p.participant} was already registered, so there is no second registration and nothing more is owed.`}\n\nQuestions? Contact the facility.`,
     }),
     'fr-CA': (p) => ({
       subject: `Vous avez été ajouté comme tuteur : ${p.participant}`,
-      text: `Vous figurez maintenant au dossier de ${p.organization} comme tuteur de ${p.participant}, inscrit à ${p.set}. ${p.participant} était déjà inscrit : il n’y a pas de deuxième inscription et rien de plus n’est dû.\n\nDes questions? Communiquez avec l’installation.`,
+      text: `Vous figurez maintenant au dossier de ${p.organization} comme tuteur de ${p.participant}, ${p.registered === 'WAITLISTED' ? `sur la liste d’attente de ${p.set}. Référence : ${p.reference}. Nous communiquerons avec vous si une place se libère; rien n’est dû d’ici là.` : p.registered ? `inscrit à ${p.set}. Référence : ${p.reference}. Le prix et les modalités de paiement de votre premier courriel s’appliquent.` : `inscrit à ${p.set}. ${p.participant} était déjà inscrit : il n’y a pas de deuxième inscription et rien de plus n’est dû.`}\n\nDes questions? Communiquez avec l’installation.`,
     }),
   },
   booking_received: {
