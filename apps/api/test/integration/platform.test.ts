@@ -193,13 +193,9 @@ describe('payroll tax tables', () => {
       const refused = await verify('QC');
       expect([refused.status, refused.body.code]).toEqual([400, 'QUEBEC_EMPLOYER_RATES_MISSING']);
       expect((await owner.payrollTaxTable.findUniqueOrThrow({ where: at })).verifiedAt).toBeNull();
-      // Filled in from the starting values when next listed, and the note says what still has to be compared.
+      // Filled in from the starting values when next listed, and the note says what still has to be compared, then what was typed there.
       const refilled = ((await dev().get('/api/platform/payroll-tax?year=2027')).body.tables as Array<{ jurisdiction: string; data: object; note: string }>).find((x) => x.jurisdiction === 'QC')!;
-      expect([refilled.data, refilled.note]).toEqual([{ ...without, employer: started }, startingNote(2027, 'QC')]);
-      // A note someone typed stays.
-      await owner.payrollTaxTable.update({ where: at, data: { data: without, note: 'Rates compared on paper.' } });
-      await dev().get('/api/platform/payroll-tax?year=2027');
-      expect((await owner.payrollTaxTable.findUniqueOrThrow({ where: at })).note).toBe('Added from the unverified starting values: employer. Rates compared on paper.');
+      expect([refilled.data, refilled.note]).toEqual([{ ...without, employer: started }, `${startingNote(2027, 'QC')} Missing: the employer’s contributions.`]);
       const employer = { hsf: { publicRate: 0.01, minRate: 0.01, maxRate: 0.02, minUpTo: 1, maxFrom: 2 }, cntRate: 0.01, wsdrf: { rate: 0.01, threshold: 1 } }; // made up
       expect((await dev().put('/api/platform/payroll-tax/2027/QC', { data: { ...listed.find((x) => x.jurisdiction === 'QC')!.data, employer } })).status).toBe(200);
       // The table changed after this person opened it: they'd be vouching for numbers they never compared.

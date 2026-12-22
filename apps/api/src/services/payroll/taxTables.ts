@@ -391,7 +391,8 @@ export async function ensureTaxTables(tx: Tx, year: number) {
     if (row.verifiedAt || !missing.length) continue;
     // Its note says so: whoever verifies the table has to know which numbers nobody typed or checked.
     // A note someone typed is kept behind it.
-    const note = same && (!row.note || row.note.startsWith('Unverified')) ? startingNote(year, jurisdiction) : `Added from the unverified starting values: ${missing.map(([k]) => k).join(', ')}. ${row.note ?? ''}`.trim().slice(0, 500);
+    const typed = row.note?.startsWith('Unverified') ? '' : ` ${row.note ?? ''}`;
+    const note = same ? `${startingNote(year, jurisdiction)}${typed}`.trim() : `Added from the unverified starting values: ${missing.map(([k]) => k).join(', ')}. ${row.note ?? ''}`.trim().slice(0, 500);
     // Only as it was read: someone may be verifying or correcting it right now.
     await tx.payrollTaxTable.updateMany({ where: { id: row.id, verifiedAt: null, updatedAt: row.updatedAt }, data: { data: { ...current, ...Object.fromEntries(missing) } as object, note } });
   }
