@@ -445,6 +445,8 @@ export async function finishSso(tenantId: string, sub: string, p: State['p'], ra
       await audit(tx, { tenantId, actorId: user.id, action: 'auth.sso.link_cleared', entity: 'User', entityId: user.id, after: { reason: 'linked_again', passkeysRemoved: 0 } });
     }
     if (!linked) await tx.user.update({ where: { id: user.id }, data: { ssoSubject: who.subject, ssoLinkCheckedAt: new Date() } });
+    // The person before the connection, as when the settings are saved (routes/sso.ts): the other way round could deadlock.
+    await lockSessions(tx, user.id, 'rotate');
     await tx.ssoConnection.update({ where: { id: c.id }, data: { lastUsedAt: new Date() } });
     const { mfa, passkeyRequired, strength } = factor;
     await audit(tx, { tenantId, actorId: user.id, action: 'auth.sso', entity: 'SsoConnection', entityId: c.id, after: { protocol: p, mfa, passkeyRequired, phishingResistant: who.phishingResistant, strength } });

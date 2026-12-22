@@ -149,6 +149,10 @@ ssoRouter.get(
 
 const PEM = /^(-----BEGIN CERTIFICATE-----)?[\sA-Za-z0-9+/=]+(-----END CERTIFICATE-----)?$/;
 
+function assertHrAdmin(a: Parameters<typeof isWholeOrgHrAdmin>[0]) {
+  if (!isWholeOrgHrAdmin(a)) throw new HttpError(403, 'SSO_HR_ONLY', 'Only an HR administrator for the whole organization can change single sign-on.');
+}
+
 /**
  * Who signs everyone in is the most sensitive setting there is: whoever controls the provider can sign
  * in as anyone it names (SEC-06). Only an HR administrator for the whole organization, with a passkey
@@ -157,7 +161,7 @@ const PEM = /^(-----BEGIN CERTIFICATE-----)?[\sA-Za-z0-9+/=]+(-----END CERTIFICA
  */
 function assertStrongAdmin(a: ReturnType<typeof authOf>) {
   if (a.support) throw new HttpError(403, 'SUPPORT_READ_ONLY', 'FH support can look, not change anything.');
-  if (!isWholeOrgHrAdmin(a)) throw new HttpError(403, 'SSO_HR_ONLY', 'Only an HR administrator for the whole organization can change single sign-on.');
+  assertHrAdmin(a);
   if (!a.mfa) throw new HttpError(403, 'PASSKEY_REQUIRED', 'Sign in with your passkey to change single sign-on.');
 }
 
@@ -165,27 +169,44 @@ function assertStrongAdmin(a: ReturnType<typeof authOf>) {
 class OldLinksLeft extends Error {}
 
 /**
- * No account stays bound to the old provider. Links from before the linking rule go through their own
+ * No account stays bound to the old provider; under lockResets (saveProvider). Links from before the linking rule go through their own
  * clearing first, with their holders' passkeys and sessions: emptied here, nothing would show them.
  */
 async function unlinkEveryone(tx: Tx, tenantId: string) {
-  await lockResets(tx, tenantId); // the hourly run changes several accounts at once too
   if (!(await preRuleLinksCleared(tx, tenantId))) throw new OldLinksLeft('Single sign-on links from before the linking rule are left');
   await tx.user.updateMany({ where: { ssoSubject: { not: null } }, data: { ssoSubject: null } });
+}
+
+/**
+ * The change may be saved long after the request was checked: old links are cleared in between, or
+ * another change is waited for. So who asks is read again, and held until it is saved. Not their
+ * sessions version: the clearing may have reset this very person.
+ */
+async function assertStillAdmin(tx: Tx, userId: string) {
+  await lockSessions(tx, userId, 'end');
+  const u = await tx.user.findUnique({ where: { id: userId }, select: { roles: true, status: true, processingRestrictedAt: true, anonymizedAt: true } });
+  if (!u || u.status !== 'ACTIVE' || u.processingRestrictedAt || u.anonymizedAt) throw new HttpError(401, 'ACCOUNT_INACTIVE', 'This account is no longer active.');
+  assertHrAdmin(u); // an HR administrator's reach is always the whole organization (scopeOf)
 }
 
 /**
  * Saves a change to the provider in one transaction. When it empties the links while some are left from
  * before the rule, those are cleared first, in as many transactions as that takes (ssoLinks.ts). If that
  * fails, so does the request, with the provider as it was; trying again goes on from there.
+ * Changes take turns, before `save` reads the connection: the same one sent twice finds itself done.
  */
-async function saveProvider<T>(tenantId: string, save: (tx: Tx) => Promise<T>): Promise<T> {
+async function saveProvider<T>({ tenantId, userId }: { tenantId: string; userId: string }, save: (tx: Tx) => Promise<T>): Promise<T> {
+  const inTurn = async (tx: Tx) => {
+    await lockResets(tx, tenantId); // the hourly run changes several accounts at once too
+    await assertStillAdmin(tx, userId);
+    return save(tx);
+  };
   try {
-    return await withTenant(tenantId, save);
+    return await withTenant(tenantId, inTurn);
   } catch (e) {
     if (!(e instanceof OldLinksLeft)) throw e;
     await clearPreRuleSsoLinks(tenantId, new Date(), { unlinking: true });
-    return withTenant(tenantId, save);
+    return withTenant(tenantId, inTurn);
   }
 }
 
@@ -211,7 +232,7 @@ ssoRouter.put(
     }
     if (b.enforced && !b.enabled) throw new HttpError(400, 'SSO_INCOMPLETE', 'Turn single sign-on on before making it the only way to sign in.');
     const secret = b.oidcSecret ? await sealClientSecret(a.tenantId, b.oidcSecret) : undefined;
-    const c = await saveProvider(a.tenantId, async (tx) => {
+    const c = await saveProvider(a, async (tx) => {
       const before = await connectionFor(tx);
       const data = {
         protocol: b.protocol,
@@ -251,7 +272,7 @@ ssoRouter.delete(
   h(async (req, res) => {
     const a = authOf(req);
     assertStrongAdmin(a);
-    await saveProvider(a.tenantId, async (tx) => {
+    await saveProvider(a, async (tx) => {
       const c = await connectionFor(tx);
       if (!c) return;
       // Accounts can be bound to a new provider afterwards.
