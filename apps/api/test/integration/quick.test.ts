@@ -170,6 +170,14 @@ describe('quick punch', () => {
     expect((await call('get', '/api/quick', { device: first })).body).toBeNull();
     expect((await call('get', '/api/quick', { device: second })).body).toEqual({ firstName: 'Guard1', pin: false, passkey: false });
 
+    // Someone who never punches signs in on it: nobody's quick punch is offered there any more.
+    const office = `office@${SUB}.test`;
+    await owner.user.create({ data: { tenantId: t.tenant.id, roles: ['UNION_STEWARD'], employmentStatus: 'FULL_TIME', firstName: 'Avery', lastName: 'Oak', email: office, passwordHash: await hashPassword(PASSWORD) } });
+    const theirs = await remember();
+    const taken = await call('post', '/api/quick/device', { token: await signIn(office), device: theirs });
+    expect([taken.status, String(taken.headers['set-cookie']).split(';')[0]]).toEqual([204, 'fh_quick=']);
+    expect((await call('get', '/api/quick', { device: theirs })).body).toBeNull();
+
     const out = await remember();
     expect((await call('delete', '/api/quick/device', { device: out })).status).toBe(204);
     expect((await withPin(out)).body.code).toBe('QUICK_UNKNOWN');

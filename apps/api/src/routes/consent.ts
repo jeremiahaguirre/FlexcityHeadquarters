@@ -30,6 +30,8 @@ const OPEN = [
   // Safety never waits on paperwork: working-alone check-ins, help, and the people monitoring them.
   /^\/(me\/)?lone-work(\/|$)/,
   /^\/data-export(\/|$)/,
+  // Which device is whose, and what the quick punch panel shows; a punch itself still needs the agreement.
+  /^\/quick\/(device|state)$/,
 ];
 /** People known to have signed the current version, so most requests skip the lookup. */
 const signedCache = new Map<string, number>();

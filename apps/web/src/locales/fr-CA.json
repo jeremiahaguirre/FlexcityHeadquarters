@@ -9467,6 +9467,9 @@
     "open": "Ouvrir",
     "done": "Terminé",
     "notYou": "Vous n’êtes pas {{name}}? Oublier cet appareil",
+    "waiting_one": "{{count}} pointage enregistré sur ce téléphone n’a pas encore été envoyé. Il passe en premier pour que vos heures restent justes.",
+    "waiting_other": "{{count}} pointages enregistrés sur ce téléphone n’ont pas encore été envoyés. Ils passent en premier pour que vos heures restent justes.",
+    "sendNow": "Envoyer maintenant",
     "nothing": "Il n’y a rien à faire ici pour l’instant. Connectez-vous ci-dessous pour le reste de l’application."
   }
 }

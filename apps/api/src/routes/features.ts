@@ -69,6 +69,7 @@ import { applicationsRouter } from './applications.js';
 import { payeesRouter } from './payees.js';
 import { reportsRouter } from './reports.js';
 import { consentRouter, requireConsent } from './consent.js';
+import { quickSignedInRouter } from './quick.js';
 import { billingRouter } from './billing.js';
 import { winterRouter } from './winter.js';
 import { programsRouter } from './programs.js';
@@ -124,6 +125,7 @@ api.use((req, _res, next) => {
     .catch(next);
 });
 api.use(requireConsent);
+api.use(quickSignedInRouter);
 api.use(notificationsRouter);
 api.use(updatesRouter);
 api.use(myPasskeysRouter);

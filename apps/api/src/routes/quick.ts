@@ -13,7 +13,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
 import { type Request, Router } from 'express';
 import { z } from 'zod';
-import { authOf, requireAuth } from '../auth/middleware.js';
+import { authOf } from '../auth/middleware.js';
 import { allow } from '../auth/rateLimit.js';
 import { signAccessToken } from '../auth/tokens.js';
 import { config } from '../config.js';
@@ -29,7 +29,10 @@ import { view } from '../services/safety/loneWork.js';
 import { lockAfterFailure, pinKey, pinMatches, reservePin } from '../services/timeclock/kioskPin.js';
 import { h, lookupTenant, subdomainOf } from './context.js';
 
+/** For the sign-in page, without a session. */
 export const quickRouter = Router();
+/** For someone signed in, or with a quick token: mounted behind requireAuth (features.ts). */
+export const quickSignedInRouter = Router();
 
 export const QUICK_COOKIE = 'fh_quick';
 export const QUICK_TOKEN_SECONDS = 5 * 60;
@@ -66,29 +69,30 @@ async function limited(req: Request) {
 }
 
 /** Remembers this device for the person signed in on it (the app calls it after each full sign-in). */
-quickRouter.post(
+quickSignedInRouter.post(
   '/quick/device',
-  requireAuth,
   h(async (req, res) => {
     const a = authOf(req);
     const raw = rawOf(req);
     const fresh = randomBytes(32).toString('base64url');
     // From the sign-in itself, so opening the app doesn't stretch it.
     const expiresAt = new Date((a.authenticatedAt?.getTime() ?? Date.now()) + QUICK_DEVICE_DAYS * 86_400_000);
-    // Nothing here to open for someone who neither punches nor works alone.
-    if (!a.permissions.has('timeclock.punch') && !a.permissions.has('lonework.self')) return void res.status(204).end();
+    // Someone who neither punches nor works alone has nothing to open here, but the device is no longer the last person's.
+    const wanted = a.permissions.has('timeclock.punch') || a.permissions.has('lonework.self');
     const kept = await withTenant(a.tenantId, async (tx) => {
       const cur = await known(tx, raw, true);
-      if (cur?.user.id === a.userId) {
+      if (wanted && cur?.user.id === a.userId) {
         await tx.trustedDevice.update({ where: { id: cur.device.id }, data: { expiresAt, failedPins: 0 } });
         return true;
       }
       // One person per device: the last to sign in on it.
       if (raw) await tx.trustedDevice.updateMany({ where: { tokenHash: sha(raw), revokedAt: null }, data: { revokedAt: new Date() } });
+      if (!wanted) return null;
       await tx.trustedDevice.create({ data: { tenantId: a.tenantId, userId: a.userId, tokenHash: sha(fresh), sessionsVersion: a.sessionsVersion ?? 0, expiresAt } });
       return false;
     });
-    res.cookie(QUICK_COOKIE, kept ? raw : fresh, { ...cookieOpts(), maxAge: Math.max(0, expiresAt.getTime() - Date.now()) });
+    if (kept === null) res.clearCookie(QUICK_COOKIE, cookieOpts());
+    else res.cookie(QUICK_COOKIE, kept ? raw : fresh, { ...cookieOpts(), maxAge: Math.max(0, expiresAt.getTime() - Date.now()) });
     res.status(204).end();
   }),
 );
@@ -208,9 +212,8 @@ quickRouter.post(
 );
 
 /** Everything the quick screen shows: the open punch, the shift to clock in for (or where), and a working-alone session. */
-quickRouter.get(
+quickSignedInRouter.get(
   '/quick/state',
-  requireAuth,
   h(async (req, res) => {
     const a = authOf(req);
     const features = await tenantFeatures(a.tenantId);

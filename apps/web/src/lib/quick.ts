@@ -1,5 +1,6 @@
 'use client';
 
+import { syncPunches, waitingCount } from './offlinePunches';
 import { startAuthentication } from '@simplewebauthn/browser';
 import { ApiError, api, tenantHeader } from './api';
 import { CLIENT_HEADERS } from './appUpdate';
@@ -58,6 +59,17 @@ export async function unlockWithPasskey() {
   return (await quickApi<Unlocked>('/api/quick/unlock', { method: 'POST', body: { challengeId: o.challengeId, response } })).accessToken;
 }
 export const quickState = (token: string) => quickApi<QuickState>('/api/quick/state', { token });
+
+/**
+ * What the panel opens with. Punches kept on this phone go first, in order; while any still waits,
+ * the API's picture of the clock is behind and a new punch would close or open the wrong one, so
+ * none is offered (`waiting`).
+ */
+export async function openQuick(token: string): Promise<{ state: QuickState; sent: number; waiting: number }> {
+  const state = await quickState(token);
+  const { sent } = await syncPunches(state.userId, { force: true, send: (path, body) => quickApi(path, { method: 'POST', body, token }) });
+  return { state: sent ? await quickState(token) : state, sent, waiting: waitingCount(state.userId) };
+}
 
 /** The phone itself has no answer from the API (no signal, or the API is down): a punch is kept to send later. */
 export const unreachable = (e: unknown) => !(e instanceof ApiError) || e.status >= 500 || e.code === 'CLIENT_OUTDATED';

@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.stubGlobal('window', { location: { hostname: 'otterbrook.example.ca' } });
+const stored = new Map<string, string>();
+vi.stubGlobal('localStorage', { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v), removeItem: (k: string) => void stored.delete(k) });
 const { ApiError } = await import('./apiError');
 const q = await import('./quick');
 
@@ -33,5 +35,15 @@ describe('quick punch client', () => {
     expect(q.unreachable(new TypeError('Failed to fetch'))).toBe(true);
     expect(q.unreachable(new ApiError(503, 'BUSY', 'x'))).toBe(true);
     expect(q.unreachable(new ApiError(409, 'ALREADY_CLOCKED_IN', 'x'))).toBe(false);
+  });
+
+  it('a punch kept on the phone goes first; while it can’t be sent, no new one is offered', async () => {
+    const { enqueuePunch, waitingCount } = await import('./offlinePunches');
+    enqueuePunch('u1', { clientId: 'out-1', kind: 'out', occurredAt: '2026-12-22T18:00:00.000Z' });
+    fetchMock.mockResolvedValueOnce(answer(200, { userId: 'u1' })).mockResolvedValueOnce(answer(503, { code: 'BUSY', message: 'x' }));
+    expect(await q.openQuick('short')).toMatchObject({ sent: 0, waiting: 1 });
+    fetchMock.mockResolvedValueOnce(answer(200, { userId: 'u1' })).mockResolvedValueOnce(answer(200, {})).mockResolvedValueOnce(answer(200, { userId: 'u1', open: null }));
+    expect(await q.openQuick('short')).toMatchObject({ sent: 1, waiting: 0, state: { open: null } });
+    expect(waitingCount('u1')).toBe(0);
   });
 });

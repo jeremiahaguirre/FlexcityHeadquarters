@@ -9,10 +9,10 @@ import { Field, Input, Select } from '@/components/ui/Field';
 import { ApiError, errorText } from '@/lib/apiError';
 import { formatTime } from '@/lib/format';
 import { currentPosition } from '@/lib/loneWork';
-import { enqueuePunch, newPunchId, syncPunches } from '@/lib/offlinePunches';
+import { enqueuePunch, newPunchId } from '@/lib/offlinePunches';
 import { cancelled, passkeysSupported } from '@/lib/passkeys';
 import { locate } from '@/lib/punch';
-import { type QuickPerson, type QuickState, forgetDevice, quickApi, quickPerson, quickState, unlockWithPasskey, unlockWithPin, unreachable } from '@/lib/quick';
+import { type QuickPerson, type QuickState, forgetDevice, openQuick, quickApi, quickPerson, quickState, unlockWithPasskey, unlockWithPin, unreachable } from '@/lib/quick';
 
 /** The unlocked panel closes by itself just before its 5-minute token ends. */
 const OPEN_MS = 4.5 * 60_000;
@@ -32,6 +32,7 @@ export function QuickPunch() {
   const [facilityId, setFacilityId] = useState('');
   const [positionId, setPositionId] = useState('');
   const [askHelp, setAskHelp] = useState(false);
+  const [waiting, setWaiting] = useState(0);
   useEffect(() => void quickPerson().then(setWho), []);
 
   const lock = useCallback(() => {
@@ -68,11 +69,9 @@ export function QuickPunch() {
   }
 
   async function show(tok: string) {
-    const s = await quickState(tok);
-    // Punches kept on this phone without signal go first, in order.
-    const r = await syncPunches(s.userId, { force: true, send: (path, body) => quickApi(path, { method: 'POST', body, token: tok }) });
-    const next = r.sent ? await quickState(tok) : s;
-    if (r.sent) setSaid(t('timeclock.offline.sentToast', { count: r.sent }));
+    const { state: next, sent, waiting: left } = await openQuick(tok);
+    if (sent) setSaid(t('timeclock.offline.sentToast', { count: sent }));
+    setWaiting(left);
     setState(next);
     setFacilityId(next.facilities.length === 1 ? next.facilities[0]!.id : '');
     setPositionId(next.positions.length === 1 ? next.positions[0]!.id : '');
@@ -133,7 +132,12 @@ export function QuickPunch() {
       {notice}
       {token && state ? (
         <>
-          {!state.punches ? null : state.open ? (
+          {!state.punches ? null : waiting ? (
+            <>
+              <p className="text-body">{t('quick.waiting', { count: waiting })}</p>
+              <Button size="lg" block loading={busy === 'send'} disabled={!!busy} onClick={() => void run('send', () => show(token))}>{t('quick.sendNow')}</Button>
+            </>
+          ) : state.open ? (
             <>
               <p className="text-body">{t('quick.since', { time: formatTime(state.open.localClockIn, i18n.language), place: state.open.facility })}</p>
               <Button size="lg" block loading={busy === 'out'} disabled={!!busy} onClick={() => void run('out', () => punch('out', token, state))}>{t('quick.clockOut')}</Button>
