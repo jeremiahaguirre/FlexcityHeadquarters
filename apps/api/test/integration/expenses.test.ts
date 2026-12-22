@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { signAccessToken } from '../../src/auth/tokens.js';
 import { mileageAmount } from '../../src/services/payroll/expenses.js';
-import { ensureTaxTables } from '../../src/services/payroll/taxTables.js';
+import { ensureTaxTables, STARTING_VALUES } from '../../src/services/payroll/taxTables.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
 process.env.LOCAL_KEK_BASE64 ||= randomBytes(32).toString('base64');
@@ -33,7 +33,13 @@ beforeAll(async () => {
   await mk('sup', ['AQUATIC_SUPERVISOR']);
   await mk('prep', ['HR_ADMIN']);
   await mk('approver', ['HR_ADMIN']);
-  await ensureTaxTables(owner, new Date().getUTCFullYear());
+  // The runs are paid tomorrow, which can be next year. A year without starting values gets the latest ones' numbers.
+  const payYear = new Date(Date.now() + 86_400_000).getUTCFullYear();
+  await ensureTaxTables(owner, payYear);
+  if (!STARTING_VALUES[payYear]) {
+    const latest = STARTING_VALUES[Math.max(...Object.keys(STARTING_VALUES).map(Number))]!;
+    await owner.payrollTaxTable.createMany({ data: Object.entries(latest).map(([jurisdiction, data]) => ({ year: payYear, jurisdiction, data: data as object })) });
+  }
   await owner.payrollTaxTable.updateMany({ data: { verifiedAt: new Date(), verifiedBy: 'test' } });
 });
 afterAll(async () => {

@@ -1,8 +1,9 @@
 /**
  * Payroll tax tables: one per year and jurisdiction ("CA" = federal, CPP and EI).
  *
- * The starting values below are UNVERIFIED. They were entered from memory to
- * give each table its shape. A pay run can't be approved until FH staff compare
+ * The starting values below are UNVERIFIED. 2026's were entered from memory to
+ * give each table its shape; 2027's were copied from the publications named
+ * beside them. A pay run can't be approved until FH staff compare
  * every number with CRA's T4127 "Payroll Deductions Formulas" for that year
  * (and the January / July editions when rates change mid-year) and mark the
  * table verified in the Dev console.
@@ -181,16 +182,188 @@ export const STARTING_VALUES: Record<number, Record<string, FederalTable | Provi
       },
     } satisfies QuebecTable,
   },
+  // CRA’s T4127, 124th edition (January 1, 2027), chapters 2, 4 and 8. T4127 has no low-income reduction for New Brunswick.
+  2027: {
+    CA: {
+      cpp: { rate: 0.0575, basicExemption: 3500, ympe: 76700, baseRate: 0.0475 },
+      cpp2: { rate: 0.04, yampe: 87400 },
+      ei: { rate: 0.0164, maxInsurable: 70800, employerMultiplier: 1.4 },
+      brackets: [
+        { upTo: 60044, rate: 0.14 },
+        { upTo: 120088, rate: 0.205 },
+        { upTo: 186157, rate: 0.26 },
+        { upTo: 265203, rate: 0.29 },
+        { upTo: null, rate: 0.33 },
+      ],
+      basicPersonal: { max: 16879, min: 15214, phaseOutFrom: 186157, phaseOutTo: 265203 },
+      cea: 1540,
+    } satisfies FederalTable,
+    BC: {
+      brackets: [
+        { upTo: 50363, rate: 0.056 },
+        { upTo: 100728, rate: 0.077 },
+        { upTo: 115648, rate: 0.105 },
+        { upTo: 140430, rate: 0.1229 },
+        { upTo: 190405, rate: 0.147 },
+        { upTo: 265545, rate: 0.168 },
+        { upTo: null, rate: 0.205 },
+      ],
+      basicPersonal: 13216,
+      reduction: { amount: 690, rate: 0.0356, threshold: 25570 },
+    } satisfies ProvincialTable,
+    ON: {
+      brackets: [
+        { upTo: 55023, rate: 0.0505 },
+        { upTo: 110049, rate: 0.0915 },
+        { upTo: 150000, rate: 0.1116 },
+        { upTo: 220000, rate: 0.1216 },
+        { upTo: null, rate: 0.1316 },
+      ],
+      basicPersonal: 13261,
+      surtax: [
+        { threshold: 5940, rate: 0.2 },
+        { threshold: 7603, rate: 0.36 },
+      ],
+      ontarioReduction: { basic: 306 },
+      healthPremium: [
+        { over: 20000, base: 0, rate: 0.06, max: 300 },
+        { over: 36000, base: 300, rate: 0.06, max: 450 },
+        { over: 48000, base: 450, rate: 0.25, max: 600 },
+        { over: 72000, base: 600, rate: 0.25, max: 750 },
+        { over: 200000, base: 750, rate: 0.25, max: 900 },
+      ],
+    } satisfies ProvincialTable,
+    AB: {
+      brackets: [
+        { upTo: 62424, rate: 0.08 },
+        { upTo: 157344, rate: 0.1 },
+        { upTo: 188813, rate: 0.12 },
+        { upTo: 251750, rate: 0.13 },
+        { upTo: 377625, rate: 0.14 },
+        { upTo: null, rate: 0.15 },
+      ],
+      basicPersonal: 23225,
+    } satisfies ProvincialTable,
+    MB: {
+      brackets: [
+        { upTo: 47000, rate: 0.108 },
+        { upTo: 100000, rate: 0.1275 },
+        { upTo: null, rate: 0.174 },
+      ],
+      basicPersonal: 15780,
+    } satisfies ProvincialTable,
+    SK: {
+      brackets: [
+        { upTo: 55950, rate: 0.105 },
+        { upTo: 159856, rate: 0.125 },
+        { upTo: null, rate: 0.145 },
+      ],
+      basicPersonal: 21411,
+    } satisfies ProvincialTable,
+    NB: {
+      brackets: [
+        { upTo: 53693, rate: 0.094 },
+        { upTo: 107388, rate: 0.14 },
+        { upTo: 198902, rate: 0.16 },
+        { upTo: null, rate: 0.195 },
+      ],
+      basicPersonal: 14019,
+    } satisfies ProvincialTable,
+    NS: {
+      brackets: [
+        { upTo: 32080, rate: 0.0879 },
+        { upTo: 64160, rate: 0.1495 },
+        { upTo: 100827, rate: 0.1667 },
+        { upTo: 162624, rate: 0.175 },
+        { upTo: null, rate: 0.21 },
+      ],
+      basicPersonal: 12350,
+    } satisfies ProvincialTable,
+    PE: {
+      brackets: [
+        { upTo: 33928, rate: 0.095 },
+        { upTo: 65820, rate: 0.1347 },
+        { upTo: 106890, rate: 0.166 },
+        { upTo: 142520, rate: 0.1762 },
+        { upTo: 200000, rate: 0.19 },
+        { upTo: null, rate: 0.2 },
+      ],
+      basicPersonal: 15000,
+    } satisfies ProvincialTable,
+    NL: {
+      brackets: [
+        { upTo: 46152, rate: 0.087 },
+        { upTo: 92303, rate: 0.145 },
+        { upTo: 164792, rate: 0.158 },
+        { upTo: 230710, rate: 0.178 },
+        { upTo: 294734, rate: 0.198 },
+        { upTo: 589469, rate: 0.208 },
+        { upTo: 1178938, rate: 0.213 },
+        { upTo: null, rate: 0.218 },
+      ],
+      basicPersonal: 15495,
+    } satisfies ProvincialTable,
+    YT: {
+      brackets: [
+        { upTo: 60044, rate: 0.064 },
+        { upTo: 120088, rate: 0.09 },
+        { upTo: 186157, rate: 0.109 },
+        { upTo: 500000, rate: 0.128 },
+        { upTo: null, rate: 0.15 },
+      ],
+      basicPersonal: 16879,
+    } satisfies ProvincialTable,
+    NT: {
+      brackets: [
+        { upTo: 54381, rate: 0.059 },
+        { upTo: 108765, rate: 0.086 },
+        { upTo: 176827, rate: 0.122 },
+        { upTo: null, rate: 0.1405 },
+      ],
+      basicPersonal: 18672,
+    } satisfies ProvincialTable,
+    NU: {
+      brackets: [
+        { upTo: 57252, rate: 0.04 },
+        { upTo: 114503, rate: 0.07 },
+        { upTo: 186156, rate: 0.09 },
+        { upTo: null, rate: 0.115 },
+      ],
+      basicPersonal: 20170,
+    } satisfies ProvincialTable,
+    // QPP, QPIP and EI: T4127, tables 8.3 to 8.8. Income tax: Finances Québec, Parameters of the Personal
+    // Income Tax System for 2027, table 3. The employer’s contributions aren’t here: not confirmed yet.
+    QC: {
+      qpp: { rate: 0.063, basicExemption: 3500, ympe: 76700, baseRate: 0.053 },
+      qpp2: { rate: 0.04, yampe: 87400 },
+      qpip: { employeeRate: 0.0043, employerRate: 0.00602, maxInsurable: 106000 },
+      eiRate: 0.0129,
+      federalAbatement: 0.165,
+      brackets: [
+        { upTo: 56055, rate: 0.14 },
+        { upTo: 112105, rate: 0.19 },
+        { upTo: 136410, rate: 0.24 },
+        { upTo: null, rate: 0.2575 },
+      ],
+      basicPersonal: 19549,
+      employmentDeduction: { rate: 0.06, max: 1495 },
+    } satisfies QuebecTable,
+  },
 };
 
 export const STARTING_NOTE = 'Unverified starting values. Compare every number with CRA’s T4127 for this year before verifying (and TP-1015.F for Quebec). Not modelled: Manitoba’s and Yukon’s phase-out of the basic personal amount for high earners, and provincial credits for dependants beyond the TD1 claim amount.';
+const NOTES_2027 = {
+  other: 'Unverified. Copied from CRA’s T4127, 124th edition (January 1, 2027): compare every number before verifying. Not modelled: Manitoba’s and Yukon’s phase-out of the basic personal amount for high earners, Alberta’s extra credit on large claims (K5P), Yukon’s employment credit (K4P), and provincial credits for dependants beyond the TD1 claim amount.',
+  QC: 'Unverified. QPP, QPIP and EI: CRA’s T4127, 124th edition. Income tax: Finances Québec’s 2027 parameters. Still to compare with Revenu Québec’s TP-1015.F: the four tax rates and the 6% employment deduction (2026’s, kept). Missing: the employer’s contributions (health services fund, labour standards, workforce skills). Add them before verifying.',
+};
+const startingNote = (year: number, jurisdiction: string) => (year !== 2027 ? STARTING_NOTE : jurisdiction === 'QC' ? NOTES_2027.QC : NOTES_2027.other);
 
 /** Adds this year's starting tables (unverified) if they aren't there yet. */
 export async function ensureTaxTables(tx: Tx, year: number) {
   for (const [jurisdiction, data] of Object.entries(STARTING_VALUES[year] ?? {})) {
     const row = await tx.payrollTaxTable.findUnique({ where: { year_jurisdiction: { year, jurisdiction } } });
     if (!row) {
-      await tx.payrollTaxTable.create({ data: { year, jurisdiction, data: data as object, note: STARTING_NOTE } });
+      await tx.payrollTaxTable.create({ data: { year, jurisdiction, data: data as object, note: startingNote(year, jurisdiction) } });
       continue;
     }
     // A table not yet verified gets any parts added since it was created (a verified one is never touched).
