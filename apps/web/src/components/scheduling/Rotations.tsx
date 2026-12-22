@@ -46,7 +46,7 @@ export function CycleGrid({ t: tpl }: { t: Pick<RotationTemplate, 'cycleDays' | 
           <div key={r.crew} className="flex items-center gap-1" role="row">
             <span className="w-14 shrink-0 truncate text-caption font-semibold" role="rowheader">{t('rotations.crewName', { name: r.crew })}</span>
             {r.days.map((d, i) => (
-              <span key={i} role="cell" title={`${t('rotations.dayN', { n: i + 1 })}: ${t(`rotations.label.${d ?? 'day'}`)}`} className={`grid h-6 w-6 place-items-center rounded text-[0.65rem] font-semibold ${CELL[d ?? 'day']}`}>
+              <span key={i} role="cell" title={`${t('rotations.dayN', { n: i + 1 })}: ${t(`rotations.label.${d ?? 'day'}`)}`} className={`grid h-6 w-6 place-items-center rounded-sm text-[0.65rem] font-semibold ${CELL[d ?? 'day']}`}>
                 {d === 'off' ? null : t(`rotations.short.${d ?? 'day'}`)}
               </span>
             ))}

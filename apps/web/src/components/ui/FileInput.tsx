@@ -21,7 +21,7 @@ export function FileInput({ id, onFile, fileName, ...rest }: Omit<InputHTMLAttri
         className="peer sr-only"
         onChange={(e) => { const f = e.target.files?.[0]; setPicked(f?.name ?? null); onFile(f); }}
       />
-      <label htmlFor={id} className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-line bg-panel px-4 text-small font-semibold text-ink transition-colors hover:bg-surface peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand">
+      <label htmlFor={id} className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-line bg-panel px-4 text-small font-semibold text-ink transition-colors hover:bg-surface peer-focus-visible:outline-solid peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand">
         <Upload className="h-4 w-4" aria-hidden="true" />
         {shown ? t('common.chooseOther') : t('common.chooseFile')}
       </label>

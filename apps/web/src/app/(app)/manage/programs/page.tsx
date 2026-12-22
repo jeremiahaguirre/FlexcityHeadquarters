@@ -210,7 +210,7 @@ function CampaignDetail({ id }: { id: string }) {
         <CardBody className="pt-2">
           {!k.sets?.length ? <EmptyState icon={Layers} title={t('programs.noSets')}>{t('programs.noSetsHelp')}</EmptyState> : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[52rem] text-small">
+              <table className="w-full min-w-208 text-small">
                 <thead className="text-left text-caption text-muted"><tr>{['set', 'when', 'ages', 'spots', 'price', ''].map((h) => <th key={h} className="py-2 pr-3 font-semibold">{h ? t(`programs.col.${h}`) : ''}</th>)}</tr></thead>
                 <tbody className="divide-y divide-line">
                   {k.sets.map((s) => (
@@ -257,7 +257,7 @@ function CampaignDetail({ id }: { id: string }) {
               {scheduleLocked ? <p className="text-caption text-muted">{t('programs.scheduleLocked')}</p> : <div className="flex flex-wrap gap-2">{Object.keys(PATTERNS).map((pk) => <Button key={pk} size="sm" variant="secondary" onClick={() => pattern(pk)}>{t(`programs.patterns.${pk}`)}</Button>)}</div>}
               <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('programs.days')}>
                 {DOW.map((d) => (
-                  <button key={d} type="button" disabled={scheduleLocked} aria-pressed={days.includes(d)} onClick={() => setDays((x) => (x.includes(d) ? (x.length > 1 ? x.filter((y) => y !== d) : x) : [...x, d].sort()))} className={`h-10 min-w-[3rem] rounded-xl border px-2 text-small font-semibold disabled:opacity-60 ${days.includes(d) ? 'border-brand bg-brand/10 text-brand-text' : 'border-line text-muted'}`}>{dow(d)}</button>
+                  <button key={d} type="button" disabled={scheduleLocked} aria-pressed={days.includes(d)} onClick={() => setDays((x) => (x.includes(d) ? (x.length > 1 ? x.filter((y) => y !== d) : x) : [...x, d].sort()))} className={`h-10 min-w-12 rounded-xl border px-2 text-small font-semibold disabled:opacity-60 ${days.includes(d) ? 'border-brand bg-brand/10 text-brand-text' : 'border-line text-muted'}`}>{dow(d)}</button>
                 ))}
               </div>
             </fieldset>

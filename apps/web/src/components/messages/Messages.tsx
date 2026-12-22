@@ -68,7 +68,7 @@ export function Messages() {
                       type="button"
                       onClick={() => select(c.id)}
                       aria-current={active ? 'true' : undefined}
-                      className={cn('flex min-h-[3.5rem] w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors', active ? 'border-brand/40 bg-brand/10' : 'border-line bg-panel hover:bg-surface')}
+                      className={cn('flex min-h-14 w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors', active ? 'border-brand/40 bg-brand/10' : 'border-line bg-panel hover:bg-surface')}
                     >
                       {c.kind === 'DIRECT' ? <Avatar name={name} size="sm" /> : (
                         <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand/10 text-brand-text"><Icon className="h-4 w-4" aria-hidden="true" /></span>
@@ -93,7 +93,7 @@ export function Messages() {
         </section>
         <section aria-label={t('messages.threadLabel')} className={cn('min-w-0', open ? '' : 'hidden md:block')}>
           {open ? <Thread key={open} id={open} onBack={() => select(null)} onChanged={() => void list.reload()} /> : (
-            <div className="hidden h-full min-h-[24rem] place-items-center rounded-xl2 border border-dashed border-line bg-panel p-8 text-center md:grid">
+            <div className="hidden h-full min-h-96 place-items-center rounded-xl2 border border-dashed border-line bg-panel p-8 text-center md:grid">
               <div className="grid max-w-xs justify-items-center gap-2">
                 <MessagesSquare className="h-8 w-8 text-brand-text" aria-hidden="true" />
                 <p className="text-body-strong">{t('messages.pickTitle')}</p>
@@ -247,7 +247,7 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack: () => void; onC
   const lastMine = [...shown].reverse().find((m) => m.mine && !m.removed);
 
   return (
-    <div className="flex h-[calc(100dvh-23rem)] min-h-[22rem] flex-col overflow-hidden rounded-xl2 border border-line bg-panel shadow-card md:h-[calc(100dvh-17rem)] md:min-h-[26rem]">
+    <div className="flex h-[calc(100dvh-23rem)] min-h-88 flex-col overflow-hidden rounded-xl2 border border-line bg-panel shadow-card md:h-[calc(100dvh-17rem)] md:min-h-104">
       <header className="flex items-center gap-2 border-b border-line px-2 py-2 sm:px-4">
         <Button variant="ghost" size="sm" className="md:hidden" onClick={onBack} aria-label={t('messages.back')} icon={<ArrowLeft className="h-5 w-5" aria-hidden="true" />} />
         <div className="min-w-0 flex-1">
@@ -283,9 +283,9 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack: () => void; onC
                   <div className={cn('min-w-0 rounded-2xl px-3.5 py-2 text-body', m.removed ? 'border border-dashed border-line bg-transparent italic text-muted' : m.mine ? 'bg-brand text-brand-contrast' : 'bg-surface text-ink')}>
                     {m.removed && !m.text ? t('messages.removed') : (
                       <>
-                        {m.text ? <p className="whitespace-pre-wrap break-words">{m.text}</p> : null}
+                        {m.text ? <p className="whitespace-pre-wrap wrap-break-word">{m.text}</p> : null}
                         {m.attachment ? (
-                          <button type="button" onClick={() => void download(m.id, m.attachment!.fileName)} className={cn('mt-1 flex min-h-[2.75rem] items-center gap-2 rounded-lg px-2 text-small font-semibold underline-offset-2 hover:underline', m.mine ? 'bg-white/15' : 'bg-panel')}>
+                          <button type="button" onClick={() => void download(m.id, m.attachment!.fileName)} className={cn('mt-1 flex min-h-11 items-center gap-2 rounded-lg px-2 text-small font-semibold underline-offset-2 hover:underline', m.mine ? 'bg-white/15' : 'bg-panel')}>
                             <Paperclip className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="truncate">{m.attachment.fileName}</span>
                           </button>
                         ) : null}
@@ -342,9 +342,9 @@ function MessageMenu({ open, onToggle, canEdit, onEdit, onRemove }: { open: bool
         <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
       </button>
       {open ? (
-        <div className="absolute bottom-10 right-0 z-10 grid min-w-[10rem] rounded-xl border border-line bg-panel p-1 shadow-card">
-          {canEdit ? <button type="button" onClick={onEdit} className="flex min-h-[2.75rem] items-center gap-2 rounded-lg px-3 text-small hover:bg-surface"><Pencil className="h-4 w-4" aria-hidden="true" />{t('messages.edit')}</button> : null}
-          <button type="button" onClick={onRemove} className="flex min-h-[2.75rem] items-center gap-2 rounded-lg px-3 text-small text-danger hover:bg-surface"><Trash2 className="h-4 w-4" aria-hidden="true" />{t('messages.remove')}</button>
+        <div className="absolute bottom-10 right-0 z-10 grid min-w-40 rounded-xl border border-line bg-panel p-1 shadow-card">
+          {canEdit ? <button type="button" onClick={onEdit} className="flex min-h-11 items-center gap-2 rounded-lg px-3 text-small hover:bg-surface"><Pencil className="h-4 w-4" aria-hidden="true" />{t('messages.edit')}</button> : null}
+          <button type="button" onClick={onRemove} className="flex min-h-11 items-center gap-2 rounded-lg px-3 text-small text-danger hover:bg-surface"><Trash2 className="h-4 w-4" aria-hidden="true" />{t('messages.remove')}</button>
         </div>
       ) : null}
     </div>
@@ -443,7 +443,7 @@ function NewConversation({ open, onClose, onOpened }: { open: boolean; onClose: 
               <ul className="grid max-h-[50dvh] gap-1 overflow-y-auto">
                 {people.filter((p) => p.direct).map((p) => (
                   <li key={p.id}>
-                    <button type="button" disabled={busy === p.id} onClick={() => void start(p.id, '/api/messages/direct', { userId: p.id })} className="flex min-h-[3rem] w-full items-center gap-3 rounded-xl px-2 text-left hover:bg-surface">
+                    <button type="button" disabled={busy === p.id} onClick={() => void start(p.id, '/api/messages/direct', { userId: p.id })} className="flex min-h-12 w-full items-center gap-3 rounded-xl px-2 text-left hover:bg-surface">
                       <Avatar name={p.name} size="sm" /><span className="flex-1 truncate text-small font-semibold">{p.name}</span>{p.hr ? <StatusPill tone="neutral">{t('messages.hrBadge')}</StatusPill> : null}
                     </button>
                   </li>
@@ -464,7 +464,7 @@ function NewConversation({ open, onClose, onOpened }: { open: boolean; onClose: 
               <div className="grid gap-1.5">
                 <p className="text-small font-semibold">{t('messages.departments')}</p>
                 {dir.data.departments.map((d) => (
-                  <Button key={d.id} variant="secondary" className="justify-start" loading={busy === d.id} icon={<Building2 className="h-4 w-4" aria-hidden="true" />} onClick={() => void start(d.id, '/api/messages/department', { departmentId: d.id })}>{(lng === 'fr-CA' && d.nameFr) || d.name}</Button>
+                  <Button key={d.id} variant="secondary" loading={busy === d.id} icon={<Building2 className="h-4 w-4" aria-hidden="true" />} onClick={() => void start(d.id, '/api/messages/department', { departmentId: d.id })}>{(lng === 'fr-CA' && d.nameFr) || d.name}</Button>
                 ))}
               </div>
             ) : null}
@@ -473,7 +473,7 @@ function NewConversation({ open, onClose, onOpened }: { open: boolean; onClose: 
                 <p className="text-small font-semibold">{t('messages.myShifts')}</p>
                 <p className="text-caption text-muted">{t('messages.shiftHelp')}</p>
                 {!shifts.data?.length ? <p className="text-small text-muted">{t('messages.noShifts')}</p> : shifts.data.slice(0, 8).map((s) => (
-                  <Button key={s.id} variant="secondary" className="h-auto min-h-[2.75rem] justify-start whitespace-normal py-2 text-left" loading={busy === s.id} icon={<CalendarDays className="h-4 w-4 shrink-0" aria-hidden="true" />} onClick={() => void start(s.id, '/api/messages/shift', { shiftId: s.id })}>
+                  <Button key={s.id} variant="secondary" className="h-auto min-h-11 whitespace-normal py-2 text-left" loading={busy === s.id} icon={<CalendarDays className="h-4 w-4 shrink-0" aria-hidden="true" />} onClick={() => void start(s.id, '/api/messages/shift', { shiftId: s.id })}>
                     {s.facility.name} · {shiftWhen(s.localStartsAt, s.localEndsAt, lng)}
                   </Button>
                 ))}

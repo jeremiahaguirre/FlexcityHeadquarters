@@ -97,7 +97,7 @@ export const ShiftChip = memo(function ShiftChip({
         </span>
       ) : null}
       {/* The name in full: up to two lines. */}
-      <span className={cn('block font-semibold', compact ? 'truncate text-[0.7rem] leading-4' : 'line-clamp-2 break-words text-caption leading-4', shift.assignee ? 'text-ink' : 'text-new')}>{name}</span>
+      <span className={cn('block font-semibold', compact ? 'truncate text-[0.7rem] leading-4' : 'line-clamp-2 wrap-break-word text-caption leading-4', shift.assignee ? 'text-ink' : 'text-new')}>{name}</span>
     </button>
   );
 });
@@ -148,7 +148,7 @@ export function MonthView(p: ViewProps & { month: string; focusDay: string; onFo
                     else p.onFocusDay(d);
                   }}
                   className={cn(
-                    'relative min-h-[4.25rem] min-w-0 border-b border-r border-line p-1 transition-colors sm:min-h-[7.5rem]',
+                    'relative min-h-17 min-w-0 border-b border-r border-line p-1 transition-colors sm:min-h-30',
                     !inMonth && 'bg-surface/40',
                     d === p.focusDay && 'max-sm:bg-brand/5',
                     ds && dropTone[ds.status],
@@ -182,7 +182,7 @@ export function MonthView(p: ViewProps & { month: string; focusDay: string; onFo
                       <ShiftChip key={s.id} shift={s} compact showPlace={showPlace} status={p.shiftStatus?.(s.id).status ?? null} over={p.overKey === `shift|${s.id}`} onPointerDown={p.onShiftPointerDown} onActivate={p.onShiftActivate} />
                     ))}
                     {list.length > MAX_IN_CELL ? (
-                      <button type="button" onClick={() => p.onOpenDay(d)} className="rounded px-1 text-left text-[0.7rem] font-semibold text-brand-text hover:underline">
+                      <button type="button" onClick={() => p.onOpenDay(d)} className="rounded-sm px-1 text-left text-[0.7rem] font-semibold text-brand-text hover:underline">
                         {t('planner.more', { count: list.length - MAX_IN_CELL })}
                       </button>
                     ) : null}
@@ -227,19 +227,19 @@ export function WeekView(p: ViewProps & { rows: Row[] }) {
       {/* Desktop: rows × days */}
       {/* Days keep a readable width; when the column is narrower the grid scrolls sideways (row names stay put) and fades at the edge with more. */}
       <div ref={scroller} style={fade} role="table" aria-label={t('planner.views.week')} className="hidden overflow-x-auto rounded-xl2 border border-line bg-panel lg:block">
-        <div role="row" className="grid min-w-[52.75rem] grid-cols-[5.5rem_repeat(7,minmax(6.75rem,1fr))] border-b border-line bg-surface">
+        <div role="row" className="grid min-w-211 grid-cols-[5.5rem_repeat(7,minmax(6.75rem,1fr))] border-b border-line bg-surface">
           <div role="columnheader" className="sticky left-0 z-10 bg-surface px-2 py-2 text-caption font-semibold text-muted" />
           {p.days.map((d) => (
             <div key={d} role="columnheader" className="flex items-center justify-between px-2 py-1">
-              <button type="button" onClick={() => p.onOpenDay(d)} className={cn('rounded px-1 text-small font-bold hover:underline', d === p.board.range.today && 'text-brand-text')}>
+              <button type="button" onClick={() => p.onOpenDay(d)} className={cn('rounded-sm px-1 text-small font-bold hover:underline', d === p.board.range.today && 'text-brand-text')}>
                 {dayLabel(d)}
               </button>
             </div>
           ))}
         </div>
         {p.rows.map((r) => (
-          <div key={r.key} role="row" className="grid min-w-[52.75rem] grid-cols-[5.5rem_repeat(7,minmax(6.75rem,1fr))] border-b border-line last:border-b-0">
-            <div role="rowheader" className="sticky left-0 z-10 break-words bg-panel px-2 py-2 text-small font-semibold" title={rowLabel(lng, r)}>
+          <div key={r.key} role="row" className="grid min-w-211 grid-cols-[5.5rem_repeat(7,minmax(6.75rem,1fr))] border-b border-line last:border-b-0">
+            <div role="rowheader" className="sticky left-0 z-10 wrap-break-word bg-panel px-2 py-2 text-small font-semibold" title={rowLabel(lng, r)}>
               {rowLabel(lng, r)}
             </div>
             {p.days.map((d) => {
@@ -255,7 +255,7 @@ export function WeekView(p: ViewProps & { rows: Row[] }) {
                   onClick={(e) => {
                     if (e.target === e.currentTarget && p.picking) p.onDayActivate(d, r.key);
                   }}
-                  className={cn('group relative grid min-h-[5rem] content-start gap-1 border-l border-line p-1 transition-colors', ds && dropTone[ds.status])}
+                  className={cn('group relative grid min-h-20 content-start gap-1 border-l border-line p-1 transition-colors', ds && dropTone[ds.status])}
                 >
                   {list.map((x) => chip(x, true))}
                   <button

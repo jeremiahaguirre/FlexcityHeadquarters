@@ -125,7 +125,7 @@ export function MyFile() {
             });
           }}
         >
-          <Field label={t('people.yourResponse')}>{(p) => <Textarea {...p} name="response" required minLength={3} maxLength={4000} className="min-h-[10rem]" />}</Field>
+          <Field label={t('people.yourResponse')}>{(p) => <Textarea {...p} name="response" required minLength={3} maxLength={4000} className="min-h-40" />}</Field>
           <Button type="submit" loading={busy === 'resp'}>{t('people.saveResponse')}</Button>
         </form>
       </Dialog>

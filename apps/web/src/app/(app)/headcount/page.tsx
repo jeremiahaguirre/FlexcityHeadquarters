@@ -134,7 +134,7 @@ function Clicker() {
   const guards = pool?.bathersPerLifeguard && count > 0 ? Math.max(1, Math.ceil(count / pool.bathersPerLifeguard)) : null;
   const facilities = useMemo(() => new Set(pools.map((p) => p.facility.id)).size, [pools]);
 
-  if (board.loading && !board.data) return <Skeleton className="h-[28rem]" />;
+  if (board.loading && !board.data) return <Skeleton className="h-112" />;
   if (!pools.length) return <EmptyState icon={Users} title={t('headcount.noPools')}>{t('headcount.noPoolsHelp')}</EmptyState>;
 
   return (
@@ -155,7 +155,7 @@ function Clicker() {
                 setJustSaved(null);
               }}
               className={cn(
-                'relative min-h-[4rem] rounded-2xl border-2 px-3 py-2 text-left transition-colors',
+                'relative min-h-16 rounded-2xl border-2 px-3 py-2 text-left transition-colors',
                 active ? 'border-brand bg-brand/10' : 'border-line bg-panel hover:bg-surface',
                 p.status !== 'OPEN' && 'opacity-70',
               )}
@@ -315,7 +315,7 @@ function Report() {
           <p className="text-small text-muted">{t('headcount.noCounts')}</p>
         ) : (
           <div className="-mx-5 overflow-x-auto">
-            <table className="w-full min-w-[34rem] text-small">
+            <table className="w-full min-w-136 text-small">
               <thead>
                 <tr className="text-left text-caption font-semibold text-muted">
                   <th className="px-5 py-2 font-semibold">{t('ops.time')}</th>

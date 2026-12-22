@@ -102,7 +102,7 @@ export function PayDocuments() {
                   <p className="text-body-strong">{t('payroll.benefitRem.title')}</p>
                   <p className="text-caption text-muted">{t('payroll.benefitRem.help')}</p>
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[28rem] text-left">
+                    <table className="w-full min-w-md text-left">
                       <thead className="text-caption font-semibold text-muted"><tr><th className="py-1.5">{t('payroll.benefitRem.plan')}</th><th className="text-right">{t('payroll.benefitRem.employee')}</th><th className="text-right">{t('payroll.benefitRem.employer')}</th><th className="text-right">{t('payroll.benefitRem.total')}</th></tr></thead>
                       <tbody className="divide-y divide-line">
                         {rem.data.benefitsByPlan.map((b) => (
@@ -132,7 +132,7 @@ export function PayDocuments() {
             <>
               {t4.data.summary.missingSin.length ? <p className="rounded-xl bg-warn/10 px-3 py-2 text-small">{t('payroll.missingSin', { names: t4.data.summary.missingSin.join(', ') })}</p> : null}
               <div className="overflow-x-auto rounded-lg" tabIndex={0} role="region" aria-label={t('payroll.t4s')}>
-                <table className="w-full min-w-[46rem] text-small tabular-nums">
+                <table className="w-full min-w-184 text-small tabular-nums">
                   <thead className="text-left text-caption text-muted"><tr><th className="py-1.5 font-semibold">{t('payroll.employee')}</th><th className="py-1.5 font-semibold">10</th><th className="py-1.5 text-right font-semibold">14</th><th className="py-1.5 text-right font-semibold">16</th><th className="py-1.5 text-right font-semibold">16A</th>{anyQc ? <><th className="py-1.5 text-right font-semibold">17</th><th className="py-1.5 text-right font-semibold">55</th></> : null}<th className="py-1.5 text-right font-semibold">18</th><th className="py-1.5 text-right font-semibold">22</th><th className="py-1.5 text-right font-semibold">24</th><th className="py-1.5 text-right font-semibold">26</th></tr></thead>
                   <tbody className="divide-y divide-line">
                     {t4.data.slips.map((s) => (
@@ -159,7 +159,7 @@ export function PayDocuments() {
             </div>
             {problemList('rl1')}
             <div className="overflow-x-auto rounded-lg" tabIndex={0} role="region" aria-label={t('payroll.rl1.title')}>
-              <table className="w-full min-w-[46rem] text-small tabular-nums">
+              <table className="w-full min-w-184 text-small tabular-nums">
                 <thead className="text-left text-caption text-muted"><tr><th className="py-1.5 font-semibold">{t('payroll.employee')}</th>{(['A', 'B.A', 'B.B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'] as const).map((b) => <th key={b} className="py-1.5 text-right font-semibold">{b}</th>)}</tr></thead>
                 <tbody className="divide-y divide-line">
                   {rl1.data.slips.map((s) => (

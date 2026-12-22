@@ -296,7 +296,7 @@ function ChemistryReport({
           <p className="text-small text-muted">{t('ops.noReadingsRange')}</p>
         ) : (
           <div className="-mx-5 overflow-x-auto">
-            <table className="w-full min-w-[44rem] text-small">
+            <table className="w-full min-w-176 text-small">
               <thead>
                 <tr className="text-left text-caption font-semibold text-muted">
                   <th className="px-5 py-2 font-semibold">{t('ops.time')}</th>

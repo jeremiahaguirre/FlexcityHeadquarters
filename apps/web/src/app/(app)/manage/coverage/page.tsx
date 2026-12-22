@@ -111,7 +111,7 @@ export default function CoveragePage() {
               <Field label={t('coverage.min')}>{(p) => <Input {...p} name="min" type="number" min={1} max={20} defaultValue={1} />}</Field>
             </div>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('programs.days')}>
-              {[1, 2, 3, 4, 5, 6, 0].map((d) => <button key={d} type="button" aria-pressed={days.includes(d)} onClick={() => setDays((x) => (x.includes(d) ? (x.length > 1 ? x.filter((y) => y !== d) : x) : [...x, d]))} className={`h-10 min-w-[3rem] rounded-xl border px-2 text-small font-semibold ${days.includes(d) ? 'border-brand bg-brand/10 text-brand-text' : 'border-line text-muted'}`}>{dow(d)}</button>)}
+              {[1, 2, 3, 4, 5, 6, 0].map((d) => <button key={d} type="button" aria-pressed={days.includes(d)} onClick={() => setDays((x) => (x.includes(d) ? (x.length > 1 ? x.filter((y) => y !== d) : x) : [...x, d]))} className={`h-10 min-w-12 rounded-xl border px-2 text-small font-semibold ${days.includes(d) ? 'border-brand bg-brand/10 text-brand-text' : 'border-line text-muted'}`}>{dow(d)}</button>)}
             </div>
             <Field label={t('coverage.note')} hint={t('coverage.noteHint')}>{(p) => <Input {...p} name="note" maxLength={300} />}</Field>
             <Button type="submit" loading={busy === 'add'} className="justify-self-start">{t('coverage.add')}</Button>

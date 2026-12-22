@@ -51,9 +51,8 @@ describe('fonts in the source', () => {
   });
 
   it('the Tailwind font stacks are the brand font then system fonts only', () => {
-    const tw = readFileSync(join(APP, 'tailwind.config.ts'), 'utf8');
-    const families = /fontFamily:\s*\{([^}]*)\}/.exec(tw)?.[1] ?? '';
-    const stacks = [...families.matchAll(/[\w'-]+:\s*\[([^\]]+)\]/g)].map((m) => [...m[1]!.matchAll(/'([^']+)'/g)].map((x) => x[1]!));
+    const theme = /@theme inline \{([^}]*)\}/.exec(readFileSync(join(APP, 'src/app/globals.css'), 'utf8'))?.[1] ?? '';
+    const stacks = [...theme.matchAll(/^\s*--font-[\w-]+:\s*([^;]+);/gm)].map((m) => m[1]!.split(',').map((x) => x.trim()));
     expect(stacks.length).toBeGreaterThan(0);
     for (const [first, ...rest] of stacks) {
       expect(first).toBe('var(--font-sans)');

@@ -196,7 +196,7 @@ function Bars({ counts, total, label }: { counts: Record<string, number>; total:
     <ul className="grid gap-2">
       {Object.entries(counts).map(([k, n]) => (
         <li key={k}>
-          <span className="flex items-baseline justify-between gap-3 text-small"><span className="min-w-0 [overflow-wrap:anywhere]">{label(k)}</span><span className="shrink-0 tabular-nums text-muted"><span className="font-semibold text-ink">{n}</span> · {pct(n)}</span></span>
+          <span className="flex items-baseline justify-between gap-3 text-small"><span className="min-w-0 wrap-anywhere">{label(k)}</span><span className="shrink-0 tabular-nums text-muted"><span className="font-semibold text-ink">{n}</span> · {pct(n)}</span></span>
           <span className="mt-1 block h-2.5 overflow-hidden rounded-full bg-surface" role="meter" aria-valuemin={0} aria-valuemax={total} aria-valuenow={n} aria-label={t('surveyAdmin.barLabel', { label: label(k), n, total })}>
             <span className="block h-full rounded-full motion-safe:transition-[width] motion-safe:duration-700" style={{ width: `${share(n, total)}%`, background: 'rgb(var(--brand-text))' }} />
           </span>
@@ -334,7 +334,7 @@ function SurveySettingsCard({ onSaved }: { onSaved: () => void }) {
       <CardHeader title={t('surveyAdmin.settingsTitle')} description={t('surveyAdmin.settingsHelp')} />
       <CardBody className="pt-2">
         <form key={JSON.stringify(s)} onSubmit={(e) => void save(e)} className="grid gap-4">
-          <Field label={t('surveyAdmin.minGroup')} hint={t('surveyAdmin.minGroupHint', { min: s.limits[0], max: s.limits[1] })}>{(p) => <Input {...p} name="minGroup" type="number" min={s.limits[0]} max={s.limits[1]} defaultValue={s.minGroup} required className="max-w-[8rem]" />}</Field>
+          <Field label={t('surveyAdmin.minGroup')} hint={t('surveyAdmin.minGroupHint', { min: s.limits[0], max: s.limits[1] })}>{(p) => <Input {...p} name="minGroup" type="number" min={s.limits[0]} max={s.limits[1]} defaultValue={s.minGroup} required className="max-w-32" />}</Field>
           <label className="flex items-start gap-3 text-small"><input type="checkbox" name="managersCreate" defaultChecked={s.managersCreate} className="mt-0.5 h-5 w-5 shrink-0 accent-[rgb(var(--brand))]" /><span><span className="font-semibold text-ink">{t('surveyAdmin.managersCreate')}</span><span className="block text-muted">{t('surveyAdmin.managersCreateHelp')}</span></span></label>
           <Button type="submit" size="sm" className="justify-self-start" loading={busy === 'save'}>{t('common.save')}</Button>
         </form>

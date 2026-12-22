@@ -29,7 +29,7 @@ export function SectionHead({ eyebrow, n, title, lead, center = false, dark = fa
           <Kicker n={n} dark={dark}>{eyebrow}</Kicker>
         </div>
       ) : null}
-      <Heading className="text-title [text-wrap:balance]">{title}</Heading>
+      <Heading className="text-title text-balance">{title}</Heading>
       {lead ? <p className={cn('mt-4 max-w-2xl text-[1.0625rem] leading-7', center && 'mx-auto', dark ? 'text-white/80' : 'text-muted')}>{lead}</p> : null}
     </div>
   );

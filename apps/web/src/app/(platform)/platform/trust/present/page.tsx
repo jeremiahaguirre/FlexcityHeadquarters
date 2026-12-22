@@ -57,7 +57,7 @@ export default function PresentPage() {
         <div className="mt-8 grid flex-1 content-center gap-10">
           <section className="text-center">
             <p className="text-label uppercase text-muted">{t('trust.present.eyebrow')}</p>
-            <h1 className="mt-2 text-display [text-wrap:balance]">{stale ? t('trust.present.titleStale') : t('trust.present.title')}</h1>
+            <h1 className="mt-2 text-display text-balance">{stale ? t('trust.present.titleStale') : t('trust.present.title')}</h1>
             <p className="mx-auto mt-3 max-w-2xl text-body text-muted">{stale ? t('trust.present.leadStale') : t('trust.present.lead')}</p>
           </section>
           {o ? (

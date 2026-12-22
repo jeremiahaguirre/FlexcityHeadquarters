@@ -269,7 +269,7 @@ function WeekStrip({ person, days }: { person: BoardPerson; days: string[] }) {
   return (
     <div className="mt-1 grid grid-cols-7 gap-0.5" aria-hidden="true">
       {days.map((d) => (
-        <div key={d} className="relative h-1.5 overflow-hidden rounded-sm bg-surface">
+        <div key={d} className="relative h-1.5 overflow-hidden rounded-xs bg-surface">
           {(person.availability[d] ?? []).map(([s, e]) => (
             <span key={`a${s}`} className="absolute inset-y-0 bg-ok/60" style={{ left: `${(s / 1440) * 100}%`, width: `${((Math.min(e, 1440) - s) / 1440) * 100}%` }} />
           ))}

@@ -44,7 +44,7 @@ export function AdultConfirmation({ userId, name, hasBirthDate, value, onChanged
         {value ? <StatusPill tone="ok">{t('staff.adult.confirmed')}</StatusPill> : null}
       </p>
       {value ? (
-        <p className="text-small text-muted [overflow-wrap:anywhere]">{t(value.by ? 'staff.adult.by' : 'staff.adult.on', { by: value.by, date: formatInstant(value.at, i18n.language as 'en-CA'), note: value.note })}</p>
+        <p className="text-small text-muted wrap-anywhere">{t(value.by ? 'staff.adult.by' : 'staff.adult.on', { by: value.by, date: formatInstant(value.at, i18n.language as 'en-CA'), note: value.note })}</p>
       ) : (
         <p className="text-small text-muted">{t('staff.adult.noDob', { name })}</p>
       )}

@@ -138,7 +138,7 @@ export function PaySettings() {
         </CardBody>
       </Card>
       {editable ? (
-        <div className="fh-savebar sticky bottom-20 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel/95 p-3 shadow-card backdrop-blur lg:bottom-4">
+        <div className="fh-savebar sticky bottom-20 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel/95 p-3 shadow-card backdrop-blur-sm lg:bottom-4">
           <p className="text-small text-muted">{t('payroll.saveAllHint')}</p>
           <Button type="submit" loading={busy === 'save'}>{t('payroll.saveAll')}</Button>
         </div>

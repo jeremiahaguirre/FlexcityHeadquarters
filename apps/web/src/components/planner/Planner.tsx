@@ -826,7 +826,7 @@ export function Planner({ onOpenFill, refreshKey }: { onOpenFill: () => void; re
           <Button variant="secondary" size="sm" aria-label={t('planner.prev')} onClick={() => setAnchor(stepAnchor(view, anchor, -1))}>
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           </Button>
-          <p className="min-w-0 flex-1 text-balance text-center text-small font-semibold leading-tight sm:min-w-[10rem] sm:flex-none sm:text-body-strong" aria-live="polite">
+          <p className="min-w-0 flex-1 text-balance text-center text-small font-semibold leading-tight sm:min-w-40 sm:flex-none sm:text-body-strong" aria-live="polite">
             {title}
           </p>
           <Button variant="secondary" size="sm" aria-label={t('planner.next')} onClick={() => setAnchor(stepAnchor(view, anchor, 1))}>
@@ -934,7 +934,7 @@ export function Planner({ onOpenFill, refreshKey }: { onOpenFill: () => void; re
       </div>
 
       {/* The drag ghost: moved through a ref, never re-rendered per pointer move. */}
-      <div ref={ghost} aria-hidden="true" className={cn('pointer-events-none fixed left-0 top-0 z-[60] max-w-[16rem] rounded-xl border border-line bg-panel px-3 py-2 shadow-lift', !dragging && 'hidden')}>
+      <div ref={ghost} aria-hidden="true" className={cn('pointer-events-none fixed left-0 top-0 z-60 max-w-[16rem] rounded-xl border border-line bg-panel px-3 py-2 shadow-lift', !dragging && 'hidden')}>
         <p className="truncate text-small font-semibold">{ghostText.label}</p>
         {ghostText.hint ? <p className={cn('text-caption', ghostText.status === 'ok' ? 'text-ok' : ghostText.status === 'warn' ? 'text-warn' : ghostText.status === 'block' ? 'text-danger' : 'text-muted')}>{ghostText.hint}</p> : null}
         {dragging?.kind === 'shift' && (alt || copyMode) ? <p className="text-caption font-semibold text-brand-text">{t('planner.copying')}</p> : null}

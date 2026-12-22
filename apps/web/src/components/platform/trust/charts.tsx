@@ -36,7 +36,7 @@ export function ReadinessBars({ frameworks, onPick }: { frameworks: FrameworkRea
         const body = (
           <>
             <span className="flex items-baseline justify-between gap-3 text-small">
-              <span className={cn('min-w-0 font-semibold [overflow-wrap:anywhere]', !f.inScope && 'text-muted')}>{name}{!f.inScope ? ` · ${t('trust.outOfScope')}` : ''}</span>
+              <span className={cn('min-w-0 font-semibold wrap-anywhere', !f.inScope && 'text-muted')}>{name}{!f.inScope ? ` · ${t('trust.outOfScope')}` : ''}</span>
               <span className="shrink-0 tabular-nums text-muted"><span className="font-semibold text-ink">{pct(f.readiness, i18n.language)}</span> · {t('trust.metOf', { met: f.met, total: f.total - f.notApplicable })}</span>
             </span>
             <span className="mt-1.5 block h-2.5 overflow-hidden rounded-full bg-surface" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={f.readiness} aria-label={t('trust.readinessOf', { name })}>
@@ -82,7 +82,7 @@ export function TrendChart({ points, mode }: { points: TrendPoint[]; mode: 'test
   return (
     <div>
       <ul className="mb-2 flex flex-wrap gap-4 text-caption text-muted" aria-hidden="true">
-        {series.map((s) => <li key={s.key} className="flex items-center gap-1.5"><span className={cn('w-3 rounded-sm', mode === 'score' ? 'h-0.5' : 'h-3')} style={{ background: s.key === 'fail' ? `${HATCH_CSS}, ${s.color}` : s.color }} />{s.label}</li>)}
+        {series.map((s) => <li key={s.key} className="flex items-center gap-1.5"><span className={cn('w-3 rounded-xs', mode === 'score' ? 'h-0.5' : 'h-3')} style={{ background: s.key === 'fail' ? `${HATCH_CSS}, ${s.color}` : s.color }} />{s.label}</li>)}
       </ul>
       <div className="grid grid-cols-[2rem_minmax(0,1fr)] gap-1">
         <div className="relative h-44 text-right text-[0.6875rem] tabular-nums text-muted" aria-hidden="true">
@@ -166,7 +166,7 @@ export function HeatMap({ risks, appetite, mode, onCell, selected }: { risks: Ov
                 {c.likelihood === 1 ? <span className="grid place-items-center text-caption tabular-nums text-muted" aria-hidden="true">{c.impact}</span> : null}
                 <button type="button" onClick={() => onCell?.(c)} aria-pressed={on}
                   aria-label={t('trust.heat.cell', { likelihood: c.likelihood, impact: c.impact, score: c.score, count: c.risks.length, level: t(`trust.level.${lvl}`) })}
-                  className={cn('relative grid aspect-[4/3] min-h-[44px] place-items-center rounded-lg text-small font-bold tabular-nums motion-safe:transition-colors', levelStyle[lvl], on && 'ring-2 ring-ink ring-offset-2 ring-offset-panel')}>
+                  className={cn('relative grid aspect-4/3 min-h-[44px] place-items-center rounded-lg text-small font-bold tabular-nums motion-safe:transition-colors', levelStyle[lvl], on && 'ring-2 ring-ink ring-offset-2 ring-offset-panel')}>
                   {c.risks.length || ''}
                   {/* Full-strength colour (no opacity): the small score keeps AA contrast on every level's background. */}
                   <span className="absolute bottom-0.5 right-1 text-[0.625rem] font-medium" aria-hidden="true">{c.score}</span>

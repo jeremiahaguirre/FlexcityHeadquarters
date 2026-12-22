@@ -84,7 +84,7 @@ export function MultiSelect({
         aria-describedby={describedBy}
         onClick={() => setOpen((o) => !o)}
         className={cn(
-          'flex min-h-[3rem] w-full items-center gap-2 rounded-xl border border-field bg-panel px-3 py-2 text-left text-body transition-colors hover:border-ink/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-60',
+          'flex min-h-12 w-full items-center gap-2 rounded-xl border border-field bg-panel px-3 py-2 text-left text-body transition-colors hover:border-ink/30 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-60',
           open && 'border-[rgb(var(--brand))]',
         )}
       >
@@ -115,7 +115,7 @@ export function MultiSelect({
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={t('multiSelect.search')}
                 aria-label={t('multiSelect.search')}
-                className="h-10 w-full rounded-lg bg-surface pl-9 pr-3 text-small outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                className="h-10 w-full rounded-lg bg-surface pl-9 pr-3 text-small outline-hidden focus-visible:ring-2 focus-visible:ring-focus"
                 autoFocus
               />
             </div>
@@ -126,7 +126,7 @@ export function MultiSelect({
               const on = selected.includes(o.value);
               return (
                 <li key={o.value} role="option" aria-selected={on}>
-                  <button type="button" onClick={() => toggle(o.value)} className="flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-surface focus-visible:bg-surface focus-visible:outline-none">
+                  <button type="button" onClick={() => toggle(o.value)} className="flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-surface focus-visible:bg-surface focus-visible:outline-hidden">
                     <span className={cn('mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md border', on ? 'border-[rgb(var(--brand))] bg-[rgb(var(--brand))] text-brand-contrast' : 'border-line')}>
                       {on ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : null}
                     </span>

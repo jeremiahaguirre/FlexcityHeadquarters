@@ -99,7 +99,7 @@ export function AssignSheet({
         </div>
         <div>
           <h3 className="mb-2 text-label uppercase text-muted">{t('planner.assignTitle')}</h3>
-          <ul className="grid max-h-[22rem] gap-1.5 overflow-y-auto pr-1" aria-busy={loading}>
+          <ul className="grid max-h-88 gap-1.5 overflow-y-auto pr-1" aria-busy={loading}>
             {can.map(row)}
             {!can.length ? <p className="text-small text-muted">{loading ? t('planner.status.checking') : t('planner.noOneCan')}</p> : null}
           </ul>

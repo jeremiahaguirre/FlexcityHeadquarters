@@ -27,7 +27,7 @@ export default async function Contact(props: { params: Promise<{ lang: Lang }> }
         decoration={
           <div aria-hidden="true" className="pointer-events-none absolute -right-20 -top-12 md:-right-8 md:-top-20">
             <div className="opacity-[0.07] dark:opacity-[0.1]">
-              <AliveMark size={480} className="h-[18rem] w-[18rem] md:h-[30rem] md:w-[30rem]" />
+              <AliveMark size={480} className="h-72 w-[18rem] md:h-120 md:w-120" />
             </div>
           </div>
         }
@@ -43,7 +43,7 @@ export default async function Contact(props: { params: Promise<{ lang: Lang }> }
             <ol className="relative grid gap-6 border-l-2 border-line pl-6">
               {c.next.map((n, i) => (
                 <li key={n.title} className="relative">
-                  <span aria-hidden="true" className="absolute -left-[2.15rem] top-0 grid h-7 w-7 place-items-center rounded-full bg-brand text-caption font-bold text-brand-contrast shadow-card">{i + 1}</span>
+                  <span aria-hidden="true" className="absolute left-[-2.15rem] top-0 grid h-7 w-7 place-items-center rounded-full bg-brand text-caption font-bold text-brand-contrast shadow-card">{i + 1}</span>
                   <h3 className="text-body-strong">{n.title}</h3>
                   <p className="mt-1 text-small leading-6 text-muted">{n.body}</p>
                 </li>

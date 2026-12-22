@@ -118,7 +118,7 @@ export default function AlonePage() {
                 )}
               </Field>
               <label className="flex items-start gap-3 text-small">
-                <input type="checkbox" className="mt-1 h-4 w-4 accent-[var(--brand)]" checked={share} onChange={(e) => setShare(e.target.checked)} />
+                <input type="checkbox" className="mt-1 h-4 w-4 accent-(--brand)" checked={share} onChange={(e) => setShare(e.target.checked)} />
                 <span>{t('loneWork.share')}<span className="block text-caption text-muted">{t('loneWork.shareHint')}</span></span>
               </label>
               <Button type="submit" size="lg" loading={busy === 'start'} icon={<ShieldCheck className="h-5 w-5" aria-hidden="true" />}>{t('loneWork.start')}</Button>
@@ -170,7 +170,7 @@ export default function AlonePage() {
       <Card className="max-w-xl">
         <CardBody className="grid gap-4">
           <label className="flex items-start gap-3 text-small">
-            <input type="checkbox" className="mt-1 h-4 w-4 accent-[var(--brand)]" checked={s.shareLocation} disabled={busy === 'share'} onChange={(e) => void setSharing(e.target.checked)} />
+            <input type="checkbox" className="mt-1 h-4 w-4 accent-(--brand)" checked={s.shareLocation} disabled={busy === 'share'} onChange={(e) => void setSharing(e.target.checked)} />
             <span>
               <span className="flex items-center gap-1.5 font-semibold"><MapPin className="h-4 w-4" aria-hidden="true" />{t('loneWork.liveShare')}</span>
               <span className="block text-caption text-muted">{s.shareLocation && s.locationAt ? t('loneWork.liveUpdated', { time: time(s.locationAt) }) : t('loneWork.liveHint')}</span>
@@ -179,7 +179,7 @@ export default function AlonePage() {
           {sharing && locError ? <p className="rounded-xl bg-warn-bg px-4 py-3 text-small text-warn">{locError === 'denied' ? t('loneWork.locDenied') : t('loneWork.locUnavailable')}</p> : null}
           {wakeLockSupported() ? (
             <label className="flex items-start gap-3 text-small">
-              <input type="checkbox" className="mt-1 h-4 w-4 accent-[var(--brand)]" checked={awake} onChange={(e) => setAwake(e.target.checked)} />
+              <input type="checkbox" className="mt-1 h-4 w-4 accent-(--brand)" checked={awake} onChange={(e) => setAwake(e.target.checked)} />
               <span>
                 <span className="flex items-center gap-1.5 font-semibold"><MonitorSmartphone className="h-4 w-4" aria-hidden="true" />{t('loneWork.keepAwake')}</span>
                 <span className="block text-caption text-muted">{t('loneWork.keepAwakeHint')}</span>

@@ -53,7 +53,7 @@ export default async function Home(props: { params: Promise<{ lang: Lang }> }) {
         {/* The FH mark, large and faded, drawing itself in behind the statement and then staying gently alive. */}
         <div aria-hidden="true" className="pointer-events-none absolute -right-28 -top-20 md:-right-12 md:-top-28">
           <div className="opacity-[0.08]">
-            <AliveMark size={560} className="h-[22rem] w-[22rem] md:h-[38rem] md:w-[38rem]" />
+            <AliveMark size={560} className="h-88 w-88 md:h-152 md:w-152" />
           </div>
         </div>
         <div className="relative mx-auto grid max-w-7xl items-start gap-12 px-4 pb-14 pt-12 md:px-6 md:pb-20 md:pt-20 lg:grid-cols-[0.95fr_1.05fr] lg:gap-16">
@@ -94,8 +94,8 @@ export default async function Home(props: { params: Promise<{ lang: Lang }> }) {
         <SectionHead n="02" eyebrow={sc.showKicker} title={sc.showTitle} lead={sc.showLead} />
         <div className="grid gap-20 md:gap-28">
           <ShowRow title={sc.staffTitle} body={sc.staffBody} visual={<PhoneRow names={['phone-schedule', 'phone-timeoff', 'phone-pay']} lang={params.lang} />} />
-          <ShowRow flip title={sc.supTitle} body={sc.supBody} visual={<Laptop name="laptop-schedule" lang={params.lang} className="mx-auto max-w-[40rem]" />} />
-          <ShowRow title={sc.hrTitle} body={sc.hrBody} visual={<Laptop name="laptop-casefile" lang={params.lang} className="mx-auto max-w-[40rem]" />} />
+          <ShowRow flip title={sc.supTitle} body={sc.supBody} visual={<Laptop name="laptop-schedule" lang={params.lang} className="mx-auto max-w-160" />} />
+          <ShowRow title={sc.hrTitle} body={sc.hrBody} visual={<Laptop name="laptop-casefile" lang={params.lang} className="mx-auto max-w-160" />} />
         </div>
       </Section>
 
@@ -146,7 +146,7 @@ export default async function Home(props: { params: Promise<{ lang: Lang }> }) {
         <div {...reveal()} className="grid items-center gap-6 rounded-3xl border border-line bg-panel p-8 shadow-card md:grid-cols-[1.6fr_auto] md:p-12">
           <div>
             <Kicker n="05">{c.nav.plans}</Kicker>
-            <h2 className="text-[1.75rem] font-extrabold leading-9 tracking-[-0.02em] md:text-[2.25rem] md:leading-[2.75rem] [text-wrap:balance]">{h.teaser.plansTitle}</h2>
+            <h2 className="text-[1.75rem] font-extrabold leading-9 tracking-[-0.02em] md:text-[2.25rem] md:leading-11 text-balance">{h.teaser.plansTitle}</h2>
             <p className="mt-3 max-w-2xl text-body text-muted">{h.teaser.plansBody}</p>
           </div>
           <div className="flex flex-col gap-3">
@@ -168,7 +168,7 @@ export default async function Home(props: { params: Promise<{ lang: Lang }> }) {
             <span className="mb-6 inline-grid h-16 w-16 place-items-center rounded-2xl bg-white shadow-lift">
               <LogoMark size={44} />
             </span>
-            <h2 className="text-hero2 [text-wrap:balance]">{h.ctaTitle}</h2>
+            <h2 className="text-hero2 text-balance">{h.ctaTitle}</h2>
             <p className="mt-4 max-w-xl text-[1.0625rem] leading-7 text-white/85">{h.ctaBody}</p>
             <div className="mt-8 flex flex-wrap gap-3">
               <a href={demoLink('STAFF', params.lang)} className={btnLight}>
@@ -205,13 +205,13 @@ function Motto({ text }: { text: string }) {
             {b.endsWith('.') ? (
               <>
                 {b.slice(0, -1)}
-                <span className="-ml-[0.06em]">.</span>
+                <span className="ml-[-0.06em]">.</span>
               </>
             ) : (
               b
             )}
             {i === beats.length - 1 ? (
-              <svg aria-hidden="true" viewBox="0 0 100 12" preserveAspectRatio="none" className="absolute -bottom-[0.14em] left-0 h-[0.22em] w-full overflow-visible" fill="none">
+              <svg aria-hidden="true" viewBox="0 0 100 12" preserveAspectRatio="none" className="absolute bottom-[-0.14em] left-0 h-[0.22em] w-full overflow-visible" fill="none">
                 <path className="motto-stroke" d="M2 8.5C22 4 48 2.5 98 6" pathLength="100" stroke="#C5F23A" strokeWidth="3" strokeLinecap="round" />
               </svg>
             ) : null}

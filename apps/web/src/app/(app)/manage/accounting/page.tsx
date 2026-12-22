@@ -81,7 +81,7 @@ function Journals() {
           <CardBody className="pt-2">
             {j.error ? <ErrorNotice onRetry={() => void j.reload()} /> : !j.data ? <Skeleton className="h-40" /> : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[40rem] text-small tabular-nums">
+                <table className="w-full min-w-160 text-small tabular-nums">
                   <thead className="text-left text-caption text-muted"><tr><th className="py-1.5 font-semibold">{t('accounting.account')}</th><th className="py-1.5 font-semibold">{t('accounting.segment')}</th><th className="py-1.5 font-semibold">{t('accounting.descriptionCol')}</th><th className="py-1.5 text-right font-semibold">{t('accounting.debit')}</th><th className="py-1.5 text-right font-semibold">{t('accounting.credit')}</th></tr></thead>
                   <tbody className="divide-y divide-line">
                     {j.data.lines.map((l, i) => (

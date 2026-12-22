@@ -156,7 +156,7 @@ function Consents({ portal, photo }: { portal: Portal; photo?: boolean }) {
 
 /** A field bots see and fill in; people never do. */
 const Trap = () => (
-  <div aria-hidden="true" className="absolute -left-[10000px] h-0 w-0 overflow-hidden">
+  <div aria-hidden="true" className="absolute left-[-10000px] h-0 w-0 overflow-hidden">
     <label>Website<input type="text" name="website" tabIndex={-1} autoComplete="off" /></label>
   </div>
 );

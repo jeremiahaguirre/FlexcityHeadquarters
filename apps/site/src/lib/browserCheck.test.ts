@@ -7,7 +7,7 @@ import { copy } from '../content/copy';
 import { BROWSER_CHECK_SCRIPT, OLD_BROWSER_ATTR, OLD_BROWSER_CSS } from './browserCheck';
 
 /** Runs the check against a fake browser; returns the attribute it set on <html> (null: none). */
-function run(b: { lookbehind?: boolean; trig?: boolean; containers?: boolean } = {}): string | null {
+function run(b: { lookbehind?: boolean; trig?: boolean; containers?: boolean; registered?: boolean } = {}): string | null {
   const attrs: Record<string, string> = {};
   const supports = (prop: string, value: string) => (value.includes('sin(') ? (b.trig ?? true) : prop === 'container-type' ? (b.containers ?? true) : false);
   const FakeRegExp = function (pattern: string) {
@@ -15,7 +15,7 @@ function run(b: { lookbehind?: boolean; trig?: boolean; containers?: boolean } =
     return new RegExp(pattern);
   };
   const document = { documentElement: { setAttribute: (k: string, v: string) => (attrs[k] = v) } };
-  new Function('window', 'document', 'location', 'RegExp', BROWSER_CHECK_SCRIPT)({ CSS: { supports } }, document, { pathname: '/en/' }, FakeRegExp);
+  new Function('window', 'document', 'location', 'RegExp', BROWSER_CHECK_SCRIPT)({ CSS: { supports }, CSSPropertyRule: (b.registered ?? true) ? {} : undefined }, document, { pathname: '/en/' }, FakeRegExp);
   return attrs[OLD_BROWSER_ATTR] ?? null;
 }
 
@@ -26,11 +26,12 @@ describe('browser check (site)', () => {
     expect(OLD_BROWSER_ATTR).toBe(app.OLD_BROWSER_ATTR);
   });
 
-  it('passes supported browsers and marks Safari < 16.4, Chrome/Edge < 111 and Firefox < 110', () => {
+  it('passes supported browsers and marks Safari < 16.4, Chrome/Edge < 111 and Firefox < 128', () => {
     expect(run()).toBeNull();
     expect(run({ lookbehind: false })).toBe('');
     expect(run({ trig: false })).toBe('');
     expect(run({ containers: false })).toBe('');
+    expect(run({ registered: false })).toBe('');
   });
 
   it('is plain ES5', () => {
@@ -45,7 +46,7 @@ describe('browser check (site)', () => {
   });
 
   it('names the minimum versions in both languages', () => {
-    expect(copy('en').oldBrowser.body).toContain('Chrome, Edge or Firefox 111 or newer, or Safari 16.4 or newer');
-    expect(copy('fr').oldBrowser.body).toContain('Chrome, Edge ou Firefox 111 ou plus récent, ou Safari 16.4 ou plus récent');
+    expect(copy('en').oldBrowser.body).toContain('Chrome or Edge 111 or newer, Firefox 128 or newer, or Safari 16.4 or newer');
+    expect(copy('fr').oldBrowser.body).toContain('Chrome ou Edge 111 ou plus récent, Firefox 128 ou plus récent, ou Safari 16.4 ou plus récent');
   });
 });

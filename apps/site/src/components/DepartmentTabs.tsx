@@ -71,7 +71,7 @@ export function DepartmentTabs({ items, label }: { items: Dept[]; label: string 
               <span className="grid h-14 w-14 place-items-center rounded-2xl bg-brand text-brand-contrast shadow-lift">
                 <Icon name={d.icon} className="h-7 w-7" />
               </span>
-              <h3 className="mt-6 text-title [text-wrap:balance]">{d.title}</h3>
+              <h3 className="mt-6 text-title text-balance">{d.title}</h3>
               <p className="mt-3 text-[1.0625rem] leading-7 text-muted">{d.body}</p>
               <ul className="mt-6 grid gap-3">
                 {d.points.map((pt) => (

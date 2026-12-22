@@ -112,9 +112,9 @@ function Calendar({ items, onOpen }: { items: Array<Commitment & { dueAt: string
         <div className="hidden grid-cols-7 gap-1 sm:grid" aria-hidden="true">
           {weekdays.map((w) => <span key={w} className="px-1 text-caption text-muted">{w}</span>)}
           {days.map((d, i) => (
-            <div key={i} className={cn('min-h-[5rem] rounded-lg p-1 text-caption', d ? 'bg-surface/50' : '')}>
+            <div key={i} className={cn('min-h-20 rounded-lg p-1 text-caption', d ? 'bg-surface/50' : '')}>
               {d ? <span className="text-muted">{d.getUTCDate()}</span> : null}
-              {d ? on(d).map((c) => <button key={c.id} type="button" tabIndex={-1} onClick={() => onOpen(c)} className={cn('mt-0.5 block w-full truncate rounded px-1 text-left font-semibold', daysLeft(c.dueAt) < 0 ? 'bg-danger-bg text-danger' : daysLeft(c.dueAt) <= 7 ? 'bg-warn-bg text-warn' : 'bg-brand/10 text-brand-text')}>{c.customer}</button>) : null}
+              {d ? on(d).map((c) => <button key={c.id} type="button" tabIndex={-1} onClick={() => onOpen(c)} className={cn('mt-0.5 block w-full truncate rounded-sm px-1 text-left font-semibold', daysLeft(c.dueAt) < 0 ? 'bg-danger-bg text-danger' : daysLeft(c.dueAt) <= 7 ? 'bg-warn-bg text-warn' : 'bg-brand/10 text-brand-text')}>{c.customer}</button>) : null}
             </div>
           ))}
         </div>

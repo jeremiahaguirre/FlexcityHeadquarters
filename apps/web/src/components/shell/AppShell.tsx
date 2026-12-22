@@ -128,7 +128,7 @@ export function AppShell({ children, organization: org }: { children: ReactNode;
             <LiveLogo size={40} />
           </Link>
           {/* The organization sits under the FH logo, never in its place. */}
-          <div className="mt-4 flex min-h-[2.5rem] items-center border-t border-line pt-4">
+          <div className="mt-4 flex min-h-10 items-center border-t border-line pt-4">
             <CityBrand org={organization} showName={!!organization.logoUrl} />
           </div>
         </div>
@@ -142,7 +142,7 @@ export function AppShell({ children, organization: org }: { children: ReactNode;
 
       <div className="min-w-0">
         {/* Top bar */}
-        <header className="sticky top-0 z-30 border-b border-line bg-page/85 backdrop-blur supports-[backdrop-filter]:bg-page/70">
+        <header className="sticky top-0 z-30 border-b border-line bg-page/85 backdrop-blur-sm supports-backdrop-filter:bg-page/70">
           <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 md:px-8">
             <Link href="/" className="min-w-0 rounded-xl md:hidden" aria-label={`FlexcityHeadquarters · ${organization.name}`}>
               <CoBrand org={organization} logoSize={30} citySize="sm" />
@@ -182,7 +182,7 @@ export function AppShell({ children, organization: org }: { children: ReactNode;
       {/* Phone tab bar */}
       <nav
         aria-label={t('shell.mainNav')}
-        className="fh-tabbar fixed inset-x-0 bottom-0 z-30 border-t border-line bg-panel/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+        className="fh-tabbar fixed inset-x-0 bottom-0 z-30 border-t border-line bg-panel/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm md:hidden"
       >
         <ul className="mx-auto grid max-w-md" style={{ gridTemplateColumns: `repeat(${tabs.length + (more.length ? 1 : 0)}, minmax(0, 1fr))` }}>
           {tabs.map((n) => {
@@ -194,7 +194,7 @@ export function AppShell({ children, organization: org }: { children: ReactNode;
                   aria-current={active ? 'page' : undefined}
                   className={cn('flex h-16 flex-col items-center justify-center gap-1 text-caption font-semibold', active ? 'text-brand-text' : 'text-muted')}
                 >
-                  <span className={cn('relative grid h-7 w-12 place-items-center rounded-full transition-[background-color,transform] duration-200 ease-out', active ? 'scale-100 bg-brand/10' : 'scale-90')}>
+                  <span className={cn('relative grid h-7 w-12 place-items-center rounded-full transition-[background-color,scale] duration-200 ease-out', active ? 'scale-100 bg-brand/10' : 'scale-90')}>
                     <n.icon className="h-5 w-5" aria-hidden="true" strokeWidth={active ? 2.4 : 2} />
                     {badge(n.href, 'absolute -right-1 -top-1')}
                   </span>

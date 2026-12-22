@@ -56,7 +56,7 @@ function Progress({ label, p }: { label: string; p: { total: number; done: numbe
   if (!p.total) return null;
   const pct = Math.round((p.done / p.total) * 100);
   return (
-    <div className="min-w-[7rem]">
+    <div className="min-w-28">
       <p className="flex justify-between text-caption text-muted"><span>{label}</span><span className="tabular-nums">{p.done}/{p.total}</span></p>
       <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface"><div className={`fh-bar h-full rounded-full ${pct === 100 ? 'bg-ok' : 'bg-brand'}`} style={{ width: `${pct}%` }} /></div>
     </div>
@@ -188,7 +188,7 @@ function Checklist({ userId, onClose }: { userId: string; onClose: () => void })
 function Switch({ on, label, onChange, disabled }: { on: boolean; label: string; onChange: () => void; disabled?: boolean }) {
   return (
     <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={onChange} className={`relative h-6 w-10 shrink-0 rounded-full transition-colors disabled:opacity-40 ${on ? 'bg-brand' : 'bg-line'}`}>
-      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-[left] ${on ? 'left-[1.125rem]' : 'left-0.5'}`} />
+      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-[left] ${on ? 'left-4.5' : 'left-0.5'}`} />
     </button>
   );
 }
@@ -265,12 +265,12 @@ function Requirements() {
           action={<Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" aria-hidden="true" />} onClick={() => setEditing('new')}>{t('onboarding.addItem')}</Button>}
         />
         <CardBody className="overflow-x-auto pt-1">
-          <table className="w-full min-w-[40rem] border-separate border-spacing-0 text-small">
+          <table className="w-full min-w-160 border-separate border-spacing-0 text-small">
             <thead>
               <tr>
                 <td className="sticky left-0 z-10 bg-panel py-2 pr-4 text-left" />
                 <th className="px-2 py-2 text-center text-caption font-semibold">{t('onboarding.everyoneCol')}</th>
-                {d.positions.map((p) => <th key={p.id} className="min-w-[6rem] px-2 py-2 text-center text-caption font-semibold">{pos(p)}</th>)}
+                {d.positions.map((p) => <th key={p.id} className="min-w-24 px-2 py-2 text-center text-caption font-semibold">{pos(p)}</th>)}
               </tr>
             </thead>
             <tbody>

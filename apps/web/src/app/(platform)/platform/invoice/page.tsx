@@ -39,7 +39,7 @@ function Invoice() {
     if (i?.status === 'DRAFT') setLines(i.lines.map((l) => ({ description: l.description, quantity: String(l.quantity), unit: (l.unitCents / 100).toFixed(2) })));
   }, [i]);
   if (inv.error) return <ErrorNotice onRetry={inv.reload} />;
-  if (!i) return <Skeleton className="h-[40rem]" />;
+  if (!i) return <Skeleton className="h-160" />;
 
   const d = (iso: string | null) => (iso ? formatDate(`${iso}T12:00:00`, lng, 'dated') : '—');
   async function act(key: string, fn: () => Promise<unknown>, ok: string) {
@@ -102,7 +102,7 @@ function Invoice() {
       </div>
 
       {/* The invoice itself: paper-like, prints on one page */}
-      <article className="fh-paper mx-auto w-full max-w-3xl rounded-2xl border border-line bg-white p-6 text-[#0B1F22] shadow-sm sm:p-10 print:max-w-none print:border-0 print:p-0 print:shadow-none">
+      <article className="fh-paper mx-auto w-full max-w-3xl rounded-2xl border border-line bg-white p-6 text-[#0B1F22] shadow-xs sm:p-10 print:max-w-none print:border-0 print:p-0 print:shadow-none">
         <header className="flex flex-wrap items-start justify-between gap-6">
           <div className="grid gap-2">
             <Logo size={34} />
@@ -325,7 +325,7 @@ function Invoice() {
 /** Dev console: one invoice (?id=), with its lines, payments and the actions its status allows. */
 export default function InvoicePage() {
   return (
-    <Suspense fallback={<Skeleton className="h-[40rem]" />}>
+    <Suspense fallback={<Skeleton className="h-160" />}>
       <Invoice />
     </Suspense>
   );

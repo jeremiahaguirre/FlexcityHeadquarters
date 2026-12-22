@@ -139,7 +139,7 @@ export default function ProfilePage() {
         </Card>
       ) : null}
 
-      <div className="gap-6 lg:columns-2 [&>*]:mb-6 [&>*]:break-inside-avoid">
+      <div className="gap-6 lg:columns-2 *:mb-6 *:break-inside-avoid">
         {me.support ? null : <ReportingCard />}
         <DocumentsCard />
         <AppearanceCard />

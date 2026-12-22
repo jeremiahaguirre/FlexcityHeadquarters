@@ -95,12 +95,12 @@ export function FhFilm({ lang, labels, initialCut = null, initialStill = false }
         </p>
       </video>
       {sound ? null : still ? (
-        <button type="button" onClick={withSound} className="absolute left-1/2 top-1/2 inline-flex min-h-12 -translate-x-1/2 -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-full bg-brand px-6 text-body-strong text-brand-contrast shadow-lift hover:bg-brand-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
+        <button type="button" onClick={withSound} className="absolute left-1/2 top-1/2 inline-flex min-h-12 -translate-x-1/2 -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-full bg-brand px-6 text-body-strong text-brand-contrast shadow-lift hover:bg-brand-hover focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2">
           <Play className="h-5 w-5" aria-hidden="true" />
           {labels.sound}
         </button>
       ) : (
-        <button type="button" onClick={withSound} className="absolute left-3 top-3 inline-flex min-h-11 items-center gap-2 rounded-full bg-brand px-4 text-small font-semibold text-brand-contrast shadow-lift hover:bg-brand-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
+        <button type="button" onClick={withSound} className="absolute left-3 top-3 inline-flex min-h-11 items-center gap-2 rounded-full bg-brand px-4 text-small font-semibold text-brand-contrast shadow-lift hover:bg-brand-hover focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2">
           <Volume2 className="h-4 w-4" aria-hidden="true" />
           {labels.sound}
         </button>

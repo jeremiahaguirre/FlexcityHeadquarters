@@ -237,7 +237,7 @@ export function CaseFilePanel({ userId, name, unionMember }: { userId: string; n
               )}
             </Field>
           ) : null}
-          <Field label={t('people.whatHappened')} hint={t('people.factualHint')}>{(p) => <Textarea {...p} name="summary" required minLength={10} maxLength={2000} className="min-h-[8rem]" />}</Field>
+          <Field label={t('people.whatHappened')} hint={t('people.factualHint')}>{(p) => <Textarea {...p} name="summary" required minLength={10} maxLength={2000} className="min-h-32" />}</Field>
           <Button type="submit" loading={busy === 'note'}>{t('people.save')}</Button>
         </form>
       </Dialog>

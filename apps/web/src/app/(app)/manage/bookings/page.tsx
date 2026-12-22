@@ -163,7 +163,7 @@ export default function BookingsPage() {
               <Field label={t('bookingsPage.party')} hint={t('common.optional')}>{(p) => <Input {...p} name="party" type="number" min={1} max={1000} defaultValue={editing?.maxPartySize ?? ''} />}</Field>
             </div>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('programs.days')}>
-              {[1, 2, 3, 4, 5, 6, 0].map((d) => <button key={d} type="button" aria-pressed={days.includes(d)} onClick={() => setDays((x) => (x.includes(d) ? (x.length > 1 ? x.filter((y) => y !== d) : x) : [...x, d]))} className={`h-10 min-w-[3rem] rounded-xl border px-2 text-small font-semibold ${days.includes(d) ? 'border-brand bg-brand/10 text-brand-text' : 'border-line text-muted'}`}>{dow(d)}</button>)}
+              {[1, 2, 3, 4, 5, 6, 0].map((d) => <button key={d} type="button" aria-pressed={days.includes(d)} onClick={() => setDays((x) => (x.includes(d) ? (x.length > 1 ? x.filter((y) => y !== d) : x) : [...x, d]))} className={`h-10 min-w-12 rounded-xl border px-2 text-small font-semibold ${days.includes(d) ? 'border-brand bg-brand/10 text-brand-text' : 'border-line text-muted'}`}>{dow(d)}</button>)}
             </div>
             <label className="flex items-start gap-3 text-small">
               <input type="checkbox" name="active" defaultChecked={editing?.active ?? true} className="mt-0.5 h-5 w-5 accent-[rgb(var(--brand))]" />

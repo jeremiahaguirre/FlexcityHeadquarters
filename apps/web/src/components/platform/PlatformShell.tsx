@@ -94,7 +94,7 @@ function SignedIn({ children }: { children: ReactNode }) {
       </aside>
 
       <div className="min-w-0">
-        <header className="sticky top-0 z-30 border-b border-line bg-page/85 backdrop-blur print:hidden">
+        <header className="sticky top-0 z-30 border-b border-line bg-page/85 backdrop-blur-sm print:hidden">
           <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 md:px-8">
             <Link href="/platform" className="flex items-center gap-2 rounded-xl md:hidden" aria-label={t('platform.home')}>
               <LogoMark size={30} />
@@ -115,7 +115,7 @@ function SignedIn({ children }: { children: ReactNode }) {
       </div>
 
       {/* Phone: every console page one tap away. */}
-      <nav aria-label={t('platform.badge')} className="fh-tabbar fixed inset-x-0 bottom-0 z-30 border-t border-line bg-panel/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden print:hidden">
+      <nav aria-label={t('platform.badge')} className="fh-tabbar fixed inset-x-0 bottom-0 z-30 border-t border-line bg-panel/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm md:hidden print:hidden">
         <ul className="grid grid-cols-5">
           {PHONE_MAIN.map((href) => NAV.find((n) => n.href === href)!).map((n) => {
             const on = active(n);

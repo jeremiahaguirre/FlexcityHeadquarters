@@ -20,7 +20,7 @@ export function BrandMotto({ className }: { className?: string }) {
             {b.endsWith('.') ? (
               <>
                 {b.slice(0, -1)}
-                <span className="-ml-[0.04em]">.</span>
+                <span className="ml-[-0.04em]">.</span>
               </>
             ) : (
               b

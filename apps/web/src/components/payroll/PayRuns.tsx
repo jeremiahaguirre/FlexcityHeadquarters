@@ -58,7 +58,7 @@ export function PayRuns() {
             <EmptyState icon={Wallet} title={t('payroll.noRuns')}>{t('payroll.noRunsHelp')}</EmptyState>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[40rem] text-small tabular-nums">
+              <table className="w-full min-w-160 text-small tabular-nums">
                 <thead className="text-left text-caption text-muted">
                   <tr><th className="py-2 font-semibold">{t('payroll.periodLabel')}</th><th className="py-2 font-semibold">{t('payroll.department')}</th><th className="py-2 font-semibold">{t('payroll.payDate')}</th><th className="py-2 font-semibold">{t('payroll.status')}</th><th className="py-2 text-right font-semibold">{t('payroll.people')}</th><th className="py-2 text-right font-semibold">{t('payroll.gross')}</th><th className="py-2 text-right font-semibold">{t('payroll.net')}</th></tr>
                 </thead>
@@ -291,14 +291,14 @@ function RunPanel({ id, deptName, onClose, onChanged }: { id: string; deptName: 
           ) : null}
           {d.byDepartment.length > 1 || d.run.departmentId === null ? (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[30rem] text-small tabular-nums">
+              <table className="w-full min-w-120 text-small tabular-nums">
                 <thead className="text-left text-caption text-muted"><tr><th className="py-1.5 font-semibold">{t('payroll.department')}</th><th className="py-1.5 text-right font-semibold">{t('payroll.people')}</th><th className="py-1.5 text-right font-semibold">{t('payroll.gross')}</th><th className="py-1.5 text-right font-semibold">{t('payroll.employerCost')}</th></tr></thead>
                 <tbody className="divide-y divide-line">{d.byDepartment.map((b) => <tr key={b.departmentId ?? 'none'}><td className="py-1.5">{b.departmentId ? deptName(b.departmentId) : t('departments.none')}</td><td className="py-1.5 text-right">{b.people}</td><td className="py-1.5 text-right">{money(b.gross)}</td><td className="py-1.5 text-right">{money(b.employerCost)}</td></tr>)}</tbody>
               </table>
             </div>
           ) : null}
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[44rem] text-small tabular-nums">
+            <table className="w-full min-w-176 text-small tabular-nums">
               <thead className="text-left text-caption text-muted">
                 <tr><th className="py-1.5 font-semibold">{t('payroll.employee')}</th><th className="py-1.5 text-right font-semibold">{t('payroll.hours')}</th><th className="py-1.5 text-right font-semibold">{t('payroll.gross')}</th><th className="py-1.5 text-right font-semibold">CPP</th><th className="py-1.5 text-right font-semibold">EI</th><th className="py-1.5 text-right font-semibold">{t('payroll.tax')}</th><th className="py-1.5 text-right font-semibold">{t('payroll.net')}</th><th className="py-1.5 pl-6 font-semibold">{t('payroll.paidTo')}</th></tr>
               </thead>

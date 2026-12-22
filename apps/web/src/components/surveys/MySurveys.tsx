@@ -84,7 +84,7 @@ function SurveyCard({ s, onDone }: { s: MySurvey; onDone: () => void }) {
                     <div className="grid gap-1">
                       <div className="grid grid-cols-5 gap-2" role="radiogroup" aria-label={q.text}>
                         {[1, 2, 3, 4, 5].map((n) => (
-                          <label key={n} className={cn('grid h-12 cursor-pointer place-items-center rounded-xl border text-body-strong transition-colors has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-brand', answers[q.id] === n ? 'border-brand bg-brand text-brand-contrast' : 'border-line bg-panel hover:bg-surface')}>
+                          <label key={n} className={cn('grid h-12 cursor-pointer place-items-center rounded-xl border text-body-strong transition-colors has-focus-visible:outline-solid has-focus-visible:outline-2 has-focus-visible:outline-brand', answers[q.id] === n ? 'border-brand bg-brand text-brand-contrast' : 'border-line bg-panel hover:bg-surface')}>
                             <input id={n === 1 ? `q-${s.id}-${q.id}` : undefined} type="radio" name={q.id} value={n} className="sr-only" checked={answers[q.id] === n} onChange={() => set(q.id, n)} />
                             {n}
                           </label>
@@ -104,7 +104,7 @@ function SurveyCard({ s, onDone }: { s: MySurvey; onDone: () => void }) {
                         const cur = answers[q.id];
                         const on = multi ? Array.isArray(cur) && cur.includes(o) : cur === o;
                         return (
-                          <label key={o} className={cn('flex min-h-[2.75rem] cursor-pointer items-center gap-3 rounded-xl border px-3 text-body', on ? 'border-brand bg-brand/10' : 'border-line hover:bg-surface')}>
+                          <label key={o} className={cn('flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border px-3 text-body', on ? 'border-brand bg-brand/10' : 'border-line hover:bg-surface')}>
                             <input
                               id={k === 0 ? `q-${s.id}-${q.id}` : undefined}
                               type={multi ? 'checkbox' : 'radio'}

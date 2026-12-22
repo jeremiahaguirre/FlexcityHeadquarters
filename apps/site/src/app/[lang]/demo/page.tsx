@@ -41,7 +41,7 @@ export default async function Demo(props: { params: Promise<{ lang: Lang }> }) {
         {/* Beside a wide video only: on a phone the role cards right under the video are the way in. */}
         <div className="hidden lg:block">
           {/* The motto in its three beats, each kept on one line ("Every shift." / "Every site." / "One HQ."). */}
-          <p className="mt-6 text-heading font-bold [text-wrap:balance]">
+          <p className="mt-6 text-heading font-bold text-balance">
             {all.home.motto.split(/(?<=\.) /).map((beat, i) => (
               <span key={beat}>
                 {i ? ' ' : null}
@@ -80,7 +80,7 @@ export default async function Demo(props: { params: Promise<{ lang: Lang }> }) {
               <a href={demoLink('HR_ADMIN', params.lang)} className="font-semibold text-brand-text hover:underline">{roleTitle('HR_ADMIN')}</a> · {sc.demoHr}
             </figcaption>
           </figure>
-          <figure {...reveal(1)} className="mx-auto w-full max-w-[15rem]">
+          <figure {...reveal(1)} className="mx-auto w-full max-w-60">
             <Phone name="phone-board" lang={params.lang} />
             <figcaption className="mt-5 text-small leading-6 text-muted">
               <a href={demoLink('STAFF', params.lang)} className="font-semibold text-brand-text hover:underline">{roleTitle('STAFF')}</a> · {sc.demoStaff}

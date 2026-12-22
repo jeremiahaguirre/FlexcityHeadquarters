@@ -24,7 +24,7 @@ const SENSITIVE = new Set(['users.write', 'users.privacy', 'payroll.export', 'di
 function Switch({ on, label, disabled, onChange }: { on: boolean; label: string; disabled?: boolean; onChange: () => void }) {
   return (
     <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={onChange} className={`relative h-6 w-10 shrink-0 rounded-full transition-colors disabled:opacity-40 ${on ? 'bg-brand' : 'bg-line'}`}>
-      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-[left] ${on ? 'left-[1.125rem]' : 'left-0.5'}`} />
+      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-[left] ${on ? 'left-4.5' : 'left-0.5'}`} />
     </button>
   );
 }
@@ -52,7 +52,7 @@ export function AccessPanel({ id }: PanelProps) {
     <tr>
       <th className="sticky left-0 z-10 bg-panel py-2 pr-4 text-left font-semibold" />
       {a.roles.map((r) => (
-        <th key={r.role} className="min-w-[6.5rem] px-2 py-2 text-center align-bottom">
+        <th key={r.role} className="min-w-26 px-2 py-2 text-center align-bottom">
           <span className="block text-caption font-semibold">{roleName(r.role)}</span>
           {r.customized ? (
             <button
@@ -72,7 +72,7 @@ export function AccessPanel({ id }: PanelProps) {
   );
   const table = (rows: ReactNode) => (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[46rem] border-separate border-spacing-0 text-small">
+      <table className="w-full min-w-184 border-separate border-spacing-0 text-small">
         <thead>{head}</thead>
         <tbody>{rows}</tbody>
       </table>

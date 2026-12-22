@@ -102,7 +102,7 @@ export default function ForecastPage() {
         <Field label={t('overtime.position')}>{(p) => <Select {...p} value={positionId} onChange={(e) => setPositionId(e.target.value)}>{positions.data?.map((x) => <option key={x.id} value={x.id}>{lng === 'fr-CA' && x.nameFr ? x.nameFr : x.name}</option>)}</Select>}</Field>
         <div className="flex items-center gap-2">
           <Button variant="secondary" size="sm" aria-label={t('forecast.prev')} onClick={() => setWeek(shift(week, -7))}><ChevronLeft className="h-4 w-4" aria-hidden="true" /></Button>
-          <span className="min-w-[9rem] text-center text-small font-semibold">{label(week)}</span>
+          <span className="min-w-36 text-center text-small font-semibold">{label(week)}</span>
           <Button variant="secondary" size="sm" aria-label={t('forecast.next')} onClick={() => setWeek(shift(week, 7))}><ChevronRight className="h-4 w-4" aria-hidden="true" /></Button>
         </div>
       </div>
@@ -133,7 +133,7 @@ export default function ForecastPage() {
               ) : null}
             </div>
             <div className="relative overflow-x-auto">
-              <table className="w-full min-w-[42rem] border-separate border-spacing-1 text-center text-caption">
+              <table className="w-full min-w-2xl border-separate border-spacing-1 text-center text-caption">
                 <thead>
                   <tr>
                     <td />
