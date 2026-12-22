@@ -826,7 +826,7 @@ export function Planner({ onOpenFill, refreshKey }: { onOpenFill: () => void; re
           <Button variant="secondary" size="sm" aria-label={t('planner.prev')} onClick={() => setAnchor(stepAnchor(view, anchor, -1))}>
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           </Button>
-          <p className="min-w-0 flex-1 text-balance text-center text-small font-semibold leading-tight sm:min-w-40 sm:flex-none sm:text-body-strong" aria-live="polite">
+          <p className="min-w-0 flex-1 text-balance text-center text-small font-semibold leading-tight sm:min-w-40 sm:flex-none sm:text-body-strong sm:leading-6" aria-live="polite">
             {title}
           </p>
           <Button variant="secondary" size="sm" aria-label={t('planner.next')} onClick={() => setAnchor(stepAnchor(view, anchor, 1))}>
