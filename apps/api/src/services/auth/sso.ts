@@ -26,9 +26,9 @@ import { assertPublicUrl, publicRequest } from '../../lib/egress.js';
 import { safeNext } from '../../lib/safeNext.js';
 import { keys, tenantKekId } from '../../routes/context.js';
 import { open, seal } from '../crypto/envelope.js';
-import { ADMIN_LEVEL, accessOf, needsPasskey, ssoNeedsPasskey } from '../../auth/middleware.js';
-import { endAllSignIns } from '../../auth/endSignIns.js';
-import type { SsoStrength } from '../../auth/tokens.js';
+import { ADMIN_LEVEL, accessOf, everyRoleNeedsPasskey, needsPasskey, ssoNeedsPasskey } from '../../auth/middleware.js';
+import { endLinkAccess, linkedBeforeRule } from './ssoLinkPasskeys.js';
+import { type SsoStrength, lockSessions } from '../../auth/tokens.js';
 
 export const STATE_COOKIE = 'fc_sso';
 const STATE_TTL_S = 10 * 60;
@@ -75,8 +75,10 @@ interface State {
   rat?: number;
   /** Where to go after signing in (a path on this site). */
   nx?: string;
-  /** Linking: the account signed in, with a second factor, in the browser that started this. */
+  /** Linking: the account signed in, with a recent passkey, in the browser that started this (linkingUser). */
   lu?: string;
+  /** That account's sessions version then: once its sessions end, this sign-in no longer links it. */
+  ls?: number;
 }
 async function signState(s: State) {
   return new SignJWT({ ...s }).setProtectedHeader({ alg: 'HS256' }).setAudience('fh-sso-state').setIssuedAt().setExpirationTime(`${STATE_TTL_S}s`).sign(secret());
@@ -171,7 +173,7 @@ async function discover(issuer: string): Promise<Discovery> {
   return doc;
 }
 
-async function oidcStart(c: SsoConnection, sub: string, loginHint?: string, nx?: string, lu?: string) {
+async function oidcStart(c: SsoConnection, sub: string, loginHint?: string, nx?: string, linking?: Linking) {
   const doc = await discover(c.oidcIssuer!);
   const state = b64url(randomBytes(24));
   const nonce = b64url(randomBytes(24));
@@ -188,7 +190,7 @@ async function oidcStart(c: SsoConnection, sub: string, loginHint?: string, nx?:
   q.set('code_challenge', b64url(createHash('sha256').update(verifier).digest()));
   q.set('code_challenge_method', 'S256');
   if (loginHint) q.set('login_hint', loginHint);
-  return { url: url.toString(), cookie: await signState({ tid: c.tenantId, p: 'OIDC', state, nonce, verifier, nx, lu }) };
+  return { url: url.toString(), cookie: await signState({ tid: c.tenantId, p: 'OIDC', state, nonce, verifier, nx, ...linkState(linking) }) };
 }
 
 async function oidcFinish(c: SsoConnection, sub: string, st: State, query: Record<string, unknown>) {
@@ -262,19 +264,19 @@ export function ssoStrengthOf(proof: SsoProof, now = Math.floor(Date.now() / 100
 
 /**
  * Whether a single sign-on gives the session its second factor (ASVS 6.8.4; decision 1).
- * - Roles that need a passkey (needsPasskey): only with proof of a phishing-resistant method, and for
+ * - Roles that need a passkey (every staff role with `everyone`, D-38; else needsPasskey): only with proof of a phishing-resistant method, and for
  *   admin-level powers a provider sign-in at most 15 minutes old. The city's "our provider always
  *   requires MFA" switch and a plain `mfa` amr never count. Without the proof the session owes a
  *   passkey (passkeyRequired), whatever the city's own settings.
- * - Everyone else: as before, any second factor the provider reports, or the city's switch.
+ * - Anyone else, only without `everyone`: any second factor the provider reports, or the city's switch.
  * The strength goes with the session, and requireAuth applies the same rule on every request
  * (ssoNeedsPasskey), so powers given after sign-in are covered too.
  */
-export function ssoSecondFactor(proof: SsoProof, opts: { idpMfa: boolean; permissions: Iterable<string>; now?: number }): { mfa: boolean; passkeyRequired: boolean; strength: SsoStrength } {
+export function ssoSecondFactor(proof: SsoProof, opts: { idpMfa: boolean; permissions: Iterable<string>; everyone?: boolean; now?: number }): { mfa: boolean; passkeyRequired: boolean; strength: SsoStrength } {
   const perms = [...opts.permissions];
   const strength = ssoStrengthOf(proof, opts.now);
-  if (!needsPasskey(perms)) return { mfa: proof.mfa || opts.idpMfa, passkeyRequired: false, strength };
-  const mfa = !ssoNeedsPasskey(strength, perms);
+  if (!opts.everyone && !needsPasskey(perms)) return { mfa: proof.mfa || opts.idpMfa, passkeyRequired: false, strength };
+  const mfa = !ssoNeedsPasskey(strength, perms, opts.everyone);
   return { mfa, passkeyRequired: !mfa, strength };
 }
 
@@ -326,11 +328,11 @@ export function samlMetadata(sub: string) {
   return new SAML({ issuer: u.entityId, callbackUrl: u.acsUrl, idpCert: 'unused', wantAssertionsSigned: true, identifierFormat: 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress' }).generateServiceProviderMetadata(null);
 }
 
-async function samlStart(c: SsoConnection, sub: string, nx?: string, lu?: string) {
+async function samlStart(c: SsoConnection, sub: string, nx?: string, linking?: Linking) {
   const cache = cookieCache();
   const url = await samlFor(c, sub, cache).getAuthorizeUrlAsync('', undefined, {});
   if (!cache.saved) throw new SsoError('SSO_PROVIDER_MISCONFIGURED');
-  return { url, cookie: await signState({ tid: c.tenantId, p: 'SAML', rid: cache.saved, rat: cache.savedAt ? new Date(cache.savedAt).getTime() || Date.now() : Date.now(), nx, lu }) };
+  return { url, cookie: await signState({ tid: c.tenantId, p: 'SAML', rid: cache.saved, rat: cache.savedAt ? new Date(cache.savedAt).getTime() || Date.now() : Date.now(), nx, ...linkState(linking) }) };
 }
 
 const SAML_EMAIL = ['email', 'mail', 'urn:oid:0.9.2342.19200300.100.1.3', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn'];
@@ -365,10 +367,10 @@ export function ready(c: SsoConnection | null): c is SsoConnection {
 export { safeNext };
 
 /**
- * `linking`: the account whose recent, second-factor session started this (see linkingUser).
+ * `linking`: the account whose session, with a recent passkey, started this (see linkingUser).
  * Only then can an account that may sign in without single sign-on be linked to a directory account.
  */
-export async function startSso(tenantId: string, sub: string, loginHint?: string, next?: string, linking?: string) {
+export async function startSso(tenantId: string, sub: string, loginHint?: string, next?: string, linking?: Linking) {
   const c = await withTenant(tenantId, connectionFor);
   if (!ready(c)) throw new SsoError('SSO_OFF');
   const nx = safeNext(next);
@@ -380,6 +382,13 @@ export async function startSso(tenantId: string, sub: string, loginHint?: string
  * can turn it off). Their first link to a directory account needs their own sign-in (SEC-06).
  */
 export const mustLinkFirst = (roles: AccessRole[]) => roles.includes('HR_ADMIN') || permissionsFor(roles).has('tenant.configure');
+
+/** The account a sign-in started from, and its sessions version then. */
+export interface Linking {
+  userId: string;
+  sessionsVersion: number;
+}
+const linkState = (l?: Linking) => (l ? { lu: l.userId, ls: l.sessionsVersion } : {});
 
 /** Checks the provider's answer and returns the one-time code for /sso. */
 export async function finishSso(tenantId: string, sub: string, p: State['p'], rawState: string | undefined, input: Record<string, unknown>): Promise<{ code: string; next?: string }> {
@@ -395,8 +404,10 @@ export async function finishSso(tenantId: string, sub: string, p: State['p'], ra
   const access = pre ? await accessOf(tenantId, pre.id, pre.roles) : null;
   // Access that can't be read (accessOf's cached "not active" right after a reactivation) is treated
   // as admin-level: fail closed, never the staff rule.
-  const factor = ssoSecondFactor(who, { idpMfa: c.idpMfa, permissions: access?.permissions ?? ADMIN_LEVEL });
+  const factor = ssoSecondFactor(who, { idpMfa: c.idpMfa, permissions: access?.permissions ?? ADMIN_LEVEL, everyone: await everyRoleNeedsPasskey(tenantId) });
   const out: { code: string } | { refused: string; userId: string | null } = await withTenant(tenantId, async (tx) => {
+    // Linking waits for anything ending this person's sessions, then reads the account as that left it.
+    if (pre && st.lu === pre.id) await lockSessions(tx, pre.id, 'end');
     const user = await tx.user.findUnique({ where: { tenantId_email: { tenantId, email } } });
     if (!user || user.status !== 'ACTIVE' || user.processingRestrictedAt) return { refused: 'SSO_NO_ACCOUNT', userId: user?.id ?? null };
     // A link made before the linking rule and not yet checked (services/auth/ssoLinks.ts) doesn't count
@@ -404,12 +415,19 @@ export async function finishSso(tenantId: string, sub: string, p: State['p'], ra
     const linked = user.ssoSubject && (user.ssoLinkCheckedAt || !mustLinkFirst(user.roles)) ? user.ssoSubject : null;
     if (linked && linked !== who.subject) return { refused: 'SSO_SUBJECT_CHANGED', userId: user.id };
     // Whoever controls the provider can assert any email (SEC-06): an administrator's account is
-    // linked only from their own recent sign-in with a second factor, never by the provider's word.
-    if (!linked && mustLinkFirst(user.roles) && st.lu !== user.id) return { refused: 'SSO_LINK_FIRST', userId: user.id };
+    // linked only from their own recent sign-in with a passkey, never by the provider's word, and only
+    // while the sessions of then still stand: a passkey or session ended since doesn't link it.
+    if (!linked && mustLinkFirst(user.roles) && !(st.lu === user.id && st.ls === user.sessionsVersion)) return { refused: 'SSO_LINK_FIRST', userId: user.id };
     // Replacing an unchecked link ends what it may have opened, as the daily run would have: once stamped, that run skips the account.
     if (!linked && user.ssoSubject) {
-      await endAllSignIns(tx, user.id);
-      await audit(tx, { tenantId, actorId: user.id, action: 'auth.sso.link_cleared', entity: 'User', entityId: user.id, after: { reason: 'linked_again' } });
+      const preRule = await linkedBeforeRule(tx, user.id);
+      const { enrolledThroughLink } = await endLinkAccess(tx, tenantId, user, { actorId: user.id, reason: 'linked_again', relinks: false, tell: false, passkeys: preRule });
+      // The passkey this sign-in rests on may be one of those just removed. Returned, not thrown, so the
+      // clearing is kept: they sign in again, set up a new passkey and link from that.
+      if (enrolledThroughLink) {
+        await tx.user.update({ where: { id: user.id }, data: { ssoSubject: null } });
+        return { refused: 'SSO_LINK_FIRST', userId: user.id };
+      }
     }
     if (!linked) await tx.user.update({ where: { id: user.id }, data: { ssoSubject: who.subject, ssoLinkCheckedAt: new Date() } });
     await tx.ssoConnection.update({ where: { id: c.id }, data: { lastUsedAt: new Date() } });

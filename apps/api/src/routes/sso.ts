@@ -10,10 +10,10 @@ import { appUrl, consumeAuthToken } from '../auth/authTokens.js';
 import { authOf, factorProvenRecently, requirePermission, requireRecentAuth, requireModule, requireWholeOrganization } from '../auth/middleware.js';
 import { allow } from '../auth/rateLimit.js';
 import { isWholeOrgHrAdmin } from '../auth/roles.js';
-import { asSsoStrength, epochSeconds, issueRefreshToken, liveSession, signAccessToken } from '../auth/tokens.js';
+import { asSsoStrength, epochSeconds, issueRefreshToken, liveSession, lockSessions, signAccessToken } from '../auth/tokens.js';
 import { audit, withTenant } from '../lib/db.js';
 import { HttpError } from '../lib/errors.js';
-import { checkIssuerHost, checkIssuerUrl, connectionFor, finishSso, samlMetadata, sealClientSecret, spUrls, SsoError, startSso, STATE_COOKIE, stateCookieOpts } from '../services/auth/sso.js';
+import { checkIssuerHost, checkIssuerUrl, connectionFor, finishSso, type Linking, samlMetadata, sealClientSecret, spUrls, SsoError, startSso, STATE_COOKIE, stateCookieOpts } from '../services/auth/sso.js';
 import { COOKIE, cookieOpts } from './auth.js';
 import { h, subdomainOf } from './context.js';
 import { formBody } from '../lib/bodyParsers.js';
@@ -24,12 +24,19 @@ export const ssoAuthRouter = Router();
  * The account signed in in this browser, if it proved its passkey within the last few minutes (an
  * emailed or texted code is never the factor, D-38): only that account can be linked to a directory account by a sign-in started here.
  */
-async function linkingUser(req: express.Request): Promise<string | undefined> {
+async function linkingUser(req: express.Request): Promise<Linking | undefined> {
   const raw = req.cookies?.[COOKIE] as string | undefined;
   if (!raw) return undefined;
-  const s = await withTenant(req.tenantId!, (tx) => liveSession(tx, raw));
+  const s = await withTenant(req.tenantId!, async (tx) => {
+    const seen = await liveSession(tx, raw);
+    if (!seen) return null;
+    // Sessions being ended right now end first: the session and the version below then belong together.
+    await lockSessions(tx, seen.userId, 'rotate');
+    const live = await liveSession(tx, raw);
+    return live && { ...live, ...(await tx.user.findUniqueOrThrow({ where: { id: live.userId }, select: { sessionsVersion: true } })) };
+  });
   if (!s || s.tenantId !== req.tenantId) return undefined;
-  return (await factorProvenRecently(s.tenantId, s)) ? s.userId : undefined;
+  return (await factorProvenRecently(s.tenantId, s)) ? { userId: s.userId, sessionsVersion: s.sessionsVersion } : undefined;
 }
 
 ssoAuthRouter.get(
@@ -142,8 +149,9 @@ const PEM = /^(-----BEGIN CERTIFICATE-----)?[\sA-Za-z0-9+/=]+(-----END CERTIFICA
 
 /**
  * Who signs everyone in is the most sensitive setting there is: whoever controls the provider can sign
- * in as anyone it names (SEC-06). Only an HR administrator for the whole organization, after a recent
- * sign-in with a second factor, and never a support visit.
+ * in as anyone it names (SEC-06). Only an HR administrator for the whole organization, with a passkey
+ * (or single sign-on that proved its equivalent; a code never counts, D-38) and a recent sign-in, and
+ * never a support visit.
  */
 function assertStrongAdmin(a: ReturnType<typeof authOf>) {
   if (a.support) throw new HttpError(403, 'SUPPORT_READ_ONLY', 'FH support can look, not change anything.');

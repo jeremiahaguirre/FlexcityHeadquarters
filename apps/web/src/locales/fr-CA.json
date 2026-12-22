@@ -50,7 +50,7 @@
       "SSO_SUBJECT_CHANGED": "Ce compte est lié à un autre compte d’annuaire. Communiquez avec les RH.",
       "LINK_EXPIRED": "Cette connexion a expiré. Réessayez.",
       "SSO_EMAIL_UNVERIFIED": "Le service de connexion de votre organisation indique que cette adresse courriel n’est pas vérifiée : elle ne peut pas servir à vous connecter ici. Adressez-vous à votre équipe informatique.",
-      "SSO_LINK_FIRST": "Un compte administrateur se lie à l’authentification unique une seule fois, à partir d’une connexion récente avec votre clé d’accès. Connectez-vous avec votre mot de passe et votre clé d’accès, puis choisissez « Lier mon compte d’annuaire » dans Paramètres › Authentification unique."
+      "SSO_LINK_FIRST": "Un compte administrateur se lie à l’authentification unique une seule fois, à partir d’une connexion récente avec votre clé d’accès. Connectez-vous avec votre mot de passe et votre clé d’accès (configurez-en une nouvelle si on vous le demande), puis choisissez « Lier mon compte d’annuaire » dans Paramètres › Authentification unique."
     },
     "closedExport": "Le compte de cette organisation est fermé. Les administrateurs peuvent encore se connecter pour télécharger ses données jusqu’au {{date}}.",
     "closedNoAccess": "Le compte de cette organisation est fermé. Communiquez avec votre administrateur ou FlexcityHeadquarters."
@@ -315,6 +315,9 @@
     "sso_link_cleared": "Votre compte a été dissocié de l’authentification unique de votre organisation, car le lien datait d’avant une règle plus sûre, et vous avez été déconnecté partout. Connectez-vous avec votre mot de passe et votre clé d’accès, puis utilisez de nouveau l’authentification unique pour le relier.",
     "sso_link_cleared_relink": "Votre compte a été dissocié de l’authentification unique de votre organisation, car le lien datait d’avant une règle plus sûre, et vous avez été déconnecté partout. Votre prochaine authentification unique le reliera de nouveau.",
     "staff_sso_link_cleared": "Le compte de {{name}} a été dissocié de l’authentification unique : le lien datait d’avant la règle actuelle. La personne le reliera à sa prochaine authentification unique.",
+    "sso_link_cleared_passkeys": "Votre compte a été dissocié de l’authentification unique de votre organisation, car le lien datait d’avant une règle plus sûre. Les clés d’accès configurées par ce lien, et celles ajoutées depuis, ont été retirées, et vous avez été déconnecté partout. Connectez-vous avec votre mot de passe, configurez une nouvelle clé d’accès, puis liez de nouveau votre compte d’annuaire dans Paramètres › Authentification unique.",
+    "sso_link_cleared_relink_passkeys": "Votre compte a été dissocié de l’authentification unique de votre organisation, car le lien datait d’avant une règle plus sûre. Les clés d’accès configurées par ce lien, et celles ajoutées depuis, ont été retirées, et vous avez été déconnecté partout. Votre prochaine authentification unique le reliera de nouveau; configurez ensuite une nouvelle clé d’accès.",
+    "staff_sso_link_cleared_passkeys": "Le compte de {{name}} a été dissocié de l’authentification unique : le lien datait d’avant la règle actuelle. Les clés d’accès configurées par ce lien, et celles ajoutées depuis, ont été retirées. La personne se reconnecte et configure une nouvelle clé d’accès. Vérifiez avec elle que la nouvelle clé est la sienne, et que les clés retirées l’étaient aussi.",
     "generic": "Vous avez une nouvelle mise à jour.",
     "shift_available": "Un quart que vous pouvez prendre a été affiché au tableau.",
     "shift_assigned": "Un quart a été ajouté à votre horaire.",

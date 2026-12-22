@@ -47,6 +47,16 @@ describe('roles that need a passkey', () => {
   });
 });
 
+describe('where every staff role needs a passkey (D-38)', () => {
+  const everyone = (who: keyof typeof perms, proof: { mfa?: boolean; phishingResistant?: boolean; authTime?: number }) =>
+    ssoSecondFactor({ mfa: !!proof.mfa, phishingResistant: !!proof.phishingResistant, authTime: proof.authTime }, { idpMfa: true, permissions: perms[who], everyone: true, now: NOW });
+
+  it.each(['lifeguard', 'head', 'steward', 'frontDesk', 'manager', 'hr'] as const)('%s: a plain mfa amr or the city switch never counts; phishing-resistant proof does', (who) => {
+    expect(everyone(who, { mfa: true, authTime: NOW })).toMatchObject({ mfa: false, passkeyRequired: true });
+    expect(everyone(who, { phishingResistant: true, authTime: NOW - 60 })).toMatchObject({ mfa: true, passkeyRequired: false });
+  });
+});
+
 describe('what the session keeps, so the rule applies on every request', () => {
   it('records weak, phishing-resistant, or phishing-resistant within 15 minutes', () => {
     expect(factor('lifeguard', { mfa: true }).strength).toBe('weak');

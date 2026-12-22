@@ -7,7 +7,7 @@ import { Router } from 'express';
 import { notify, usersWithPermission } from '../services/notifications/notifier.js';
 import { z } from 'zod';
 import { authOf, requireAuth, requireRecentAuth } from '../auth/middleware.js';
-import { epochSeconds, issueRefreshToken, markReauthenticated, revokeOtherSessions, signAccessToken, verifyPassword } from '../auth/tokens.js';
+import { epochSeconds, issueRefreshToken, lockSessions, markReauthenticated, revokeOtherSessions, signAccessToken, verifyPassword } from '../auth/tokens.js';
 import { forgetSessions } from '../services/people/customRoles.js';
 import type { AuthContext } from '../auth/middleware.js';
 import { allow, reserve } from '../auth/rateLimit.js';
@@ -127,6 +127,9 @@ passkeyAuthRouter.post(
 // ------------------------------------------------ Manage my passkeys
 export const myPasskeysRouter = Router();
 
+/** A session that really came from single sign-on ('legacy' may not have) and still owes a passkey. */
+const unprovenSso = (a: AuthContext) => a.passkeyRequired && a.ssoStrength !== undefined && a.ssoStrength !== 'legacy';
+
 /**
  * While a required second factor is missing, someone holding only the password
  * may add a first passkey, but not add more or remove any.
@@ -140,7 +143,7 @@ async function enrolmentOnly(a: AuthContext, existing: number, tx?: Tx) {
   // code at all, so it enrols its first passkey directly; that enrolment is audited and the person and
   // the HR admins are told (addPasskey). A session only marked at the release ('legacy') may have been
   // a password sign-in, so the code-first rule still applies to it; it signs in again to enrol.
-  const ssoOwesPasskey = a.passkeyRequired && a.ssoStrength !== undefined && a.ssoStrength !== 'legacy';
+  const ssoOwesPasskey = unprovenSso(a);
   // Where every role needs a passkey (D-38), a code confirmed in this session (or a reset link used)
   // is what opens a first passkey; it is never the factor itself.
   if (a.mfaPending && !ssoOwesPasskey && !a.codeConfirmed && existing === 0 && (await codesAllowed(a.tenantId, tx))) throw new HttpError(403, 'MFA_CODE_FIRST', 'Confirm with a sign-in code first, then add a passkey.');
@@ -185,11 +188,18 @@ const addPasskey = h(async (req, res) => {
   const r = await verifyRegistration(await rpFor(req), body.challengeId, 'register', body.response as unknown as RegistrationResponseJSON);
   if (r.challenge.userId !== a.userId) throw new HttpError(400, 'PASSKEY_FAILED', 'That passkey could not be set up.');
   const p = await withTenant(a.tenantId, async (tx) => {
+    // Sessions being ended right now end first (ssoLinkPasskeys.ts, a reset), and this one with them: a
+    // passkey added alongside would outlive what ended them.
+    await lockSessions(tx, a.userId, 'rotate');
+    const { sessionsVersion } = await tx.user.findUniqueOrThrow({ where: { id: a.userId }, select: { sessionsVersion: true } });
+    if (sessionsVersion !== (a.sessionsVersion ?? 0)) throw new HttpError(401, 'SESSION_ENDED', 'This session was signed out. Sign in again.');
     await enrolmentOnly(a, await tx.passkey.count({ where: { userId: a.userId } }), tx);
+    const afterSso = unprovenSso(a);
     const created = await tx.passkey.create({
       data: { tenantId: a.tenantId, userId: a.userId, credentialId: r.credentialId, publicKey: r.publicKey, counter: r.counter, transports: r.transports, name: body.name ?? deviceName(req.header('user-agent')) },
     });
-    await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'passkey.add', entity: 'User', entityId: a.userId, after: { name: created.name, ...(a.passkeyRequired ? { afterUnprovenSso: true } : {}) } });
+    // `afterUnprovenSso`: clearing a link from before the linking rule removes these (ssoLinkPasskeys.ts).
+    await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'passkey.add', entity: 'User', entityId: a.userId, after: { name: created.name, ...(afterSso ? { afterUnprovenSso: true } : {}) } });
     await tellOwner(tx, a, 'passkey_added', created.name);
     // A first passkey added by a session single sign-on didn't prove (WP-38): until HR-issued
     // enrolment exists (WP-4, WP-9), the person and the HR admins are told, so a stolen IdP sign-in
@@ -199,10 +209,9 @@ const addPasskey = h(async (req, res) => {
       // HR by permission (users.write), so custom HR roles and overrides count (test/unit/roleLiterals.test.ts).
       const hr = (await usersWithPermission(tx, a.tenantId, 'users.write', [a.userId])).map((id) => ({ id }));
       // After single sign-on, or a first passkey owed under the every-role rule (D-38).
-      const sso = a.ssoStrength !== undefined && a.ssoStrength !== 'legacy';
       await notify(tx, a.tenantId, [
-        { userId: a.userId, type: sso ? 'passkey_added_after_sso' : 'passkey_first_added', link: '/profile' },
-        ...hr.map((h) => ({ userId: h.id, type: sso ? 'staff_passkey_added_after_sso' : 'staff_passkey_first_added', params: { name: `${me.firstName} ${me.lastName}` }, link: `/manage/staff/person?id=${a.userId}` })),
+        { userId: a.userId, type: afterSso ? 'passkey_added_after_sso' : 'passkey_first_added', link: '/profile' },
+        ...hr.map((h) => ({ userId: h.id, type: afterSso ? 'staff_passkey_added_after_sso' : 'staff_passkey_first_added', params: { name: `${me.firstName} ${me.lastName}` }, link: `/manage/staff/person?id=${a.userId}` })),
       ]);
     }
     return created;
