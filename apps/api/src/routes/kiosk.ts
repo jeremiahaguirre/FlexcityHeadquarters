@@ -16,12 +16,13 @@ import { addressKey } from '../lib/address.js';
 import { permissionsFor } from '../auth/permissions.js';
 import { kioskPinLocks } from '../lib/metrics.js';
 import { notify } from '../services/notifications/notifier.js';
-import { hashPassword, verifyPassword } from '../auth/tokens.js';
+import { hashPassword } from '../auth/tokens.js';
 import { config } from '../config.js';
 import type { Tx } from '../lib/db.js';
 import { audit, withTenant } from '../lib/db.js';
 import { HttpError, forbidden, notFound } from '../lib/errors.js';
 import { resolveFeatures } from '../services/platform/features.js';
+import { KIOSK_LIMITS, lockAfterFailure, pinKey, pinMatches, reservePin } from '../services/timeclock/kioskPin.js';
 import { clockIn, clockOut } from '../services/timeclock/punches.js';
 import { h } from './context.js';
 
@@ -195,27 +196,6 @@ kioskRouter.get(
   }),
 );
 
-/**
- * Kiosk PIN guessing limits (wrong PINs only: someone punching in and out all day is never locked):
- * - per employee number: 5 wrong PINs in 15 minutes lock that number for 15 minutes, doubling with
- *   each further lock within 24 hours, up to 24 hours (unknown numbers count the same, so a lock
- *   never says whether a number exists);
- * - per tablet: 15 wrong PINs in 15 minutes (someone trying many numbers) pause the whole tablet
- *   for 15 minutes;
- * - per tablet, all punches: 240 in 15 minutes (a shift change at a big facility fits).
- * Each lock tells the facility's supervisors (in-app; they can see who on the timesheet review).
- */
-export const KIOSK_LIMITS = { pinFailures: 5, pinWindowMs: 15 * 60_000, pinBaseLockMs: 15 * 60_000, pinMaxLockMs: 24 * 3_600_000, tabletFailures: 15, tabletWindowMs: 15 * 60_000, tabletLockMs: 15 * 60_000, tabletRequests: 240 };
-const DAY_MS = 86_400_000;
-
-/** The current lock on an employee number, if any: the nth lock today lasts base × 2^(n−1). */
-async function pinLocked(key: string): Promise<boolean> {
-  const locks = await count(`${key}:locks`, DAY_MS);
-  if (!locks) return false;
-  const ms = Math.min(KIOSK_LIMITS.pinMaxLockMs, KIOSK_LIMITS.pinBaseLockMs * 2 ** (locks - 1));
-  return (await count(`${key}:locks`, ms)) > 0;
-}
-
 /** Tells the supervisors who review this facility's punches (at most 20), in-app. */
 async function tellSupervisors(tx: Tx, k: { tenantId: string; facilityId: string; name: string }, type: 'kiosk_pin_locked' | 'kiosk_tablet_locked', minutes: number) {
   const people = await tx.user.findMany({ where: { status: 'ACTIVE', anonymizedAt: null }, select: { id: true, roles: true } });
@@ -236,31 +216,23 @@ kioskRouter.post(
     if ((await count(`${tabletKey}:locked`, KIOSK_LIMITS.tabletLockMs)) > 0) throw new HttpError(429, 'KIOSK_SLOW_DOWN', 'Too many tries on this tablet. Wait a few minutes.');
     const out = await withKiosk(req, async (tx, k) => {
       const u = await tx.user.findFirst({ where: { employeeNumber: b.employeeNumber, status: 'ACTIVE', anonymizedAt: null }, select: { id: true, firstName: true, kioskPinHash: true, locale: true } });
-      const key = `kiosk-pin:${k.tenantId}:${b.employeeNumber}`;
-      if (await pinLocked(key)) return { error: new HttpError(429, 'KIOSK_LOCKED', 'Too many wrong PINs. Try again later, or punch on your phone.') };
+      const key = pinKey(k.tenantId, b.employeeNumber);
       // Each attempt takes its place among the allowed wrong PINs (per number and per tablet) before
-      // the PIN is checked, so a burst of parallel guesses can't all slip under the limits; a right
-      // PIN gives its places back.
-      const pinSlot = await reserve(key, KIOSK_LIMITS.pinFailures, KIOSK_LIMITS.pinWindowMs);
+      // the PIN is checked; a right PIN gives its places back (services/timeclock/kioskPin.ts).
+      const pinSlot = await reservePin(key);
       if (!pinSlot) return { error: new HttpError(429, 'KIOSK_LOCKED', 'Too many wrong PINs. Try again later, or punch on your phone.') };
       const tabletSlot = await reserve(`${tabletKey}:wrong`, KIOSK_LIMITS.tabletFailures, KIOSK_LIMITS.tabletWindowMs);
       if (!tabletSlot) {
         await pinSlot();
         return { error: new HttpError(429, 'KIOSK_SLOW_DOWN', 'Too many tries on this tablet. Wait a few minutes.') };
       }
-      // A dummy check for an unknown number or one without a PIN: the same work, the same timing.
-      const right = u?.kioskPinHash ? await verifyPassword(`kiosk:${b.pin}`, u.kioskPinHash) : await verifyPassword(`kiosk:${b.pin}`, 'scrypt$AAAA$AAAA').then(() => false);
+      const right = await pinMatches(b.pin, u?.kioskPinHash);
       if (!u || !right) {
-        // The failure that reaches a limit locks (once: the check and the lock are one step per key).
-        const pinLock = await once(`${key}:locks`, async () => {
-          if ((await count(key, KIOSK_LIMITS.pinWindowMs)) < KIOSK_LIMITS.pinFailures || (await pinLocked(key))) return null;
-          await record(`${key}:locks`);
-          return count(`${key}:locks`, DAY_MS);
-        });
+        const pinLock = await lockAfterFailure(key);
         if (pinLock) {
           kioskPinLocks.inc({ scope: 'employee' });
-          await audit(tx, { tenantId: k.tenantId, actorId: null, action: 'kiosk.pin_locked', entity: 'Kiosk', entityId: k.id, after: { employeeNumber: b.employeeNumber, locks: pinLock } });
-          await tellSupervisors(tx, k, 'kiosk_pin_locked', Math.min(KIOSK_LIMITS.pinMaxLockMs, KIOSK_LIMITS.pinBaseLockMs * 2 ** (pinLock - 1)) / 60_000);
+          await audit(tx, { tenantId: k.tenantId, actorId: null, action: 'kiosk.pin_locked', entity: 'Kiosk', entityId: k.id, after: { employeeNumber: b.employeeNumber, locks: pinLock.locks } });
+          await tellSupervisors(tx, k, 'kiosk_pin_locked', pinLock.minutes);
         }
         const tabletLock = await once(`${tabletKey}:locked`, async () => {
           if ((await count(`${tabletKey}:wrong`, KIOSK_LIMITS.tabletWindowMs)) < KIOSK_LIMITS.tabletFailures || (await count(`${tabletKey}:locked`, KIOSK_LIMITS.tabletLockMs))) return null;

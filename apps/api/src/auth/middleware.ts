@@ -101,6 +101,15 @@ export const supportMayOpen = (url: string) => {
   return path !== null && !SUPPORT_BLOCKED.some((r) => r.test(path));
 };
 
+/**
+ * All a quick punch token opens (the owner's decision 2, D-33): the person's own punches and
+ * working-alone check-ins, help included. Everything else needs a full sign-in. Matched against the
+ * canonical path, with its method; no path here takes a parameter.
+ */
+const QUICK_ALLOWED: ReadonlySet<string> = new Set(['GET /api/quick/state', 'POST /api/timeclock/in', 'POST /api/timeclock/out', 'POST /api/me/lone-work/check-in', 'POST /api/me/lone-work/help']);
+const QUICK_PERMISSIONS: ReadonlySet<string> = new Set(['timeclock.punch', 'lonework.self']);
+export const quickMayOpen = (method: string, url: string) => QUICK_ALLOWED.has(`${method} ${canonicalPath(url)}`);
+
 /** All a closed organization's administrators can reach: who they are, their passkeys or a sign-in code, and the export. */
 const CLOSED_EXPORT = /^\/api\/(me|me\/passkeys(\/.*)?|auth\/passkeys|auth\/step-up(\/options)?|auth\/mfa\/(options|code|code\/verify)|data-export(\/.*)?)$/;
 const mfaExempt = (url: string) => MFA_EXEMPT.some((r) => r.test(url.split('?')[0]!));
@@ -132,6 +141,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       }
       throw new HttpError(401, 'UNAUTHENTICATED', 'Invalid or expired access token');
     });
+    if (claims.quick && !quickMayOpen(req.method, routedPath(req))) throw new HttpError(403, 'QUICK_ONLY', 'Sign in to open this. Quick punch covers punches and working-alone check-ins only.');
     if (req.tenantId && req.tenantId !== claims.tid) throw forbidden('Token does not belong to this organization');
     const [{ features, overrides, mfaRoles, passkeysRequired, billing, disabledAt, exportUntil }, custom, person, managed] = await Promise.all([tenantSettings(claims.tid), customAccess(claims.tid, claims.sub), sessionState(claims.tid, claims.sub), managedScope(claims.tid, claims.sub)]);
     // Terminated, deactivated or restricted people lose access at once, not when their token expires.
@@ -154,7 +164,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     // the powers were given: checked here, not once at sign-in.
     // Every city staff role needs a passkey (D-38; not FH support visits, the Dev console or the
     // kiosk): a code no longer counts, and single sign-on counts only with phishing-resistant proof.
-    const everyone = passkeysRequired && !claims.sup;
+    const everyone = passkeysRequired && !claims.sup && !claims.quick;
     const passkeyRequired = claims.sso ? ssoNeedsPasskey(claims.sso, permissions, everyone) : everyone && claims.pk !== true;
     const mfa = (claims.mfa === true || claims.pk === true) && !passkeyRequired;
     // A second factor follows the access, not just the role's name: when the city requires it for HR,
@@ -179,6 +189,12 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       scope,
       wholeOrg: wholeOrganizationPermissions(builtIn, custom, scope, claims.roles),
     };
+    // Quick punch: confirmed with a passkey or the kiosk PIN for these few routes, so no second factor is owed.
+    if (claims.quick) {
+      req.auth.mfaPending = false;
+      req.auth.permissions = new Set([...permissions].filter((p) => QUICK_PERMISSIONS.has(p)));
+      req.auth.wholeOrg = new Set();
+    }
     // FH support, with the organization's consent: read-only, what the grant allows, every page logged.
     if (claims.sup) {
       const allowed = await supportStillAllowed(claims.tid, claims.sup);
@@ -199,7 +215,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     if (billing.stage === 'suspended' && !allowedWhileSuspended(req.method, req.originalUrl)) {
       throw new HttpError(402, 'ACCOUNT_SUSPENDED', 'Your organization’s account is read-only until the overdue balance is paid.');
     }
-    if (mfaPending && !mfaExempt(req.originalUrl)) throw new HttpError(403, 'MFA_REQUIRED', 'Your organization requires a second factor for this account. Confirm with your passkey or a sign-in code to continue.');
+    if (mfaPending && !claims.quick && !mfaExempt(req.originalUrl)) throw new HttpError(403, 'MFA_REQUIRED', 'Your organization requires a second factor for this account. Confirm with your passkey or a sign-in code to continue.');
     next();
   } catch (e) {
     next(e);

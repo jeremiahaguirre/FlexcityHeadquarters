@@ -23,6 +23,8 @@ export interface AccessClaims {
   pk?: boolean;
   /** An FH support visit (SupportSession id): read-only, consent-based. */
   sup?: string;
+  /** Quick punch (routes/quick.ts): opens punches and working-alone check-ins only. */
+  quick?: boolean;
   /** Signed in by single sign-on: what the provider proved (RefreshToken.ssoStrength). */
   sso?: SsoStrength;
   /** The person's sessions version when it was issued (User.sessionsVersion); absent = 0. */
@@ -42,7 +44,7 @@ export const asSsoStrength = (v: unknown): SsoStrength | undefined => (typeof v 
 const secret = () => new TextEncoder().encode(config().JWT_SECRET);
 
 export async function signAccessToken(claims: AccessClaims, ttlSeconds?: number): Promise<string> {
-  return new SignJWT({ tid: claims.tid, roles: claims.roles, ...(claims.aat ? { aat: claims.aat } : {}), ...(claims.mfa ? { mfa: true } : {}), ...(claims.pk ? { pk: true } : {}), ...(claims.sup ? { sup: claims.sup } : {}), ...(claims.sso ? { sso: claims.sso } : {}), ...(claims.sv ? { sv: claims.sv } : {}) })
+  return new SignJWT({ tid: claims.tid, roles: claims.roles, ...(claims.aat ? { aat: claims.aat } : {}), ...(claims.mfa ? { mfa: true } : {}), ...(claims.pk ? { pk: true } : {}), ...(claims.sup ? { sup: claims.sup } : {}), ...(claims.quick ? { quick: true } : {}), ...(claims.sso ? { sso: claims.sso } : {}), ...(claims.sv ? { sv: claims.sv } : {}) })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(claims.sub)
     .setIssuedAt()
@@ -55,7 +57,7 @@ export async function verifyAccessToken(token: string): Promise<AccessClaims> {
   if (typeof payload.sub !== 'string' || typeof payload.tid !== 'string' || !Array.isArray(payload.roles)) {
     throw new Error('Malformed token');
   }
-  return { sub: payload.sub, tid: payload.tid, roles: payload.roles as AccessRole[], aat: typeof payload.aat === 'number' ? payload.aat : undefined, mfa: payload.mfa === true, ...(payload.pk === true ? { pk: true } : {}), ...(typeof payload.sup === 'string' ? { sup: payload.sup } : {}), ...(asSsoStrength(payload.sso) ? { sso: asSsoStrength(payload.sso) } : {}), ...(typeof payload.sv === 'number' ? { sv: payload.sv } : {}) };
+  return { sub: payload.sub, tid: payload.tid, roles: payload.roles as AccessRole[], aat: typeof payload.aat === 'number' ? payload.aat : undefined, mfa: payload.mfa === true, ...(payload.pk === true ? { pk: true } : {}), ...(typeof payload.sup === 'string' ? { sup: payload.sup } : {}), ...(payload.quick !== undefined ? { quick: true } : {}), ...(asSsoStrength(payload.sso) ? { sso: asSsoStrength(payload.sso) } : {}), ...(typeof payload.sv === 'number' ? { sv: payload.sv } : {}) };
 }
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');

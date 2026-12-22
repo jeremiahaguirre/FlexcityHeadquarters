@@ -931,7 +931,13 @@
     "RUN_SENT_TO_BANK": "Le fichier de dépôt de cette paie a été envoyé à la banque; elle ne peut donc pas être annulée. Corrigez-la à la prochaine paie.",
     "PERIOD_PAID": "Ceci est dans une période de paie déjà approuvée ou payée. Corrigez-le avec un élément ponctuel sur la prochaine paie.",
     "END_REQUIRED": "Choisissez le nouveau dernier jour.",
-    "OWN_CORRECTION": "Vous avez ajouté ou modifié ce temps; un autre superviseur doit donc l’approuver."
+    "OWN_CORRECTION": "Vous avez ajouté ou modifié ce temps; un autre superviseur doit donc l’approuver.",
+    "QUICK_ONLY": "Connectez-vous pour ouvrir ceci. Le pointage rapide sert seulement aux pointages et aux vérifications de travail seul.",
+    "QUICK_UNKNOWN": "Cet appareil n’est plus reconnu. Connectez-vous ci-dessous.",
+    "QUICK_FORGOTTEN": "Trop de NIP erronés : cet appareil a été oublié. Connectez-vous ci-dessous.",
+    "QUICK_LOCKED": "Trop de NIP erronés. Utilisez votre clé d’accès ou connectez-vous, ou réessayez plus tard.",
+    "QUICK_NO_PIN": "Vous n’avez pas défini de NIP de borne. Utilisez votre clé d’accès ou connectez-vous.",
+    "QUICK_WRONG_PIN": "Ce NIP n’est pas le bon."
   },
   "timeclock": {
     "title": "Horodateur",
@@ -9450,5 +9456,17 @@
     "safetyNote": "Note de sécurité",
     "safetyNoteHint": "Facultatif. Les moniteurs la voient au bord de la piscine (par exemple, une allergie ou un problème de santé).",
     "enrolled": "{{name}} ajouté."
+  },
+  "quick": {
+    "title": "Pointage rapide de {{name}}",
+    "help": "Pointez votre arrivée ou votre sortie, ou répondez à une vérification de travail seul. Pour le reste, connectez-vous ci-dessous.",
+    "clockOut": "Pointer la sortie",
+    "since": "Au travail depuis {{time}} · {{place}}",
+    "passkey": "Ouvrir avec une clé d’accès",
+    "pin": "NIP de borne",
+    "open": "Ouvrir",
+    "done": "Terminé",
+    "notYou": "Vous n’êtes pas {{name}}? Oublier cet appareil",
+    "nothing": "Il n’y a rien à faire ici pour l’instant. Connectez-vous ci-dessous pour le reste de l’application."
   }
 }

@@ -14,6 +14,7 @@ import { DEMO, DEMO_ACCOUNTS, DEMO_PASSWORD, DEMO_ROLES } from '@/lib/demo';
 import { OFFER_FLAG } from '@/components/auth/PasskeyPrompt';
 import { PasskeyIcon } from '@/components/auth/PasskeyIcon';
 import { cancelled, passkeysSupported, signInWithPasskey } from '@/lib/passkeys';
+import { QuickPunch } from '@/components/punch/QuickPunch';
 import { InstallApp } from '@/components/device/InstallApp';
 
 function LoginForm() {
@@ -115,6 +116,7 @@ function LoginForm() {
           {closed.exportUntil ? t('login.closedExport', { date: new Date(closed.exportUntil).toLocaleDateString(i18n.language, { dateStyle: 'long' }) }) : t('login.closedNoAccess')}
         </p>
       ) : null}
+      <QuickPunch />
       {DEMO ? (
         <div className="mt-6 grid gap-2">
           <p className="text-small font-semibold">{t('demo.pick')}</p>

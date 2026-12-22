@@ -29,24 +29,11 @@ import { useQuery } from '@/lib/useQuery';
 
 /** `pending`: saved on this phone, not sent yet. */
 export interface OpenPunch { id: string; clockIn: string; localClockIn: string; facility: { name: string }; pending?: boolean }
-import { type MyShift, currentShift } from '@/lib/punch';
+import { type MyShift, currentShift, locate } from '@/lib/punch';
 import { errorText } from '@/lib/apiError';
 
 export type { MyShift };
 interface Facility { id: string; name: string }
-type Loc = { lat: number; lon: number; accuracyM: number | null } | null;
-
-/** One position fix at the moment of punching; never watched or tracked. */
-function locate(): Promise<Loc> {
-  return new Promise((resolve) => {
-    if (!('geolocation' in navigator)) return resolve(null);
-    navigator.geolocation.getCurrentPosition(
-      (p) => resolve({ lat: p.coords.latitude, lon: p.coords.longitude, accuracyM: Math.round(p.coords.accuracy) }),
-      () => resolve(null),
-      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 },
-    );
-  });
-}
 
 interface PunchValue {
   enabled: boolean;

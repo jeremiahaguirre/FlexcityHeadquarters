@@ -1,0 +1,206 @@
+import { type KeyObject, createHash, createSign, generateKeyPairSync } from 'node:crypto';
+import request from 'supertest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createApp } from '../../src/app.js';
+import { quickMayOpen } from '../../src/auth/middleware.js';
+import { resetLimits } from '../../src/auth/rateLimit.js';
+import { hashPassword, signAccessToken, verifyAccessToken } from '../../src/auth/tokens.js';
+import { withTenant } from '../../src/lib/db.js';
+import { forgetActive } from '../../src/services/people/customRoles.js';
+import { forgetFeatures } from '../../src/services/platform/features.js';
+import { applyRetention } from '../../src/services/privacy/retention.js';
+import { app as appDb, owner, seedTenant } from './fixtures.js';
+
+/** Quick punch (SECURITY.md D-33): a known device, a passkey or the kiosk PIN, and only punches and working-alone check-ins. */
+const server = createApp();
+const SUB = 'quick';
+const PASSWORD = 'correct horse battery staple';
+const PIN = '4826';
+let t: Awaited<ReturnType<typeof seedTenant>>;
+let guard: string;
+let privateKey: KeyObject;
+
+const signIn = async (email = `guard0@${SUB}.test`) => (await request(server).post('/api/auth/login').set('x-tenant-subdomain', SUB).send({ email, password: PASSWORD })).body.accessToken as string;
+const call = (method: 'get' | 'post' | 'delete', path: string, o: { token?: string; device?: string; body?: object } = {}) => {
+  let r = request(server)[method](path).set('x-tenant-subdomain', SUB);
+  if (o.device) r = r.set('Cookie', o.device);
+  if (o.token) r = r.auth(o.token, { type: 'bearer' });
+  return method === 'post' ? r.send(o.body ?? {}) : r;
+};
+const deviceCookie = (r: { headers: Record<string, unknown> }) => String(r.headers['set-cookie']).split(';')[0]!;
+/** Signs in with a password, remembers the device, and returns its cookie. */
+async function remember(email?: string, device?: string) {
+  const r = await call('post', '/api/quick/device', { token: await signIn(email), device });
+  expect(r.status).toBe(204);
+  return deviceCookie(r);
+}
+const withPin = (device: string, pin = PIN) => call('post', '/api/quick/unlock', { device, body: { pin } });
+
+/** What a phone's passkey answers to a challenge. */
+function assertion(options: { challenge: string; rpId: string }) {
+  const clientData = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge: options.challenge, origin: `http://${options.rpId}:3000`, crossOrigin: false }));
+  const counter = Buffer.alloc(4);
+  const authData = Buffer.concat([createHash('sha256').update(options.rpId).digest(), Buffer.from([0x05]), counter]);
+  const signature = createSign('SHA256').update(Buffer.concat([authData, createHash('sha256').update(clientData).digest()])).sign(privateKey);
+  const id = Buffer.from('quick-credential').toString('base64url');
+  return { id, rawId: id, type: 'public-key', clientExtensionResults: {}, response: { clientDataJSON: clientData.toString('base64url'), authenticatorData: authData.toString('base64url'), signature: signature.toString('base64url') } };
+}
+
+beforeAll(async () => {
+  t = await seedTenant(SUB, 2);
+  guard = t.users[0]!.id;
+  await owner.user.update({ where: { id: guard }, data: { employeeNumber: 'Q100', kioskPinHash: await hashPassword(`kiosk:${PIN}`), passwordHash: await hashPassword(PASSWORD) } });
+  await owner.user.update({ where: { id: t.users[1]!.id }, data: { passwordHash: await hashPassword(PASSWORD) } });
+  const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  privateKey = pair.privateKey;
+  const jwk = pair.publicKey.export({ format: 'jwk' });
+  // COSE: {1: 2 (EC2), 3: -7 (ES256), -1: 1 (P-256), -2: x, -3: y}
+  const cose = Buffer.concat([Buffer.from('a5010203262001215820', 'hex'), Buffer.from(jwk.x!, 'base64url'), Buffer.from('225820', 'hex'), Buffer.from(jwk.y!, 'base64url')]);
+  await owner.passkey.create({ data: { tenantId: t.tenant.id, userId: guard, credentialId: Buffer.from('quick-credential').toString('base64url'), publicKey: cose, name: 'Phone' } });
+});
+beforeEach(() => resetLimits());
+afterAll(async () => {
+  await appDb.$disconnect();
+  await owner.$disconnect();
+});
+
+describe('quick punch', () => {
+  it('knows only a device the person has fully signed in on, by an HttpOnly cookie', async () => {
+    expect((await call('get', '/api/quick')).body).toBeNull();
+    expect((await call('post', '/api/quick/device')).status).toBe(401);
+    expect((await withPin('fh_quick=not-a-device')).body.code).toBe('QUICK_UNKNOWN');
+    const r = await call('post', '/api/quick/device', { token: await signIn() });
+    expect(String(r.headers['set-cookie'])).toMatch(/^fh_quick=[\w-]{43}; Max-Age=\d+; Path=\/api\/quick; Expires=[^;]+; HttpOnly; SameSite=Strict$/);
+    expect((await call('get', '/api/quick', { device: deviceCookie(r) })).body).toEqual({ firstName: 'Guard0', pin: true, passkey: true });
+    // Only its hash is stored.
+    expect(await owner.trustedDevice.count({ where: { tokenHash: deviceCookie(r).split('=')[1]! } })).toBe(0);
+  });
+
+  it('a session that still owes its second factor can’t have the device remembered', async () => {
+    await owner.tenant.update({ where: { id: t.tenant.id }, data: { passkeysRequired: true } });
+    forgetFeatures(t.tenant.id);
+    try {
+      expect((await call('post', '/api/quick/device', { token: await signIn() })).body.code).toBe('MFA_REQUIRED');
+    } finally {
+      await owner.tenant.update({ where: { id: t.tenant.id }, data: { passkeysRequired: false } });
+      forgetFeatures(t.tenant.id);
+    }
+  });
+
+  it('the PIN opens a punch in and out, and nothing else', async () => {
+    const device = await remember();
+    const { accessToken: token } = (await withPin(device)).body as { accessToken: string };
+    const claims = await verifyAccessToken(token);
+    expect(claims).toMatchObject({ sub: guard, quick: true });
+    expect([claims.mfa, claims.pk, claims.aat]).toEqual([false, undefined, undefined]);
+    const state = await call('get', '/api/quick/state', { token });
+    expect(state.body).toMatchObject({ userId: guard, firstName: 'Guard0', punches: true, open: null, shift: null, facilities: [{ id: t.facility.id, name: 'Rec Centre' }], positions: [{ id: t.position.id }] });
+    expect((await call('post', '/api/timeclock/in', { token, body: { facilityId: t.facility.id, positionId: t.position.id } })).status).toBe(201);
+    expect((await call('get', '/api/quick/state', { token })).body.open).toMatchObject({ facility: 'Rec Centre' });
+    expect((await call('post', '/api/timeclock/out', { token })).status).toBe(200);
+    for (const [method, path] of [['get', '/api/me'], ['get', '/api/me/shifts?from=2026-12-01T00:00:00Z&to=2026-12-31T00:00:00Z'], ['get', '/api/users'], ['get', '/api/timeclock/in'], ['post', '/api/quick/device'], ['post', '/api/me/lone-work'], ['post', '/api/me/lone-work/end'], ['post', '/api/me/password'], ['post', '/api/auth/step-up'], ['post', '/api/me/passkeys/options']] as const) {
+      const r = await call(method, path, { token });
+      expect([r.status, r.body.code], `${method} ${path}`).toEqual([403, 'QUICK_ONLY']);
+    }
+    // It isn't a session: there is nothing to renew it with.
+    expect((await call('post', '/api/auth/refresh', { device })).status).toBe(401);
+    expect(await owner.auditLog.count({ where: { action: 'quick.unlock', entityId: guard } })).toBe(1);
+  });
+
+  it('the allowed list is judged on the path the router reads', () => {
+    expect(quickMayOpen('POST', '/api/Timeclock/in/')).toBe(true);
+    for (const [m, u] of [['POST', '/api/timeclock/in/../../users'], ['GET', '/api/timeclock/in'], ['POST', '/api/me/lone-work'], ['POST', '/api/me/lone-work/%zz']] as const) expect(quickMayOpen(m, u), `${m} ${u}`).toBe(false);
+  });
+
+  it('a passkey opens it too; the answer works once, and only for this person', async () => {
+    const device = await remember();
+    const o = await call('post', '/api/quick/passkey/options', { device });
+    expect(o.status).toBe(200);
+    const body = { challengeId: o.body.challengeId, response: assertion(o.body.options) };
+    const other = await remember(`guard1@${SUB}.test`);
+    expect((await call('post', '/api/quick/passkey/options', { device: other })).body.code).toBe('NO_PASSKEY');
+    const r = await call('post', '/api/quick/unlock', { device, body });
+    expect(r.status).toBe(200);
+    expect(await verifyAccessToken(r.body.accessToken)).toMatchObject({ sub: guard, quick: true });
+    expect((await call('post', '/api/quick/unlock', { device, body })).body.code).toBe('PASSKEY_EXPIRED');
+    // A challenge for signing in isn't one for quick punch.
+    const login = await request(server).post('/api/auth/passkey/options').set('x-tenant-subdomain', SUB).send({});
+    expect((await call('post', '/api/quick/unlock', { device, body: { challengeId: login.body.challengeId, response: assertion(login.body.options) } })).status).not.toBe(200);
+    // Another person's device doesn't take this person's passkey.
+    const o2 = await call('post', '/api/quick/passkey/options', { device });
+    expect((await call('post', '/api/quick/unlock', { device: other, body: { challengeId: o2.body.challengeId, response: assertion(o2.body.options) } })).status).not.toBe(200);
+  });
+
+  it('answers a working-alone check and calls for help; starting and ending need a sign-in', async () => {
+    const full = await signIn();
+    expect((await call('post', '/api/me/lone-work', { token: full, body: { location: 'Pump station 4', intervalMinutes: 30 } })).status).toBe(201);
+    await owner.loneWorkSession.updateMany({ where: { userId: guard }, data: { status: 'OVERDUE', overdueAt: new Date() } });
+    const { accessToken: token } = (await withPin(await remember())).body as { accessToken: string };
+    expect((await call('get', '/api/quick/state', { token })).body.loneWork).toMatchObject({ location: 'Pump station 4', status: 'OVERDUE' });
+    expect((await call('post', '/api/me/lone-work/check-in', { token })).body.status).toBe('ACTIVE');
+    expect((await call('post', '/api/me/lone-work/help', { token })).body.status).toBe('HELP');
+  });
+
+  it('five wrong PINs forget the device and lock the number at the kiosk too', async () => {
+    const device = await remember();
+    for (let i = 0; i < 4; i++) expect((await withPin(device, '9999')).body.code).toBe('QUICK_WRONG_PIN');
+    expect((await withPin(device, '9999')).body.code).toBe('QUICK_FORGOTTEN');
+    expect((await withPin(device)).body.code).toBe('QUICK_UNKNOWN');
+    expect((await call('get', '/api/quick', { device })).body).toBeNull();
+    // A second known device doesn't give more guesses, and the kiosk's count is the same one.
+    expect((await withPin(await remember())).body.code).toBe('QUICK_LOCKED');
+    expect(await owner.auditLog.count({ where: { action: { in: ['quick.device_forgotten', 'quick.pin_locked'] }, entityId: guard } })).toBe(2);
+  });
+
+  it('parallel wrong PINs are counted one by one', async () => {
+    const device = await remember();
+    const codes = (await Promise.all(Array.from({ length: 12 }, () => withPin(device, '9999')))).map((r) => r.body.code as string);
+    expect(codes.filter((c) => c === 'QUICK_WRONG_PIN')).toHaveLength(4);
+    expect(codes.filter((c) => c === 'QUICK_FORGOTTEN')).toHaveLength(1);
+    expect(codes.filter((c) => c === 'QUICK_UNKNOWN')).toHaveLength(7);
+  });
+
+  it('is forgotten on sign-out, for the next person on the device, after 30 days and when sessions end', async () => {
+    const first = await remember();
+    const open = (await withPin(first)).body.accessToken as string;
+    // Signing in again on the same device keeps it; someone else signing in takes it over.
+    expect(await remember(undefined, first)).toBe(first);
+    const second = await remember(`guard1@${SUB}.test`, first);
+    expect(second).not.toBe(first);
+    expect((await call('get', '/api/quick', { device: first })).body).toBeNull();
+    expect((await call('get', '/api/quick', { device: second })).body).toEqual({ firstName: 'Guard1', pin: false, passkey: false });
+
+    const out = await remember();
+    expect((await call('delete', '/api/quick/device', { device: out })).status).toBe(204);
+    expect((await withPin(out)).body.code).toBe('QUICK_UNKNOWN');
+
+    const old = await remember();
+    await owner.trustedDevice.updateMany({ where: { userId: guard, revokedAt: null }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    expect((await withPin(old)).body.code).toBe('QUICK_UNKNOWN');
+
+    const ended = await remember();
+    await owner.user.update({ where: { id: guard }, data: { sessionsVersion: { increment: 1 } } });
+    expect((await withPin(ended)).body.code).toBe('QUICK_UNKNOWN');
+    forgetActive(guard);
+    expect((await call('get', '/api/quick/state', { token: open })).body.code).toBe('SESSION_ENDED');
+  });
+
+  it('30 days run from the last full sign-in, not from opening the app', async () => {
+    const aat = Math.floor(Date.now() / 1000) - 10 * 86_400;
+    const { sessionsVersion } = await owner.user.findUniqueOrThrow({ where: { id: guard } });
+    const token = await signAccessToken({ sub: guard, tid: t.tenant.id, roles: ['STAFF'], aat, sv: sessionsVersion });
+    const device = deviceCookie(await call('post', '/api/quick/device', { token }));
+    const row = await owner.trustedDevice.findUniqueOrThrow({ where: { tokenHash: createHash('sha256').update(device.split('=')[1]!).digest('hex') } });
+    expect(row.expiresAt.getTime()).toBe((aat + 30 * 86_400) * 1000);
+  });
+
+  it('a terminated person’s devices stop working; ended devices are cleaned up', async () => {
+    const device = await remember();
+    await owner.user.update({ where: { id: guard }, data: { status: 'TERMINATED' } });
+    expect((await call('get', '/api/quick', { device })).body).toBeNull();
+    expect((await withPin(device)).body.code).toBe('QUICK_UNKNOWN');
+    await owner.trustedDevice.updateMany({ where: { userId: guard, revokedAt: null }, data: { revokedAt: new Date(Date.now() - 1000) } });
+    await withTenant(t.tenant.id, (tx) => applyRetention(tx));
+    expect(await owner.trustedDevice.count({ where: { userId: guard } })).toBe(0);
+  });
+});

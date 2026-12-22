@@ -30,7 +30,7 @@ export function isSupportVisit(): boolean {
 let accessToken: string | null = null;
 let refreshing: Promise<boolean> | null = null;
 
-function tenantHeader(): Record<string, string> {
+export function tenantHeader(): Record<string, string> {
   // In development the API trusts this header; production resolves the tenant from Host.
   const host = window.location.hostname;
   const sub = host.split('.')[0];
@@ -180,6 +180,8 @@ export async function ssoExchange(code: string) {
 export async function logout() {
   // This device stops getting the person's push notifications (shared tablets and deck phones).
   await import('./device').then((d) => d.forgetPushDevice()).catch(() => undefined);
+  // …and stops offering quick punch for them (lib/quick.ts).
+  if (!isSupportVisit()) await import('./quick').then((q) => q.forgetDevice()).catch(() => undefined);
   if (isSupportVisit()) await api('/api/auth/support/end', { method: 'POST' }, false).catch(() => undefined);
   await api('/api/auth/logout', { method: 'POST' }, false).catch(() => undefined);
   accessToken = null;

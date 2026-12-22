@@ -27,6 +27,7 @@ import { mfaCodeRouter } from './routes/mfaCodes.js';
 import { publicLogoRouter } from './routes/publicLogo.js';
 import { publicCalendarRouter } from './routes/calendar.js';
 import { kioskRouter } from './routes/kiosk.js';
+import { quickRouter } from './routes/quick.js';
 import { captureError } from './lib/errorReporter.js';
 import { metricsMiddleware, routePattern, startProcessMetrics } from './lib/metrics.js';
 import { installLogContext, requestIdMiddleware } from './lib/requestContext.js';
@@ -88,7 +89,7 @@ export function createApp() {
   app.use('/api', publicCalendarRouter);
   // Facility kiosks (shared tablets) present their own device secret, not a person's session.
   app.use('/api', kioskRouter);
-  app.use('/api', resolveTenant, authRouter, supportAuthRouter, ssoAuthRouter, passkeyAuthRouter, mfaCodeRouter, publicJobsRouter, publicApplicationsRouter, publicSignupRouter, publicMaintenanceRouter);
+  app.use('/api', resolveTenant, authRouter, supportAuthRouter, ssoAuthRouter, passkeyAuthRouter, mfaCodeRouter, quickRouter, publicJobsRouter, publicApplicationsRouter, publicSignupRouter, publicMaintenanceRouter);
   app.use('/api', api);
 
   app.use(errorHandler);

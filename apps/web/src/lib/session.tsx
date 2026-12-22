@@ -91,6 +91,11 @@ export function SessionProvider({ children, fallback }: { children: ReactNode; f
   useEffect(() => {
     if (meId) void import('./device').then((d) => d.syncPush());
   }, [meId]);
+  // …and quick punch on the sign-in page, for whoever punches or works alone (once fully signed in).
+  const quick = !!me && !me.mfaRequired && !me.support && !me.closed && me.permissions.some((p) => p === 'timeclock.punch' || p === 'lonework.self');
+  useEffect(() => {
+    if (meId && quick) void import('./quick').then((q) => q.rememberDevice());
+  }, [meId, quick]);
 
   const value: SessionValue = {
     me,

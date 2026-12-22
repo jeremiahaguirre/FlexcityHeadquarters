@@ -931,7 +931,13 @@
     "RATE_BELOW_MINIMUM": "That rate is below any Canadian minimum wage. Check the amount.",
     "RATE_ORDER": "That start date would overlap another rate for this position.",
     "RATE_AFTER_END": "The start must be on or before the day this rate ends.",
-    "BANK_SEND_UNCONFIRMED": "The bank took the file, but it couldn’t be recorded as sent. It stays marked “sending”: check with the bank, then record what they say."
+    "BANK_SEND_UNCONFIRMED": "The bank took the file, but it couldn’t be recorded as sent. It stays marked “sending”: check with the bank, then record what they say.",
+    "QUICK_ONLY": "Sign in to open this. Quick punch covers punches and working-alone check-ins only.",
+    "QUICK_UNKNOWN": "This device isn’t remembered any more. Sign in below.",
+    "QUICK_FORGOTTEN": "Too many wrong PINs, so this device was forgotten. Sign in below.",
+    "QUICK_LOCKED": "Too many wrong PINs. Use your passkey or sign in, or try again later.",
+    "QUICK_NO_PIN": "You haven’t set a kiosk PIN. Use your passkey or sign in.",
+    "QUICK_WRONG_PIN": "That PIN isn’t right."
   },
   "timeclock": {
     "title": "Timeclock",
@@ -9450,5 +9456,17 @@
     "safetyNote": "Safety note",
     "safetyNoteHint": "Optional. Instructors see it on the deck (for example, an allergy or a medical condition).",
     "enrolled": "{{name}} added."
+  },
+  "quick": {
+    "title": "Quick punch for {{name}}",
+    "help": "Clock in or out, or answer a working-alone check. For everything else, sign in below.",
+    "clockOut": "Clock out",
+    "since": "On the clock since {{time}} · {{place}}",
+    "passkey": "Open with a passkey",
+    "pin": "Kiosk PIN",
+    "open": "Open",
+    "done": "Done",
+    "notYou": "Not {{name}}? Forget this device",
+    "nothing": "There’s nothing to do here right now. Sign in below for the rest of the app."
   }
 }
