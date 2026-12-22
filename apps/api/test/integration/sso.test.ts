@@ -11,7 +11,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SignedXml } from 'xml-crypto';
 import { createApp } from '../../src/app.js';
 import { resetLimits } from '../../src/auth/rateLimit.js';
-import { hashPassword, issueRefreshToken, signAccessToken, verifyAccessToken } from '../../src/auth/tokens.js';
+import { hashPassword, issueRefreshToken, rotateRefreshToken, signAccessToken, verifyAccessToken } from '../../src/auth/tokens.js';
+import { withTenant } from '../../src/lib/db.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
 // The OIDC client secret is sealed with the city's key.
@@ -302,6 +303,27 @@ describe('OpenID Connect (Microsoft Entra ID)', () => {
     // and from then on single sign-on works for them as for anyone, but only as that directory account.
     expect(reason((await oidcRound({ email: hrEmail, sub: 'hr-directory-id' })).location)).toBe('signed-in');
     expect(reason((await oidcRound({ email: hrEmail, sub: 'whoever-the-provider-says' })).location)).toBe('SSO_SUBJECT_CHANGED');
+    // The link made under the rule is stamped as checked, so the daily clean-up of older links keeps it.
+    const linked = await owner.user.findUniqueOrThrow({ where: { id: hrId }, select: { ssoSubject: true, ssoLinkCheckedAt: true } });
+    expect(linked.ssoLinkCheckedAt).not.toBeNull();
+    // A link from before the rule, not yet checked, doesn't count: the provider's word alone is refused, at once (review of #169).
+    await owner.user.update({ where: { id: hrId }, data: { ssoLinkCheckedAt: null } });
+    expect(reason((await oidcRound({ email: hrEmail, sub: 'hr-directory-id' })).location)).toBe('SSO_LINK_FIRST');
+    // Linking again replaces that link, so what it may have opened ends too: the daily run won't see this account again.
+    const opened = await issueRefreshToken(owner as never, t.tenant.id, hrId, undefined, new Date(), null, 'weak');
+    const before = await owner.user.findUniqueOrThrow({ where: { id: hrId }, select: { sessionsVersion: true } });
+    expect(reason((await oidcRound({ email: hrEmail, sub: 'hr-directory-id' }, { session: await session(hrId, { mfa: true }) })).location)).toBe('signed-in');
+    expect((await owner.user.findUniqueOrThrow({ where: { id: hrId } })).ssoLinkCheckedAt).not.toBeNull();
+    expect(await withTenant(t.tenant.id, (tx) => rotateRefreshToken(tx, opened), { prisma: appDb })).toBeNull();
+    expect((await owner.user.findUniqueOrThrow({ where: { id: hrId }, select: { sessionsVersion: true } })).sessionsVersion).toBeGreaterThan(before.sessionsVersion);
+    expect(await owner.auditLog.count({ where: { tenantId: t.tenant.id, action: 'auth.sso.link_cleared', entityId: hrId } })).toBe(1);
+    // Their access token from before ended too; the SAML tests below go on with a new one.
+    const { sessionsVersion } = await owner.user.findUniqueOrThrow({ where: { id: hrId }, select: { sessionsVersion: true } });
+    hr = await signAccessToken({ sub: hrId, tid: t.tenant.id, roles: ['HR_ADMIN'], aat: Math.floor(Date.now() / 1000), mfa: true, sv: sessionsVersion });
+    // A later single sign-on under the checked link ends nothing.
+    const kept = await issueRefreshToken(owner as never, t.tenant.id, hrId);
+    expect(reason((await oidcRound({ email: hrEmail, sub: 'hr-directory-id' })).location)).toBe('signed-in');
+    expect(await withTenant(t.tenant.id, (tx) => rotateRefreshToken(tx, kept), { prisma: appDb })).not.toBeNull();
     resetLimits(); // these rounds count toward the sign-in limit the SAML tests also use
   });
 });

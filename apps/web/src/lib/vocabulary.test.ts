@@ -33,6 +33,14 @@ describe('role and group names', () => {
     expect(groupLabel(t, { profile: 'PRIVATE', roleLabels: {} }, 'manage')).toBe('Manage');
   });
 
+  it('the union hub’s "Manages staff" line names the roles in the organization’s words, not the pool’s', () => {
+    for (const dict of [en, fr]) {
+      const line = dict.union.managesStaffHelp;
+      for (const slot of ['{{hr}}', '{{supervisor}}', '{{lead}}']) expect(line).toContain(slot);
+      expect(line.toLowerCase()).not.toContain(dict.roles.HEAD_LIFEGUARD.toLowerCase());
+    }
+  });
+
   it('every role has a neutral and a workplace name in both languages', () => {
     for (const dict of [en, fr] as Array<{ roles: Record<string, string>; roleNames: Record<string, Record<string, string>> }>) {
       for (const profile of ['MUNICIPAL', 'PRIVATE']) expect(Object.keys(dict.roleNames[profile]!).sort()).toEqual(Object.keys(dict.roles).sort());

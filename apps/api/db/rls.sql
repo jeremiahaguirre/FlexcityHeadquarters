@@ -88,6 +88,15 @@ $$ SELECT id, name, "logoUrl", "themeColors", "defaultLocale", "disabledAt", "ex
 REVOKE ALL ON FUNCTION public_tenant_by_subdomain(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public_tenant_by_subdomain(text) TO flexcity_app;
 
+-- When the single sign-on linking rule (SEC-06) took effect here: the first migration released after
+-- it was applied. Links whose first single sign-on came later were made under the rule
+-- (services/auth/ssoLinks.ts). Null where that migration hasn't run. A time only, nothing else.
+CREATE OR REPLACE FUNCTION sso_link_rule_since() RETURNS timestamptz
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS
+$$ SELECT min(finished_at) FROM "_prisma_migrations" WHERE migration_name = '20261124170000_sso_strength' AND rolled_back_at IS NULL $$;
+REVOKE ALL ON FUNCTION sso_link_rule_since() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION sso_link_rule_since() TO flexcity_app;
+
 -- Background workers iterate tenants before any tenant context exists.
 CREATE OR REPLACE FUNCTION all_tenant_ids() RETURNS SETOF uuid
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS
