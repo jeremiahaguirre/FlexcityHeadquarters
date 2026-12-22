@@ -360,6 +360,79 @@ describe('the pay periods on a Record of Employment', () => {
     expect(amounts((await as().file()).body)).toEqual([[1, 900], [2, 500]]);
   });
 
+  it('don’t leave out hours paid between the last day and a rehire, unless another departure explains them', async () => {
+    const leftOn = (d: string) => owner.offboarding.create({ data: { tenantId: t.tenant.id, userId: person, lastDay: new Date(d), reason: 'END_OF_SEASON', checklist: [], createdById: t.users[1]!.id, completedAt: new Date(d) } });
+    await leftOn('2024-01-12');
+    await owner.user.update({ where: { id: person }, data: { hireDate: new Date('2024-06-03') } });
+    await run('2024-01-01', 2, { hours: 40, insurable: 1000 });
+    await run('2024-01-15', 2, { hours: 5, insurable: 125 }); // approved late
+    await run('2024-01-29', 1, { hours: 0, insurable: 100 }, { kind: 'OFF_CYCLE' });
+    await run('2024-06-03', 2, { hours: 40, insurable: 1000 });
+    expect(await code({ lastDay: '2024-01-12' })).toBe('ROE_HIRE_DATE');
+    // They came back for those two weeks and left again: that pay has its own record.
+    await leftOn('2024-01-26');
+    expect(amounts((await as().file({ lastDay: '2024-01-12' })).body)).toEqual([[1, 1000]]);
+    expect(amounts((await as().file({ lastDay: '2024-01-26' })).body)[0]).toEqual([1, 225]);
+    // The later departure alone doesn’t: they may never have left on January 12.
+    await owner.offboarding.deleteMany({ where: { tenantId: t.tenant.id, lastDay: new Date('2024-01-12') } });
+    expect(await code({ lastDay: '2024-01-12' })).toBe('ROE_HIRE_DATE');
+    // Nor does a departure from another job, months after that pay.
+    await owner.offboarding.deleteMany({ where: { tenantId: t.tenant.id } });
+    await leftOn('2024-01-12');
+    await run('2024-04-08', 2, { hours: 40, insurable: 900 });
+    await run('2024-04-22', 2, { hours: 40, insurable: 900 });
+    await leftOn('2024-05-03');
+    expect(await code({ lastDay: '2024-01-12' })).toBe('ROE_HIRE_DATE');
+  });
+
+  it('don’t take the current job’s departure for one that explains hours paid before it began', async () => {
+    const leftOn = (d: string) => owner.offboarding.create({ data: { tenantId: t.tenant.id, userId: person, lastDay: new Date(d), reason: 'END_OF_SEASON', checklist: [], createdById: t.users[1]!.id, completedAt: new Date(d) } });
+    await owner.user.update({ where: { id: person }, data: { hireDate: new Date('2024-01-29') } });
+    await run('2024-01-01', 2, { hours: 40, insurable: 1000 });
+    await run('2024-01-15', 2, { hours: 5, insurable: 125 }); // approved late
+    await run('2024-01-29', 2, { hours: 40, insurable: 900 });
+    await run('2024-02-12', 2, { hours: 40, insurable: 900 });
+    await leftOn('2024-01-12');
+    await leftOn('2024-02-23');
+    expect(await code({ lastDay: '2024-01-12' })).toBe('ROE_HIRE_DATE');
+  });
+
+  it('are made for each season of someone who comes back, with a period off or a departure recorded a little later', async () => {
+    const leftOn = (d: string) => owner.offboarding.create({ data: { tenantId: t.tenant.id, userId: person, lastDay: new Date(d), reason: 'END_OF_SEASON', checklist: [], createdById: t.users[1]!.id, completedAt: new Date(d) } });
+    await owner.user.update({ where: { id: person }, data: { hireDate: new Date('2025-06-02') } });
+    await run('2023-07-03', 2, { hours: 40, insurable: 1000 });
+    await leftOn('2023-07-14');
+    await run('2024-05-06', 2, { hours: 40, insurable: 900 });
+    await run('2024-06-03', 2, { hours: 40, insurable: 900 }); // nothing from May 20
+    await leftOn('2024-06-21'); // the period after the last one worked
+    expect(amounts((await as().file({ lastDay: '2023-07-14' })).body)).toEqual([[1, 1000]]);
+    // The same when the second job began soon after the first, before the current one.
+    await run('2023-07-31', 2, { hours: 40, insurable: 800 });
+    await run('2023-08-28', 2, { hours: 40, insurable: 800 }); // nothing from August 14
+    expect(await code({ lastDay: '2023-07-14' })).toBe('ROE_HIRE_DATE');
+    await leftOn('2023-09-15');
+    expect(amounts((await as().file({ lastDay: '2023-07-14' })).body)).toEqual([[1, 1000]]);
+  });
+
+  it('don’t leave out hours paid after leave that followed the departure', async () => {
+    await owner.offboarding.create({ data: { tenantId: t.tenant.id, userId: person, lastDay: new Date('2024-01-12'), reason: 'END_OF_SEASON', checklist: [], createdById: t.users[1]!.id, completedAt: new Date('2024-01-13') } });
+    await run('2024-01-01', 2, { hours: 40, insurable: 1000 });
+    await run('2024-01-15', 2, { hours: 30, insurable: 750 });
+    await run('2024-01-29', 2, { hours: 5, insurable: 125 }); // approved late
+    expect(await code({ lastDay: '2024-01-26' })).toBe('ROE_HIRE_DATE');
+  });
+
+  it('don’t leave out hours paid after a departure when the hire date doesn’t say they came back', async () => {
+    await run('2024-01-01', 2, { hours: 40, insurable: 1000 });
+    await run('2024-01-15', 2, { hours: 5, insurable: 125 });
+    // No departure on file: a break, and the work after it is after it.
+    expect(amounts((await as().file({ lastDay: '2024-01-12' })).body)).toEqual([[1, 1000]]);
+    await owner.offboarding.create({ data: { tenantId: t.tenant.id, userId: person, lastDay: new Date('2024-01-12'), reason: 'END_OF_SEASON', checklist: [], createdById: t.users[1]!.id, completedAt: new Date('2024-01-13') } });
+    expect(await code({ lastDay: '2024-01-12' })).toBe('ROE_HIRE_DATE');
+    await owner.user.update({ where: { id: person }, data: { hireDate: new Date('2024-01-15') } });
+    expect(amounts((await as().file({ lastDay: '2024-01-12' })).body)).toEqual([[1, 1000]]);
+  });
+
   it('take a recorded departure into account when only a payout made after it is still inside the 53 weeks', async () => {
     const leftOn = (d: string) => owner.offboarding.create({ data: { tenantId: t.tenant.id, userId: person, lastDay: new Date(d), reason: 'END_OF_SEASON', checklist: [], createdById: t.users[1]!.id, completedAt: new Date(d) } });
     await owner.user.update({ where: { id: person }, data: { hireDate: new Date('2024-05-20') } });
