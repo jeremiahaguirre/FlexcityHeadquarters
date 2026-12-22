@@ -454,7 +454,7 @@ function Person() {
             });
           }}
         >
-          <Field label={t('staff.summary')} hint={t('staff.summaryHint')}>{(f) => <Textarea {...f} name="summary" required minLength={10} maxLength={4000} className="min-h-40" />}</Field>
+          <Field label={t('staff.summary')} hint={t('staff.summaryHint')}>{(f) => <Textarea {...f} name="summary" required minLength={10} maxLength={4000} />}</Field>
           <label className="flex items-center gap-2 text-small font-semibold">
             <input type="checkbox" name="steward" className="h-5 w-5 accent-[rgb(var(--brand))]" />
             {t('staff.stewardPresent')}

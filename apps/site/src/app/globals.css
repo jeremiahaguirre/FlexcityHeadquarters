@@ -6,6 +6,13 @@
  * Named type styles (FH Typography doc): use these, never one-off sizes.
  */
 @theme inline {
+  /* In px, like our own media queries: Tailwind 4's rem ones move with the browser's font size. */
+  --breakpoint-sm: 640px;
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 1024px;
+  --breakpoint-xl: 1280px;
+  --breakpoint-2xl: 1536px;
+
   --text-display: var(--t-display);
   --text-display--line-height: var(--t-display-lh);
   --text-display--letter-spacing: -0.03em;
