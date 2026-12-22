@@ -165,6 +165,9 @@ jobs:
       - run: if [ -f .terraform.lock.hcl ]; then terraform init -backend=false -input=false -lockfile=readonly; else terraform init -backend=false -input=false; fi
       - run: terraform validate
       - run: terraform test
+      # The state bucket's own small configuration, with its own provider version.
+      - run: terraform -chdir=bootstrap init -backend=false -input=false
+      - run: terraform -chdir=bootstrap validate
 
   # The deployment scripts (.github/workflows/deploy.yml): syntax, and the post-deploy check that
   # decides whether a release stays or is rolled back. No dependencies.
