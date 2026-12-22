@@ -10,12 +10,13 @@ import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { Field, Input, Select } from '@/components/ui/Field';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StatusPill } from '@/components/ui/StatusPill';
+import { approvalText } from '@/lib/secondApprovals';
 import { api } from '@/lib/api';
 import { formatMoment } from '@/lib/format';
 import { useAction, useQuery } from '@/lib/useQuery';
 
 type Status = 'PENDING' | 'APPROVED' | 'DECLINED' | 'CANCELLED' | 'EXPIRED';
-interface ApprovalRequest { id: string; kind: string; about: string | null; status: Status; requestedBy: string | null; mine: boolean; canDecide: boolean; nobody: boolean; decidedBy: string | null; note: string | null; createdAt: string; decidedAt: string | null; expiresAt: string }
+interface ApprovalRequest { id: string; kind: string; about: string | null; status: Status; requestedBy: string | null; mine: boolean; canDecide: boolean; nobody: boolean; support?: boolean; decidedBy: string | null; note: string | null; createdAt: string; decidedAt: string | null; expiresAt: string }
 interface View { requests: ApprovalRequest[]; secondApprover: { id: string; name: string | null; active: boolean } | null; canName: boolean }
 const TONE = { PENDING: 'pending', APPROVED: 'ok', DECLINED: 'warn', CANCELLED: 'inactive', EXPIRED: 'inactive' } as const;
 
@@ -30,7 +31,7 @@ export function SecondApprovalsCard({ heading = true, mine = false }: { heading?
   const [deciding, setDeciding] = useState<{ r: ApprovalRequest; approve: boolean } | null>(null);
   const when = (iso: string) => formatMoment(iso, i18n.language);
   const { requests = [], secondApprover = null, canName = false } = data.data ?? {};
-  const what = (r: ApprovalRequest) => t(`secondApprovals.kind.${r.kind === 'second_approver' && !r.about ? 'second_approver_none' : r.kind}`, { name: r.about ?? '' });
+  const what = (r: ApprovalRequest) => approvalText(t, r);
 
   async function decide(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -66,7 +67,7 @@ export function SecondApprovalsCard({ heading = true, mine = false }: { heading?
                   {r.status === 'PENDING' ? ` · ${t('secondApprovals.until', { date: when(r.expiresAt) })}` : ''}
                 </p>
                 {r.note ? <p className="text-caption text-muted">{t('secondApprovals.noteLine', { note: r.note })}</p> : null}
-                {r.nobody ? <p className="text-small text-warn">{t('secondApprovals.nobody')}</p> : null}
+                {r.nobody ? <p className="text-small text-warn">{t(r.support ? 'secondApprovals.nobodySupport' : 'secondApprovals.nobody')}</p> : null}
                 {r.canDecide || (r.mine && r.status === 'PENDING') ? (
                   <div className="flex flex-wrap gap-2">
                     {r.canDecide ? <Button size="sm" onClick={() => setDeciding({ r, approve: true })}>{t('secondApprovals.approve')}</Button> : null}

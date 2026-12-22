@@ -470,12 +470,24 @@ export async function demoPlatformApi<T>(path: string, init: { method?: string; 
     demoAccess.set(key, next);
     return next as T;
   }
+  if (/^\/tenants\/[^/]+\/approvals\/demo-support$/.test(path) && method === 'POST') {
+    const approve = !!(init.body as { approve?: boolean } | undefined)?.approve;
+    secondApprovals.set('demo-support', { status: approve ? 'APPROVED' : 'DECLINED', at: new Date().toISOString(), note: null });
+    return { id: 'demo-support', status: approve ? 'APPROVED' : 'DECLINED' } as T;
+  }
   // A new organization opens the recorded demo city (nothing is created).
   if (path === '/tenants' && method === 'POST') return { id: ((data.get('/tenants') as Array<{ id: string }>)[0] ?? { id: 'demo' }).id } as T;
   if (method === 'GET') {
     const body = demoAccess.get(path) ?? data.get(path) ?? nearest(data, path);
     if (body === undefined) throw new ApiError(404, 'NOT_IN_DEMO', 'This feature is not available in the demo.');
     // Open the demo's own sign-in page instead of a recorded local address.
+    // The smallest demo city allows support access and has nobody else to approve a change: FH can.
+    const lifecycle = /^\/tenants\/([^/]+)\/lifecycle$/.exec(path)?.[1];
+    if (lifecycle && lifecycle === (data.get('/tenants') as Array<{ id: string }>).at(-1)?.id) {
+      const at = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+      const approvals = secondApprovals.has('demo-support') ? [] : [{ id: 'demo-support', kind: 'payroll_two_person_off', about: null, requestedBy: 'Alex Martin', createdAt: at(-2), expiresAt: at(166) }];
+      return { ...(body as object), support: { level: 'SETUP', expiresAt: at(3), reason: null }, approvals } as T;
+    }
     const city = body as { organization?: { signInUrl?: string } };
     if (city.organization?.signInUrl) city.organization.signInUrl = `${window.location.origin}${window.location.pathname.split('/platform')[0]}/login/`;
     return body as T;

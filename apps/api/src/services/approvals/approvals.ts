@@ -4,7 +4,8 @@
  * One person asks: the change is stored, not made. Another approves it, with a recent passkey, and
  * it is made then, in the same transaction, if it still may be (kinds.ts). The second person is any
  * other HR administrator for the whole organization, or the second approver the organization named.
- * Nobody approves what they asked for, or what is about them.
+ * Nobody approves what they asked for, or what is about them. Where the organization has nobody else
+ * at all, FH support can, from the Dev console, only while the organization allows support access.
  */
 import type { AccessRole, ApprovalRequest, Prisma } from '../../generated/prisma/client.js';
 import { type AuthContext, accessOf } from '../../auth/middleware.js';
@@ -16,12 +17,17 @@ import { KINDS, type ApprovalKind } from './kinds.js';
 
 export const APPROVAL_MS = 7 * 86_400_000;
 const LINK = '/second-approvals';
+/** Shown for a decision by FH's own staff, as in support visits: never the FH person's name. */
+const FH_SUPPORT = 'FlexcityHeadquarters';
 
 export const isOpen = (r: Pick<ApprovalRequest, 'status' | 'expiresAt'>) => r.status === 'PENDING' && r.expiresAt > new Date();
 const openOnes = (): Prisma.ApprovalRequestWhereInput => ({ status: 'PENDING', expiresAt: { gt: new Date() } });
 
-/** Who may approve, without `except` (whoever asked, and whoever it is about): only people who can confirm it's them, with their own passkey or the city's single sign-on. */
-export async function approversOf(tx: Tx, tenantId: string, except: Array<string | null | undefined>): Promise<string[]> {
+/**
+ * Who may approve, without `except` (whoever asked, and whoever it is about): only people who can confirm it's them,
+ * with their own passkey or the city's single sign-on. `evenWithout`: also those who still have to set one up.
+ */
+export async function approversOf(tx: Tx, tenantId: string, except: Array<string | null | undefined>, evenWithout = false): Promise<string[]> {
   const { secondApproverId } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { secondApproverId: true } });
   const people = await tx.user.findMany({
     where: { status: 'ACTIVE', anonymizedAt: null, processingRestrictedAt: null, id: { notIn: except.filter((x): x is string => !!x) }, OR: [hrAdminFilter, ...(secondApproverId ? [{ id: secondApproverId }] : [])] },
@@ -31,7 +37,7 @@ export async function approversOf(tx: Tx, tenantId: string, except: Array<string
   const withPasskey = new Set((await tx.passkey.findMany({ where: { userId: { in: people.map((p) => p.id) } }, select: { userId: true } })).map((k) => k.userId));
   const out: string[] = [];
   for (const p of people) {
-    if (!withPasskey.has(p.id) && !p.ssoSubject) continue;
+    if (!evenWithout && !withPasskey.has(p.id) && !p.ssoSubject) continue;
     const access = await accessOf(tenantId, p.id, p.roles as AccessRole[]);
     if (access && (p.id === secondApproverId || isWholeOrgHrAdmin(access))) out.push(p.id);
   }
@@ -73,15 +79,53 @@ export async function decideApproval(tx: Tx, a: AuthContext, id: string, approve
   const r = await locked(tx, id);
   if (r.requestedById === a.userId) throw new HttpError(403, 'OWN_APPROVAL', 'Someone else has to approve what you asked for.');
   if (!(await approversOf(tx, a.tenantId, [r.requestedById, aboutWhom(r)])).includes(a.userId)) throw new HttpError(403, 'NOT_AN_APPROVER', 'Only another HR administrator, or the second approver your organization named, can decide this.');
-  if (approve) await apply(tx, a.tenantId, r);
+  if (approve) await applyChange(tx, a.tenantId, r);
   const done = await tx.approvalRequest.update({ where: { id }, data: { status: approve ? 'APPROVED' : 'DECLINED', decidedById: a.userId, decidedAt: new Date(), note } });
   await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: approve ? 'approval.approved' : 'approval.declined', entity: 'ApprovalRequest', entityId: id, after: { kind: r.kind, requestedById: r.requestedById, ...(r.payload as object) } });
   if (r.requestedById) await notify(tx, a.tenantId, [{ userId: r.requestedById, type: approve ? 'approval_approved' : 'approval_declined', link: LINK }]);
   return done;
 }
 
+/** Whether the organization has nobody at all who could be this request's second person, passkey or not. */
+const nobodyCould = async (tx: Tx, tenantId: string, r: ApprovalRequest) => (await approversOf(tx, tenantId, [r.requestedById, aboutWhom(r)], true)).length === 0;
+
+/**
+ * FH support as the second person, in the Dev console (the owner's decision 3): only for an
+ * organization with nobody else who could be, and only while it allows support access (its consent,
+ * held for this transaction). The organization's audit log says so, and its HR administrators get an
+ * email whatever their email settings are.
+ */
+export async function decideAsSupport(tx: Tx, tenantId: string, adminId: string, id: string, approve: boolean, note: string | null): Promise<ApprovalRequest> {
+  const grant = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM "SupportGrant" WHERE "revokedAt" IS NULL AND "expiresAt" > now() ORDER BY "expiresAt" DESC LIMIT 1 FOR SHARE`;
+  if (!grant.length) throw conflict('NO_CONSENT', 'The organization hasn’t allowed support access, or its permission has ended. Ask their HR to allow it in Settings.');
+  const r = await locked(tx, id);
+  if (!(await nobodyCould(tx, tenantId, r))) throw conflict('CITY_CAN_DECIDE', 'Someone in the organization can approve this, once they have a passkey. Only they can.');
+  if (approve) await applyChange(tx, tenantId, r);
+  const done = await tx.approvalRequest.update({ where: { id }, data: { status: approve ? 'APPROVED' : 'DECLINED', decidedByAdminId: adminId, decidedAt: new Date(), note } });
+  await audit(tx, { tenantId, actorId: null, action: approve ? 'fh.approval.approved' : 'fh.approval.declined', entity: 'ApprovalRequest', entityId: id, after: { kind: r.kind, requestedById: r.requestedById, grantId: grant[0]!.id, ...(r.payload as object) } });
+  if (r.requestedById) await notify(tx, tenantId, [{ userId: r.requestedById, type: approve ? 'approval_approved' : 'approval_declined', link: LINK }]);
+  if (approve) {
+    const admins = await tx.user.findMany({ where: { status: 'ACTIVE', anonymizedAt: null, ...hrAdminFilter }, select: { email: true, locale: true } });
+    await tx.emailOutbox.createMany({ data: admins.map((h) => ({ tenantId, toEmail: h.email, template: 'approval_by_support', locale: h.locale, params: {} })) });
+  }
+  return done;
+}
+
+/** What FH support can answer now for this organization (shown only while it allows support access). */
+export async function approvalsForSupport(tx: Tx, tenantId: string) {
+  const out = [];
+  for (const r of await tx.approvalRequest.findMany({ where: openOnes(), orderBy: { createdAt: 'desc' } })) {
+    if (!(await nobodyCould(tx, tenantId, r))) continue;
+    const about = aboutWhom(r);
+    const people = await tx.user.findMany({ where: { id: { in: [r.requestedById, about].filter((x): x is string => !!x) } }, select: { id: true, firstName: true, lastName: true } });
+    const nameOf = (who: string | null) => people.filter((p) => p.id === who).map((p) => `${p.firstName} ${p.lastName}`)[0] ?? null;
+    out.push({ id: r.id, kind: r.kind, about: nameOf(about), requestedBy: nameOf(r.requestedById), createdAt: r.createdAt, expiresAt: r.expiresAt });
+  }
+  return out;
+}
+
 /** Makes the change, as the person who asked: they must still be here and still hold the power it needs. */
-async function apply(tx: Tx, tenantId: string, r: ApprovalRequest) {
+async function applyChange(tx: Tx, tenantId: string, r: ApprovalRequest) {
   const kind = KINDS[r.kind as ApprovalKind];
   if (!kind) throw notFound('Request');
   const who = r.requestedById ? await tx.user.findUnique({ where: { id: r.requestedById }, select: { id: true, roles: true } }) : null;
@@ -121,7 +165,9 @@ export async function approvalsFor(tx: Tx, a: AuthContext) {
       canDecide: others.includes(a.userId),
       // Nobody else here can approve it: name a second approver, or a second HR administrator.
       nobody: open && others.length === 0,
-      decidedBy: nameOf(r.decidedById),
+      // And nobody could, even with a passkey: FH support can, with the organization's permission.
+      support: open && others.length === 0 && (await nobodyCould(tx, a.tenantId, r)),
+      decidedBy: r.decidedByAdminId ? FH_SUPPORT : nameOf(r.decidedById),
       note: r.note,
       createdAt: r.createdAt,
       decidedAt: r.decidedAt,

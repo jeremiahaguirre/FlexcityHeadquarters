@@ -304,6 +304,16 @@ const TEMPLATES: Record<string, { 'en-CA': Template; 'fr-CA': Template }> = {
       text: `Votre compte FlexcityHeadquarters avait été lié à l’authentification unique de votre organisation avant une règle plus sûre. Par prudence, toutes vos clés d’accès ont été retirées, peu importe comment elles avaient été ajoutées, et vous avez été déconnecté partout. Votre lien à l’authentification unique reste tel quel : vous n’avez pas à relier votre compte de nouveau.\n\nPour revenir, utilisez l’authentification unique comme d’habitude. Si elle est désactivée, connectez-vous plutôt avec votre courriel et votre mot de passe (si vous ne le connaissez pas, utilisez « Mot de passe oublié? » à la page de connexion). Configurez ensuite une nouvelle clé d’accès quand on vous le demande, ou dans Profil › Clés d’accès.\n\nSi vous n’avez jamais configuré de clé d’accès, avisez vos RH sans tarder.`,
     }),
   },
+  approval_by_support: {
+    'en-CA': () => ({
+      subject: 'FlexcityHeadquarters support approved a change to your organization',
+      text: `Someone in your organization asked for a change that needs two people, and nobody else there could approve it. FlexcityHeadquarters support approved it, with the support access your organization allows. Sign in and open Profile › Approvals by two people to see what changed and who asked. If you don't recognize it, turn support access off in Settings and speak with the person who asked.\n\nName a second approver, or a second HR administrator, so your organization can approve its own changes.`,
+    }),
+    'fr-CA': () => ({
+      subject: 'Le soutien de FlexcityHeadquarters a approuvé un changement pour votre organisation',
+      text: `Quelqu’un de votre organisation a demandé un changement qui exige deux personnes, et personne d’autre ne pouvait l’approuver. Le soutien de FlexcityHeadquarters l’a approuvé, avec l’accès que votre organisation lui permet. Connectez-vous et ouvrez Profil › Approbations à deux pour voir ce qui a changé et qui l’a demandé. Si vous ne le reconnaissez pas, retirez l’accès du soutien dans les Paramètres et parlez-en à la personne qui l’a demandé.\n\nNommez un deuxième approbateur ou un deuxième administrateur RH pour que votre organisation approuve elle-même ses changements.`,
+    }),
+  },
   approval_requested: {
     'en-CA': () => ({
       subject: 'A change in FlexcityHeadquarters needs your approval',

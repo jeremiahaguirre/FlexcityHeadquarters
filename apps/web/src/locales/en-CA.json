@@ -964,6 +964,7 @@
     "QUICK_NO_PIN": "You haven’t set a kiosk PIN. Use your passkey or sign in.",
     "QUICK_WRONG_PIN": "That PIN isn’t right.",
     "APPROVAL_PENDING": "This change is already waiting for a second person.",
+    "CITY_CAN_DECIDE": "Someone in the organization can approve this, once they have a passkey. Only they can.",
     "APPROVAL_CLOSED": "This request was already decided, cancelled or has expired.",
     "OWN_APPROVAL": "Someone else has to approve what you asked for.",
     "NOT_AN_APPROVER": "Only another HR administrator, or the second approver your organization named, can decide this.",
@@ -2851,6 +2852,7 @@
     "note": "Note (optional)",
     "noteLine": "Note: {{note}}",
     "nobody": "Nobody else can approve this yet. Another HR administrator with a passkey can.",
+    "nobodySupport": "Your organization has nobody else who can approve this. Name a second HR administrator, or allow support access in Settings and ask FlexcityHeadquarters support to be the second person.",
     "approve": "Approve",
     "decline": "Decline",
     "cancel": "Cancel request",
@@ -5973,7 +5975,7 @@
     "visits": "Recent support visits",
     "auditHint": "Every page they open is in your audit log.",
     "readOnly": "Read-only",
-    "never": "Support can never change anything, and never sees the union hub.",
+    "never": "On a visit, support can never change anything, and never sees the union hub. If your organization has nobody else to approve a change that needs two people, support can also be the second person for it while access is allowed; your HR administrators get an email.",
     "title": "Support visit",
     "opening": "Opening the support view…",
     "noCode": "This link is missing its code. Start the visit again from the Dev console.",
@@ -6012,7 +6014,11 @@
     "exportOff": "No data export was offered.",
     "exportsTaken_one": "Downloaded once (last {{last}}).",
     "exportsTaken_other": "Downloaded {{count}} times (last {{last}}).",
-    "exportsNone": "Not downloaded yet."
+    "exportsNone": "Not downloaded yet.",
+    "approvalsTitle": "Waiting for a second person",
+    "approvalsHelp": "Nobody else in this city can approve these. You can be the second person while the city allows support access. Confirm with the person who asked first: the city’s HR administrators get an email.",
+    "approvalApproved": "Approved. The change is made and the city’s HR administrators are told.",
+    "approvalDeclined": "Declined. Nothing changed."
   },
   "sso": {
     "title": "Single sign-on",

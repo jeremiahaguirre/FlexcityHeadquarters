@@ -4,7 +4,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { resetLimits } from '../../src/auth/rateLimit.js';
-import { epochSeconds, signAccessToken } from '../../src/auth/tokens.js';
+import { epochSeconds, hashPassword, signAccessToken } from '../../src/auth/tokens.js';
 import { forgetSessions } from '../../src/services/people/customRoles.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
@@ -173,5 +173,97 @@ describe('the second approver an organization names', () => {
     await owner.passkey.deleteMany({ where: { userId: id.guard! } });
     expect((await name('hr', id.guard!)).body.code).toBe('APPROVER_NO_PASSKEY');
     await passkey(id.guard!);
+  });
+});
+
+describe('FH support as the second person', () => {
+  let cookie = '';
+  let admin = '';
+  const dev = (m: 'get' | 'post', p: string, b?: object) => request(server)[m](`/api/platform/tenants/${t.tenant.id}${p}`).set('x-fh-platform', '1').set('Cookie', cookie).send(b);
+  const allow = (hours = 1) => owner.supportGrant.create({ data: { tenantId: t.tenant.id, grantedById: id.hr!, level: 'SETUP', expiresAt: new Date(Date.now() + hours * 3_600_000) } });
+  const answer = (request: string, approve = true) => dev('post', `/approvals/${request}`, { approve });
+  const alone = () => owner.user.update({ where: { id: id.hr2! }, data: { status: 'INACTIVE' } });
+
+  beforeAll(async () => {
+    const email = `two-${randomBytes(3).toString('hex')}@flexcity.dev`;
+    admin = (await owner.platformAdmin.create({ data: { email, name: 'Sam Support', passwordHash: await hashPassword('right password!') } })).id;
+    const r = await request(server).post('/api/platform/auth/login').set('x-fh-platform', '1').send({ email, password: 'right password!' });
+    cookie = String(r.headers['set-cookie']).split(';')[0]!;
+  });
+  beforeEach(() => owner.supportGrant.deleteMany({ where: { tenantId: t.tenant.id } }));
+
+  it('approves only with the organization’s permission; its log and its HR administrators are told', async () => {
+    await alone();
+    await owner.tenant.update({ where: { id: t.tenant.id }, data: { features: { emailNotifications: false } } });
+    const r = (await switchOff()).body.approval.id as string;
+    expect((await (await as('hr')).get('/api/second-approvals')).body.requests[0]).toMatchObject({ nobody: true, support: true });
+    expect((await dev('get', '/lifecycle')).body.approvals).toEqual([]);
+    expect((await answer(r)).body.code).toBe('NO_CONSENT');
+    await owner.supportGrant.create({ data: { tenantId: t.tenant.id, grantedById: id.hr!, level: 'FULL', expiresAt: new Date(Date.now() + 3_600_000), revokedAt: new Date() } });
+    await allow(-1);
+    expect((await answer(r)).body.code).toBe('NO_CONSENT');
+    expect((await twoPerson()).twoPersonApproval).toBeUndefined();
+
+    await allow();
+    expect((await dev('get', '/lifecycle')).body.approvals).toMatchObject([{ id: r, kind: 'payroll_two_person_off', requestedBy: 'hr Two' }]);
+    expect((await answer(r)).body).toEqual({ id: r, status: 'APPROVED' });
+    expect((await twoPerson()).twoPersonApproval).toBe(false);
+    expect(await owner.auditLog.findFirst({ where: { tenantId: t.tenant.id, action: 'fh.approval.approved', entityId: r } })).toMatchObject({ actorId: null });
+    expect(await owner.platformAudit.findFirst({ where: { tenantId: t.tenant.id, action: 'approval.approved' } })).toMatchObject({ adminId: admin });
+    // Even with the organization's email notifications off.
+    expect((await owner.emailOutbox.findMany({ where: { tenantId: t.tenant.id } })).map((m) => [m.toEmail, m.template])).toEqual([[`hr@${SUB}.test`, 'approval_by_support']]);
+    expect(await told('hr', 'approval_approved')).toBe(1);
+    expect((await (await as('hr')).get('/api/second-approvals')).body.requests[0]).toMatchObject({ status: 'APPROVED', decidedBy: 'FlexcityHeadquarters' });
+    expect((await answer(r)).body.code).toBe('APPROVAL_CLOSED');
+    await owner.tenant.update({ where: { id: t.tenant.id }, data: { features: {} } });
+  });
+
+  it('never while someone in the organization could, even before they have a passkey', async () => {
+    await allow();
+    const r = (await switchOff()).body.approval.id as string;
+    expect((await answer(r)).body.code).toBe('CITY_CAN_DECIDE');
+    await owner.passkey.deleteMany({ where: { userId: id.hr2! } });
+    try {
+      expect((await answer(r)).body.code).toBe('CITY_CAN_DECIDE');
+      expect((await dev('get', '/lifecycle')).body.approvals).toEqual([]);
+      expect((await (await as('hr')).get('/api/second-approvals')).body.requests[0]).toMatchObject({ nobody: true, support: false });
+    } finally {
+      await passkey(id.hr2!);
+    }
+    await alone();
+    await owner.tenant.update({ where: { id: t.tenant.id }, data: { secondApproverId: id.manager! } });
+    expect((await answer(r)).body.code).toBe('CITY_CAN_DECIDE');
+    expect((await twoPerson()).twoPersonApproval).toBeUndefined();
+  });
+
+  it('lets a lone HR administrator name a second approver; declining changes nothing', async () => {
+    await alone();
+    await allow();
+    const ask = async () => (await (await as('hr')).put('/api/second-approvals/approver', { userId: id.manager })).body.approval.id as string;
+    expect((await answer(await ask(), false)).body.status).toBe('DECLINED');
+    expect((await owner.tenant.findUniqueOrThrow({ where: { id: t.tenant.id } })).secondApproverId).toBeNull();
+    expect(await owner.emailOutbox.count({ where: { tenantId: t.tenant.id, template: 'approval_by_support' } })).toBe(0);
+    const r = await ask();
+    expect((await dev('get', '/lifecycle')).body.approvals[0]).toMatchObject({ id: r, about: 'manager Two' });
+    expect((await answer(r)).body.status).toBe('APPROVED');
+    expect((await owner.tenant.findUniqueOrThrow({ where: { id: t.tenant.id } })).secondApproverId).toBe(id.manager);
+  });
+
+  it('needs FH’s own recent passkey, and the right organization', async () => {
+    await alone();
+    await allow();
+    const r = (await switchOff()).body.approval.id as string;
+    const before = process.env.PLATFORM_MFA;
+    process.env.PLATFORM_MFA = 'required';
+    try {
+      await owner.platformSession.updateMany({ where: { adminId: admin }, data: { mfaAt: new Date(Date.now() - 20 * 60_000) } });
+      expect((await answer(r)).body.code).toBe('PASSKEY_STEP_UP');
+    } finally {
+      process.env.PLATFORM_MFA = before;
+    }
+    const other = await owner.tenant.findFirstOrThrow({ where: { subdomain: `${SUB}2` } });
+    await owner.supportGrant.create({ data: { tenantId: other.id, grantedById: id.hr!, level: 'FULL', expiresAt: new Date(Date.now() + 3_600_000) } });
+    expect((await request(server).post(`/api/platform/tenants/${other.id}/approvals/${r}`).set('x-fh-platform', '1').set('Cookie', cookie).send({ approve: true })).status).toBe(404);
+    expect((await twoPerson()).twoPersonApproval).toBeUndefined();
   });
 });

@@ -964,6 +964,7 @@
     "QUICK_NO_PIN": "Vous n’avez pas défini de NIP de borne. Utilisez votre clé d’accès ou connectez-vous.",
     "QUICK_WRONG_PIN": "Ce NIP n’est pas le bon.",
     "APPROVAL_PENDING": "Ce changement attend déjà une deuxième personne.",
+    "CITY_CAN_DECIDE": "Quelqu’un de l’organisation peut l’approuver, une fois sa clé d’accès configurée. Seule cette personne le peut.",
     "APPROVAL_CLOSED": "Cette demande a déjà été traitée ou annulée, ou elle est expirée.",
     "OWN_APPROVAL": "Quelqu’un d’autre doit approuver ce que vous avez demandé.",
     "NOT_AN_APPROVER": "Seul un autre administrateur RH, ou le deuxième approbateur nommé par votre organisation, peut trancher.",
@@ -2851,6 +2852,7 @@
     "note": "Note (facultatif)",
     "noteLine": "Note : {{note}}",
     "nobody": "Personne d’autre ne peut encore l’approuver. Un autre administrateur RH qui a une clé d’accès le peut.",
+    "nobodySupport": "Personne d’autre dans votre organisation ne peut l’approuver. Nommez un deuxième administrateur RH, ou autorisez l’accès du soutien dans les Paramètres et demandez au soutien de FlexcityHeadquarters d’être la deuxième personne.",
     "approve": "Approuver",
     "decline": "Refuser",
     "cancel": "Annuler la demande",
@@ -5973,7 +5975,7 @@
     "visits": "Visites récentes du soutien",
     "auditHint": "Chaque page consultée figure dans votre journal d’audit.",
     "readOnly": "Lecture seule",
-    "never": "Le soutien ne peut jamais rien modifier et ne voit jamais l’espace syndical.",
+    "never": "Pendant une visite, le soutien ne peut jamais rien modifier et ne voit jamais l’espace syndical. Si personne d’autre dans votre organisation ne peut approuver un changement qui exige deux personnes, le soutien peut aussi être la deuxième personne tant que l’accès est autorisé; vos administrateurs RH reçoivent un courriel.",
     "title": "Visite du soutien",
     "opening": "Ouverture de la vue soutien…",
     "noCode": "Ce lien n’a pas de code. Relancez la visite depuis la console Dev.",
@@ -6012,7 +6014,11 @@
     "exportOff": "Aucune exportation des données n’a été offerte.",
     "exportsTaken_one": "Téléchargée une fois (dernière : {{last}}).",
     "exportsTaken_other": "Téléchargée {{count}} fois (dernière : {{last}}).",
-    "exportsNone": "Pas encore téléchargée."
+    "exportsNone": "Pas encore téléchargée.",
+    "approvalsTitle": "En attente d’une deuxième personne",
+    "approvalsHelp": "Personne d’autre dans cette ville ne peut les approuver. Vous pouvez être la deuxième personne tant que la ville autorise l’accès du soutien. Confirmez d’abord avec la personne qui l’a demandé : les administrateurs RH de la ville reçoivent un courriel.",
+    "approvalApproved": "Approuvé. Le changement est fait et les administrateurs RH de la ville en sont avisés.",
+    "approvalDeclined": "Refusé. Rien n’a changé."
   },
   "sso": {
     "title": "Authentification unique",
