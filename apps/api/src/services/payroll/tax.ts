@@ -35,7 +35,7 @@ export interface ProvincialTable {
   surtax?: Array<{ threshold: number; rate: number }>;
   /** Ontario Health Premium by annual taxable income: base + rate × (income − over), capped at max. */
   healthPremium?: Array<{ over: number; base: number; rate: number; max: number }>;
-  /** Low-income reduction (BC, New Brunswick): max(0, amount − rate × (income − threshold)). */
+  /** Low-income reduction (BC; New Brunswick only in 2026’s starting values): max(0, amount − rate × (income − threshold)). */
   reduction?: { amount: number; rate: number; threshold: number };
   /** Ontario tax reduction (T4127 factor S): the lesser of the tax and 2 × basic − tax, never below zero. */
   ontarioReduction?: { basic: number };

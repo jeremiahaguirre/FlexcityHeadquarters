@@ -17,7 +17,7 @@ const posting = {
   employmentStatus: 'CASUAL',
   payMin: '21.50',
   payMax: '24.00',
-  closesOn: '2027-03-31',
+  closesOn: '2038-03-31',
   applyUrl: 'https://careers.example.ca/lifeguard',
   published: true,
 };

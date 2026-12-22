@@ -33,8 +33,8 @@ const call = (token: string, sub = SUB) => ({
 });
 type Kind = { id: string; code: string; system: string | null; name: string; nameFr: string; protectedLeave: boolean; approvalChain: string[] };
 type Balance = { type: string; entitled: number | null; carryover: number; used: number; pending: number; remaining: number | null };
-// A Monday–Friday week in 2027, 8 a.m. to 8 a.m. Vancouver (16:00 UTC): nothing scheduled, so 40 hours.
-const WEEK = { startsAt: '2027-03-01T16:00:00.000Z', endsAt: '2027-03-06T16:00:00.000Z' };
+// A Monday–Friday week in 2038, 8 a.m. to 8 a.m. Vancouver (16:00 UTC): nothing scheduled, so 40 hours.
+const WEEK = { startsAt: '2038-03-01T16:00:00.000Z', endsAt: '2038-03-06T16:00:00.000Z' };
 const day = (d: string) => ({ startsAt: `${d}T16:00:00.000Z`, endsAt: `${new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)}T16:00:00.000Z` });
 let kinds: Kind[] = [];
 let bereavement = '';
@@ -82,7 +82,7 @@ describe('the built-in kinds behave exactly as before', () => {
     expect(r.body.request.leaveTypeId).toBe(kinds[0]!.id);
     expect((await call(tok.sup).post(`/api/time-off/${r.body.request.id}/decision`, { decision: 'APPROVE' })).body.status).toBe('APPROVED');
     expect(Number((await owner.timeOffRequest.findUniqueOrThrow({ where: { id: r.body.request.id } })).chargedHours)).toBe(40);
-    const mine = (await call(tok.guard).get('/api/me/leave?year=2027')).body.types as Balance[];
+    const mine = (await call(tok.guard).get('/api/me/leave?year=2038')).body.types as Balance[];
     expect(mine.map((x) => x.type)).toEqual(['VACATION', 'SICK', 'PROTECTED_LEAVE', 'UNPAID_PERSONAL', 'OTHER']);
     expect(mine[0]).toMatchObject({ type: 'VACATION', entitled: 120, used: 40, remaining: 80 });
     expect(mine[1]).toMatchObject({ type: 'SICK', entitled: 40, used: 0 });
@@ -90,22 +90,22 @@ describe('the built-in kinds behave exactly as before', () => {
   });
 
   it('sick days and protected leave still can’t be refused without a reason', async () => {
-    const r = await call(tok.guard).post('/api/me/time-off', { type: 'SICK', ...day('2027-03-10') });
+    const r = await call(tok.guard).post('/api/me/time-off', { type: 'SICK', ...day('2038-03-10') });
     expect((await call(tok.sup).post(`/api/time-off/${r.body.request.id}/decision`, { decision: 'DENY' })).status).toBe(400);
     expect((await call(tok.sup).post(`/api/time-off/${r.body.request.id}/decision`, { decision: 'DENY', note: 'Documented reason' })).body.status).toBe('DENIED');
   });
 
   it('requests and entitlements from before leave types (no kind linked) still count for their built-in kind', async () => {
     // As the app wrote them before this change, or an older version writes them during a deploy.
-    await owner.timeOffRequest.create({ data: { tenantId: t.tenant.id, userId: t.users[0]!.id, type: 'VACATION', status: 'APPROVED', startsAt: new Date('2027-04-05T16:00:00Z'), endsAt: new Date('2027-04-06T16:00:00Z'), chargedHours: 8, chargedBasis: 'WEEKDAYS' } });
-    await owner.leaveEntitlement.create({ data: { tenantId: t.tenant.id, userId: t.users[0]!.id, year: 2027, type: 'SICK', hours: 56, carryover: 0 } });
-    const mine = (await call(tok.guard).get('/api/me/leave?year=2027')).body.types as Balance[];
+    await owner.timeOffRequest.create({ data: { tenantId: t.tenant.id, userId: t.users[0]!.id, type: 'VACATION', status: 'APPROVED', startsAt: new Date('2038-04-05T16:00:00Z'), endsAt: new Date('2038-04-06T16:00:00Z'), chargedHours: 8, chargedBasis: 'WEEKDAYS' } });
+    await owner.leaveEntitlement.create({ data: { tenantId: t.tenant.id, userId: t.users[0]!.id, year: 2038, type: 'SICK', hours: 56, carryover: 0 } });
+    const mine = (await call(tok.guard).get('/api/me/leave?year=2038')).body.types as Balance[];
     expect(mine[0]).toMatchObject({ type: 'VACATION', used: 48, remaining: 72 });
     expect(mine[1]).toMatchObject({ type: 'SICK', entitled: 56 });
     // HR changing it links the old row instead of adding a second one.
-    expect((await call(tok.hr).put(`/api/users/${t.users[0]!.id}/leave`, { year: 2027, type: 'SICK', hours: 64 })).status).toBe(200);
-    expect(await owner.leaveEntitlement.count({ where: { userId: t.users[0]!.id, year: 2027 } })).toBe(1);
-    expect((await owner.leaveEntitlement.findFirstOrThrow({ where: { userId: t.users[0]!.id, year: 2027 } })).leaveTypeId).toBe(kinds[1]!.id);
+    expect((await call(tok.hr).put(`/api/users/${t.users[0]!.id}/leave`, { year: 2038, type: 'SICK', hours: 64 })).status).toBe(200);
+    expect(await owner.leaveEntitlement.count({ where: { userId: t.users[0]!.id, year: 2038 } })).toBe(1);
+    expect((await owner.leaveEntitlement.findFirstOrThrow({ where: { userId: t.users[0]!.id, year: 2038 } })).leaveTypeId).toBe(kinds[1]!.id);
   });
 
   it('a built-in kind can be given a pay code, never renamed (the app shows its own words) or changed in how it works', async () => {
@@ -132,16 +132,16 @@ describe('the organization’s own kinds', () => {
     // Not for a supervisor or staff; another city doesn't see them.
     expect((await call(tok.sup).post('/api/settings/leave-types', { name: 'Mine', nameFr: 'Le mien', paid: false, hasBalance: false })).status).toBe(403);
     expect((await call(tok.guardB, OTHER).get('/api/leave-types')).body.types.map((k: Kind) => k.code)).not.toContain('BEREAVEMENT');
-    expect((await call(tok.guardB, OTHER).post('/api/me/time-off', { leaveTypeId: bereavement, ...day('2027-05-03') })).body.code).toBe('LEAVE_TYPE_UNKNOWN');
+    expect((await call(tok.guardB, OTHER).post('/api/me/time-off', { leaveTypeId: bereavement, ...day('2038-05-03') })).body.code).toBe('LEAVE_TYPE_UNKNOWN');
   });
 
   it('a bereavement request is stored as OTHER with its kind, is protected, and has its own balance (the built-in OTHER is untouched)', async () => {
-    const r = await call(tok.guard).post('/api/me/time-off', { leaveTypeId: bereavement, ...day('2027-05-03') });
+    const r = await call(tok.guard).post('/api/me/time-off', { leaveTypeId: bereavement, ...day('2038-05-03') });
     expect(r.status).toBe(201);
     expect(r.body.request).toMatchObject({ type: 'OTHER', leaveTypeId: bereavement });
     expect((await call(tok.sup).post(`/api/time-off/${r.body.request.id}/decision`, { decision: 'DENY' })).status).toBe(400);
     expect((await call(tok.sup).post(`/api/time-off/${r.body.request.id}/decision`, { decision: 'APPROVE' })).body.status).toBe('APPROVED');
-    const mine = (await call(tok.guard).get('/api/me/leave?year=2027')).body.types as Array<Balance & { name: string; nameFr: string }>;
+    const mine = (await call(tok.guard).get('/api/me/leave?year=2038')).body.types as Array<Balance & { name: string; nameFr: string }>;
     expect(mine.find((x) => x.type === 'BEREAVEMENT')).toMatchObject({ name: 'Bereavement', nameFr: 'Deuil', entitled: 24, used: 8, remaining: 16 });
     expect(mine.find((x) => x.type === 'OTHER')).toMatchObject({ used: 0 });
     // Union leave keeps no balance.
@@ -152,14 +152,14 @@ describe('the organization’s own kinds', () => {
   });
 
   it('carry-over is capped by the kind', async () => {
-    expect((await call(tok.hr).put(`/api/users/${t.users[0]!.id}/leave`, { year: 2027, leaveTypeId: bereavement, hours: 24, carryover: 8 })).body.code).toBe('CARRYOVER_OVER_LIMIT');
-    expect((await call(tok.hr).put(`/api/users/${t.users[0]!.id}/leave`, { year: 2027, leaveTypeId: bereavement, hours: 32, carryover: 0 })).status).toBe(200);
-    expect(((await call(tok.guard).get('/api/me/leave?year=2027')).body.types as Balance[]).find((x) => x.type === 'BEREAVEMENT')).toMatchObject({ entitled: 32, remaining: 24 });
-    expect((await call(tok.hr).put(`/api/users/${t.users[0]!.id}/leave`, { year: 2027, leaveTypeId: union, hours: 8 })).body.code).toBe('LEAVE_TYPE_NO_BALANCE');
+    expect((await call(tok.hr).put(`/api/users/${t.users[0]!.id}/leave`, { year: 2038, leaveTypeId: bereavement, hours: 24, carryover: 8 })).body.code).toBe('CARRYOVER_OVER_LIMIT');
+    expect((await call(tok.hr).put(`/api/users/${t.users[0]!.id}/leave`, { year: 2038, leaveTypeId: bereavement, hours: 32, carryover: 0 })).status).toBe(200);
+    expect(((await call(tok.guard).get('/api/me/leave?year=2038')).body.types as Balance[]).find((x) => x.type === 'BEREAVEMENT')).toMatchObject({ entitled: 32, remaining: 24 });
+    expect((await call(tok.hr).put(`/api/users/${t.users[0]!.id}/leave`, { year: 2038, leaveTypeId: union, hours: 8 })).body.code).toBe('LEAVE_TYPE_NO_BALANCE');
   });
 
   it('union leave goes to the manager, then to HR; the manager can’t take the HR step', async () => {
-    const r = await call(tok.guard2).post('/api/me/time-off', { leaveTypeId: union, ...day('2027-05-04') });
+    const r = await call(tok.guard2).post('/api/me/time-off', { leaveTypeId: union, ...day('2038-05-04') });
     expect(r.status).toBe(201);
     const id = r.body.request.id;
     const first = await call(tok.sup).post(`/api/time-off/${id}/decision`, { decision: 'APPROVE' });
@@ -174,14 +174,14 @@ describe('the organization’s own kinds', () => {
   });
 
   it('HR who doesn’t approve time off still can’t decide an ordinary request', async () => {
-    const r = await call(tok.guard2).post('/api/me/time-off', { type: 'VACATION', ...day('2027-05-12') });
+    const r = await call(tok.guard2).post('/api/me/time-off', { type: 'VACATION', ...day('2038-05-12') });
     expect((await call(tok.hr).post(`/api/time-off/${r.body.request.id}/decision`, { decision: 'APPROVE' })).status).toBe(403);
     await call(tok.guard2).post(`/api/me/time-off/${r.body.request.id}/cancel`);
   });
 
   it('payroll pays bereavement hours as LEAVE_PAY under the kind’s own code; unpaid union leave adds nothing', async () => {
     await owner.payCodeMapping.create({ data: { tenantId: t.tenant.id, key: 'VACATION_PAY', code: 'VAC' } });
-    const out = await withTenant(t.tenant.id, (tx) => runPayroll(tx, t.tenant.id, '2027-05-03', 1, null, null, { format: 'generic' }));
+    const out = await withTenant(t.tenant.id, (tx) => runPayroll(tx, t.tenant.id, '2038-05-03', 1, null, null, { format: 'generic' }));
     const lines = out.results.find((x) => x.userId === t.users[0]!.id)!.result.lines.filter((l) => l.code === 'LEAVE_PAY');
     expect(lines.map((l) => [Number(l.hours), Number(l.rate), Number(l.amount), l.exportCode])).toEqual([[8, 25, 200, 'BRV']]);
     expect(out.results.find((x) => x.userId === t.users[1]!.id)).toBeUndefined();
@@ -191,7 +191,7 @@ describe('the organization’s own kinds', () => {
   it('archived kinds can’t be asked for, and past requests keep them', async () => {
     expect((await call(tok.hr).patch(`/api/settings/leave-types/${union}`, { name: 'Union leave', nameFr: 'Congé syndical', paid: false, hasBalance: false, approvalChain: ['MANAGER', 'HR'], archived: true })).status).toBe(200);
     expect((await call(tok.guard).get('/api/leave-types')).body.types.map((k: Kind) => k.id)).not.toContain(union);
-    expect((await call(tok.guard).post('/api/me/time-off', { leaveTypeId: union, ...day('2027-06-01') })).body.code).toBe('LEAVE_TYPE_ARCHIVED');
+    expect((await call(tok.guard).post('/api/me/time-off', { leaveTypeId: union, ...day('2038-06-01') })).body.code).toBe('LEAVE_TYPE_ARCHIVED');
     expect((await owner.timeOffRequest.count({ where: { leaveTypeId: union } }))).toBe(1);
   });
 });
@@ -232,18 +232,18 @@ describe('review round 1', () => {
 
   it('leave across two pay periods is paid in each, day by day', async () => {
     // Thursday May 13 08:00 to Tuesday May 18 08:00 in Vancouver: Thursday, Friday and Monday, 24 hours.
-    const r = await call(tok.guard2).post('/api/me/time-off', { leaveTypeId: bereavement, startsAt: '2027-05-13T15:00:00.000Z', endsAt: '2027-05-18T15:00:00.000Z' });
+    const r = await call(tok.guard2).post('/api/me/time-off', { leaveTypeId: bereavement, startsAt: '2038-05-13T15:00:00.000Z', endsAt: '2038-05-18T15:00:00.000Z' });
     expect((await call(tok.sup).post(`/api/time-off/${r.body.request.id}/decision`, { decision: 'APPROVE' })).body.status).toBe('APPROVED');
     // Pay weeks start on Sunday: May 9–15 holds Thursday and Friday, May 16–22 the Monday.
-    expect([await pay('2027-05-09'), await pay('2027-05-16')]).toEqual([16, 8]);
+    expect([await pay('2038-05-09'), await pay('2038-05-16')]).toEqual([16, 8]);
   });
 
   it('leave approved after its period was run is paid in the period of the approval', async () => {
-    const r = await call(tok.guard2).post('/api/me/time-off', { leaveTypeId: bereavement, ...day('2027-05-24') });
+    const r = await call(tok.guard2).post('/api/me/time-off', { leaveTypeId: bereavement, ...day('2038-05-24') });
     expect((await call(tok.sup).post(`/api/time-off/${r.body.request.id}/decision`, { decision: 'APPROVE' })).body.status).toBe('APPROVED');
     // Approved on Wednesday June 2, after the week of May 23 was paid.
-    await owner.timeOffRequest.update({ where: { id: r.body.request.id }, data: { decidedAt: new Date('2027-06-02T18:00:00Z') } });
-    expect([await pay('2027-05-23'), await pay('2027-05-30')]).toEqual([0, 8]);
+    await owner.timeOffRequest.update({ where: { id: r.body.request.id }, data: { decidedAt: new Date('2038-06-02T18:00:00Z') } });
+    expect([await pay('2038-05-23'), await pay('2038-05-30')]).toEqual([0, 8]);
   });
 });
 
@@ -279,13 +279,13 @@ describe('public API', () => {
     const list = await v1('get', '/leave-types');
     expect(list.body.data.find((x: { code: string }) => x.code === 'BEREAVEMENT')).toMatchObject({ built_in: false, name_fr: 'Deuil', paid: true, yearly_hours: '24.00', pay_code: 'BRV' });
     expect(list.body.data.find((x: { code: string }) => x.code === 'VACATION')).toMatchObject({ built_in: true });
-    const old = await v1('post', '/time-off', { person_id: t.users[1]!.id, type: 'vacation', starts_at: '2027-07-05T16:00:00Z', ends_at: '2027-07-06T16:00:00Z' });
+    const old = await v1('post', '/time-off', { person_id: t.users[1]!.id, type: 'vacation', starts_at: '2038-07-05T16:00:00Z', ends_at: '2038-07-06T16:00:00Z' });
     expect(old.status).toBe(201);
     expect(old.body).toMatchObject({ type: 'vacation', leave_type: { code: 'VACATION' } });
-    const own = await v1('post', '/time-off', { person_id: t.users[1]!.id, leave_type_id: bereavement, starts_at: '2027-07-07T16:00:00Z', ends_at: '2027-07-08T16:00:00Z', status: 'approved' });
+    const own = await v1('post', '/time-off', { person_id: t.users[1]!.id, leave_type_id: bereavement, starts_at: '2038-07-07T16:00:00Z', ends_at: '2038-07-08T16:00:00Z', status: 'approved' });
     expect(own.status).toBe(201);
     expect(own.body).toMatchObject({ type: 'other', status: 'approved', leave_type: { code: 'BEREAVEMENT', name: 'Bereavement' } });
-    expect((await v1('post', '/time-off', { person_id: t.users[1]!.id, starts_at: '2027-07-09T16:00:00Z', ends_at: '2027-07-10T16:00:00Z' })).status).toBe(422);
+    expect((await v1('post', '/time-off', { person_id: t.users[1]!.id, starts_at: '2038-07-09T16:00:00Z', ends_at: '2038-07-10T16:00:00Z' })).status).toBe(422);
   });
 });
 
@@ -317,11 +317,11 @@ describe('review round 2', () => {
   });
 
   it('paid leave is paid once, in one department’s run, even when the person works in two departments', async () => {
-    // One approved 8-hour day, Wednesday June 9, 2027.
-    await owner.timeOffRequest.create({ data: { tenantId: d.tenant.id, userId: d.users[0]!.id, type: 'OTHER', leaveTypeId: kind, status: 'APPROVED', ...day('2027-06-09'), chargedHours: 8, chargedBasis: 'WEEKDAYS', decidedAt: new Date('2027-06-01T18:00:00Z') } });
-    expect(await leaveHours('2027-06-06', null)).toEqual({ hours: 8, amount: 200 });
-    const aquaticsRun = await leaveHours('2027-06-06', [d.position.id]);
-    const libraryRun = await leaveHours('2027-06-06', [clerk]);
+    // One approved 8-hour day, Wednesday June 9, 2038.
+    await owner.timeOffRequest.create({ data: { tenantId: d.tenant.id, userId: d.users[0]!.id, type: 'OTHER', leaveTypeId: kind, status: 'APPROVED', ...day('2038-06-09'), chargedHours: 8, chargedBasis: 'WEEKDAYS', decidedAt: new Date('2038-06-01T18:00:00Z') } });
+    expect(await leaveHours('2038-06-06', null)).toEqual({ hours: 8, amount: 200 });
+    const aquaticsRun = await leaveHours('2038-06-06', [d.position.id]);
+    const libraryRun = await leaveHours('2038-06-06', [clerk]);
     // The day goes to the run of the position whose rate pays it (the same choice as the city-wide run), and only there.
     expect([aquaticsRun, libraryRun]).toEqual([{ hours: 8, amount: 200 }, { hours: 0, amount: 0 }]);
   });
@@ -329,72 +329,72 @@ describe('review round 2', () => {
   it('leave counted by weekdays is paid on the days it was charged for: a holiday inside it is neither charged nor paid', async () => {
     const tid = d.tenant.id;
     const guard = d.users[0]!.id;
-    // The city's own paid holiday on Wednesday August 4, 2027; bereavement Monday August 2 to Saturday August 7, nothing scheduled.
-    await owner.tenantHoliday.create({ data: { tenantId: tid, name: 'Civic day', nameFr: 'Journée civique', date: new Date('2027-08-04') } });
-    const r = await withTenant(tid, (tx) => tx.timeOffRequest.create({ data: { tenantId: tid, userId: guard, type: 'OTHER', leaveTypeId: kind, status: 'PENDING', startsAt: new Date('2027-08-02T07:00:00.000Z'), endsAt: new Date('2027-08-07T07:00:00.000Z') } }));
+    // The city's own paid holiday on Wednesday August 4, 2038; bereavement Monday August 2 to Saturday August 7, nothing scheduled.
+    await owner.tenantHoliday.create({ data: { tenantId: tid, name: 'Civic day', nameFr: 'Journée civique', date: new Date('2038-08-04') } });
+    const r = await withTenant(tid, (tx) => tx.timeOffRequest.create({ data: { tenantId: tid, userId: guard, type: 'OTHER', leaveTypeId: kind, status: 'PENDING', startsAt: new Date('2038-08-02T07:00:00.000Z'), endsAt: new Date('2038-08-07T07:00:00.000Z') } }));
     const supTok = await signAccessToken({ sub: supD, tid, roles: ['HR_ADMIN', 'AQUATIC_SUPERVISOR'], aat: now(), mfa: true });
     expect((await request(server).post(`/api/time-off/${r.id}/decision`).set('x-tenant-subdomain', 'leavetypesd').auth(supTok, { type: 'bearer' }).send({ decision: 'APPROVE' })).body.status).toBe('APPROVED');
     expect(Number((await owner.timeOffRequest.findUniqueOrThrow({ where: { id: r.id } })).chargedHours)).toBe(32);
-    const days = (await withTenant(tid, (tx) => paidLeaveDays(tx, { from: '2027-08-01', to: '2027-08-08', onlyUsers: null, positionIds: null }))).filter((x) => x.requestId === r.id);
+    const days = (await withTenant(tid, (tx) => paidLeaveDays(tx, { from: '2038-08-01', to: '2038-08-08', onlyUsers: null, positionIds: null }))).filter((x) => x.requestId === r.id);
     expect(days.map((x) => [x.day, Number(x.hours)])).toEqual([
-      ['2027-08-02', 8],
-      ['2027-08-03', 8],
-      ['2027-08-05', 8],
-      ['2027-08-06', 8],
+      ['2038-08-02', 8],
+      ['2038-08-03', 8],
+      ['2038-08-05', 8],
+      ['2038-08-06', 8],
     ]);
   });
 
   it('leave charged from shifts is paid on the days of those shifts, not spread over weekdays', async () => {
     const tid = d.tenant.id;
     const guard = d.users[0]!.id;
-    // 8-hour shifts on Saturday May 15 and Sunday May 16, 2027, 9 a.m. to 5 p.m. in Vancouver.
-    for (const date of ['2027-05-15', '2027-05-16']) {
+    // 8-hour shifts on Saturday May 15 and Sunday May 16, 2038, 9 a.m. to 5 p.m. in Vancouver.
+    for (const date of ['2038-05-15', '2038-05-16']) {
       const startsAt = new Date(`${date}T16:00:00.000Z`);
       await owner.shift.create({ data: { tenantId: tid, facilityId: d.facility.id, positionId: d.position.id, userId: guard, startsAt, endsAt: new Date(startsAt.getTime() + 8 * 3_600_000), status: 'PUBLISHED' } });
     }
     // Bereavement from Thursday May 13 to Tuesday May 18 (Vancouver): it takes both shifts off, 16 hours.
-    const r = await withTenant(tid, (tx) => tx.timeOffRequest.create({ data: { tenantId: tid, userId: guard, type: 'OTHER', leaveTypeId: kind, status: 'PENDING', startsAt: new Date('2027-05-13T07:00:00.000Z'), endsAt: new Date('2027-05-18T07:00:00.000Z') } }));
+    const r = await withTenant(tid, (tx) => tx.timeOffRequest.create({ data: { tenantId: tid, userId: guard, type: 'OTHER', leaveTypeId: kind, status: 'PENDING', startsAt: new Date('2038-05-13T07:00:00.000Z'), endsAt: new Date('2038-05-18T07:00:00.000Z') } }));
     const supTok = await signAccessToken({ sub: supD, tid, roles: ['HR_ADMIN', 'AQUATIC_SUPERVISOR'], aat: now(), mfa: true });
     const decided = await request(server).post(`/api/time-off/${r.id}/decision`).set('x-tenant-subdomain', 'leavetypesd').auth(supTok, { type: 'bearer' }).send({ decision: 'APPROVE' });
     expect([decided.status, decided.body.status ?? decided.body.code]).toEqual([200, 'APPROVED']);
     expect(await owner.timeOffRequest.findUniqueOrThrow({ where: { id: r.id } })).toMatchObject({ chargedBasis: 'SHIFTS' });
     expect(Number((await owner.timeOffRequest.findUniqueOrThrow({ where: { id: r.id } })).chargedHours)).toBe(16);
     // Pay weeks start on Sunday: May 9–15 holds the Saturday shift, May 16–22 the Sunday one.
-    expect([(await leaveHours('2027-05-09', null)).hours, (await leaveHours('2027-05-16', null)).hours]).toEqual([8, 8]);
+    expect([(await leaveHours('2038-05-09', null)).hours, (await leaveHours('2038-05-16', null)).hours]).toEqual([8, 8]);
   });
 
   it('leave charged from shifts and then ended early is still paid on the days of the shifts it keeps', async () => {
     const tid = d.tenant.id;
     const guard = d.users[0]!.id;
-    // 8-hour shifts on Monday September 13, Wednesday 15 and Friday 17, 2027, 9 a.m. to 5 p.m. in Vancouver.
-    for (const date of ['2027-09-13', '2027-09-15', '2027-09-17']) {
+    // 8-hour shifts on Monday September 13, Wednesday 15 and Friday 17, 2038, 9 a.m. to 5 p.m. in Vancouver.
+    for (const date of ['2038-09-13', '2038-09-15', '2038-09-17']) {
       const startsAt = new Date(`${date}T16:00:00.000Z`);
       await owner.shift.create({ data: { tenantId: tid, facilityId: d.facility.id, positionId: d.position.id, userId: guard, startsAt, endsAt: new Date(startsAt.getTime() + 8 * 3_600_000), status: 'PUBLISHED' } });
     }
     // Bereavement Monday September 13 to Saturday 18 (Vancouver): all three shifts, 24 hours.
-    const r = await withTenant(tid, (tx) => tx.timeOffRequest.create({ data: { tenantId: tid, userId: guard, type: 'OTHER', leaveTypeId: kind, status: 'PENDING', startsAt: new Date('2027-09-13T07:00:00.000Z'), endsAt: new Date('2027-09-18T07:00:00.000Z') } }));
+    const r = await withTenant(tid, (tx) => tx.timeOffRequest.create({ data: { tenantId: tid, userId: guard, type: 'OTHER', leaveTypeId: kind, status: 'PENDING', startsAt: new Date('2038-09-13T07:00:00.000Z'), endsAt: new Date('2038-09-18T07:00:00.000Z') } }));
     const supTok = await signAccessToken({ sub: supD, tid, roles: ['HR_ADMIN', 'AQUATIC_SUPERVISOR'], aat: now(), mfa: true });
     const as = (p: string, body: object) => request(server).post(p).set('x-tenant-subdomain', 'leavetypesd').auth(supTok, { type: 'bearer' }).send(body);
     expect((await as(`/api/time-off/${r.id}/decision`, { decision: 'APPROVE' })).body.status).toBe('APPROVED');
     // Ended early: the last day is now Wednesday, so Monday's and Wednesday's shifts are kept (16 hours), Friday's given back.
-    const revised = await as(`/api/time-off/${r.id}/revise`, { action: 'END_EARLY', endsAt: '2027-09-16T07:00:00.000Z', reason: 'Back to work on Thursday' });
+    const revised = await as(`/api/time-off/${r.id}/revise`, { action: 'END_EARLY', endsAt: '2038-09-16T07:00:00.000Z', reason: 'Back to work on Thursday' });
     expect(revised.status).toBe(200);
     const after = await owner.timeOffRequest.findUniqueOrThrow({ where: { id: r.id } });
     expect([after.chargedBasis, Number(after.chargedHours)]).toEqual(['SHIFTS', 16]);
-    const days = (await withTenant(tid, (tx) => paidLeaveDays(tx, { from: '2027-09-12', to: '2027-09-19', onlyUsers: null, positionIds: null }))).filter((x) => x.requestId === r.id);
+    const days = (await withTenant(tid, (tx) => paidLeaveDays(tx, { from: '2038-09-12', to: '2038-09-19', onlyUsers: null, positionIds: null }))).filter((x) => x.requestId === r.id);
     // Not spread over Monday to Wednesday (5.33 hours a day, Tuesday included).
     expect(days.map((x) => [x.day, Number(x.hours)])).toEqual([
-      ['2027-09-13', 8],
-      ['2027-09-15', 8],
+      ['2038-09-13', 8],
+      ['2038-09-15', 8],
     ]);
   });
 
   it('a provider export pays someone with only paid leave and an expense claim as one person: leave pay, then the claim on the same record', async () => {
     const tid = d.tenant.id;
     const guard = d.users[0]!.id;
-    // One approved 8-hour bereavement day, Wednesday October 13, 2027, and nothing worked that week.
-    await owner.timeOffRequest.create({ data: { tenantId: tid, userId: guard, type: 'OTHER', leaveTypeId: kind, status: 'APPROVED', ...day('2027-10-13'), chargedHours: 8, chargedBasis: 'WEEKDAYS', decidedAt: new Date('2027-10-01T18:00:00Z') } });
-    const run = await withTenant(tid, (tx) => runPayroll(tx, tid, '2027-10-10', 1, null, null, {}, [{ userId: guard, amount: 42.5 }]));
+    // One approved 8-hour bereavement day, Wednesday October 13, 2038, and nothing worked that week.
+    await owner.timeOffRequest.create({ data: { tenantId: tid, userId: guard, type: 'OTHER', leaveTypeId: kind, status: 'APPROVED', ...day('2038-10-13'), chargedHours: 8, chargedBasis: 'WEEKDAYS', decidedAt: new Date('2038-10-01T18:00:00Z') } });
+    const run = await withTenant(tid, (tx) => runPayroll(tx, tid, '2038-10-10', 1, null, null, {}, [{ userId: guard, amount: 42.5 }]));
     const mine = run.results.filter((x) => x.userId === guard);
     // Claims are added after leave pay, so they land on the record leave pay made (not a second one with the claim alone).
     expect(mine).toHaveLength(1);

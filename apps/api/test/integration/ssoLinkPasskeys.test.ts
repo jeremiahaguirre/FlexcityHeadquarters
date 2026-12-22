@@ -383,10 +383,14 @@ describe('administrators whose link from before the rule is already gone', () =>
     const moving = await linkedAgain('moving', ['HR_ADMIN'], true);
     const token = await signAccessToken({ sub: boss.id, tid: t.tenant.id, roles: ['HR_ADMIN'], aat: Math.floor(Date.now() / 1000), mfa: true, pk: true, sv: boss.sessionsVersion });
     const put = (oidcClientId: string) => request(server).put('/api/sso').set('x-tenant-subdomain', SUB).auth(token, { type: 'bearer' }).send({ protocol: 'OIDC', enabled: true, enforced: true, idpMfa: true, label: 'Entra', domains: [`${SUB}.test`], oidcIssuer: issuer, oidcClientId, oidcSecret: 'secret' });
-    expect((await put('yet-another-client')).status).toBe(200);
-    expect((await account(moving)).ssoSubject).toBeNull();
-    expect(await told(moving)).toEqual(['sso_link_cleared_passkeys', 'sso_passkeys_removed', 'sso_changed']); // the last: HR hears of the change
-    expect((await put(CLIENT)).status).toBe(200);
+    try {
+      expect((await put('yet-another-client')).status).toBe(200);
+      expect((await account(moving)).ssoSubject).toBeNull();
+      expect(await told(moving)).toEqual(['sso_link_cleared_passkeys', 'sso_passkeys_removed', 'sso_changed']); // the last: HR hears of the change
+    } finally {
+      // The tests after this one sign on with it, also when this one fails.
+      expect((await put(CLIENT)).status).toBe(200);
+    }
   });
 
   it('are reset when they link again before the run gets to them, and not again by it', async () => {
