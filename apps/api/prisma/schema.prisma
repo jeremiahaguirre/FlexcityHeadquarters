@@ -1735,6 +1735,59 @@ model LessonClass {
   @@index([tenantId, facilityId, dayOfWeek])
 }
 
+/// Someone asked online to sign up a child who is already registered in that program (SEC-27).
+/// No second registration is made: the family on file (by an emailed link) or member services
+/// approve or reject adding them as a guardian. The sign-up page answers exactly as for a new
+/// registration, so a request holds the spot a new registration would have taken, or its place on
+/// the waitlist (services/programs/waitlist.ts), until holdUntil.
+model GuardianRequest {
+  id           String                @id @default(uuid()) @db.Uuid
+  tenantId     String                @db.Uuid
+  /// The registration the child already has, and its family.
+  enrollmentId String                @db.Uuid
+  householdId  String                @db.Uuid
+  classId      String                @db.Uuid
+  reference    String                @unique
+  firstName    String
+  lastName     String
+  email        String
+  phone        String
+  locale       String                @default("en-CA")
+  /// The child as this person typed them: a second try is recognized by what they typed, never by
+  /// the family's file, which staff can correct in between. Null on requests made before this was kept.
+  participantName      String?
+  participantBirthDate DateTime? @db.Date
+  /// The rest of the sign-up form (address, emergency contact, safety note): used if approving it
+  /// registers the child, and cleared as soon as anyone answers the request.
+  familyDetails Json?
+  /// The family was emailed the link. Only when staff registered them, and set back if one of their
+  /// email addresses changes: the link works only while this is true.
+  familyAsked  Boolean               @default(false)
+  /// Counted as a spot taken until holdUntil; false while it waits in line, as a waitlisted sign-up.
+  holdsSpot    Boolean
+  /// As long as a registration would keep its spot: the program's end, or the moment the request is
+  /// approved or member services reject it (as cancelling a registration would free it).
+  holdUntil    DateTime              @db.Timestamptz(3)
+  status       GuardianRequestStatus @default(PENDING)
+  /// SHA-256 of the family's one-time link; the link works until expiresAt and once. When the
+  /// family isn't asked, the link was never given to anyone.
+  tokenHash    String                @unique
+  expiresAt    DateTime              @db.Timestamptz(3)
+  decidedAt    DateTime?             @db.Timestamptz(3)
+  /// Staff who decided; null when the family decided by the link.
+  decidedById  String?               @db.Uuid
+  createdAt    DateTime              @default(now()) @db.Timestamptz(3)
+
+  @@index([tenantId, classId, holdUntil])
+  @@index([tenantId, status])
+}
+
+enum GuardianRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 /// Swimmers are often children: keep only what the instructor needs on deck.
 model LessonEnrollment {
   id             String           @id @default(uuid()) @db.Uuid
@@ -1756,6 +1809,9 @@ model LessonEnrollment {
   source         String           @default("STAFF")
   /// Reference given to the family, e.g. R-7F3K2Q.
   reference      String?          @unique
+  /// Online sign-ups: a hash of the address, name and birth date as typed, so the same sign-up sent
+  /// again is recognized after staff correct the file (SEC-27).
+  signupKey      String?
   createdAt      DateTime         @default(now()) @db.Timestamptz(3)
 
   lessonClass LessonClass        @relation(fields: [classId], references: [id], onDelete: Restrict)

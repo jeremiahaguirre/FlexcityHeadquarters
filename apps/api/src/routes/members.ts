@@ -12,6 +12,7 @@ import { audit, withTenant } from '../lib/db.js';
 import { HttpError, conflict, notFound } from '../lib/errors.js';
 import { assertMayTake, assertNotOwnSale } from '../services/programs/sales.js';
 import { ageInMonths, fitsAge } from '../services/programs/levels.js';
+import { NOBODY, heldSpots, isFull, lockSpots, promoteNext, registrationsOf } from '../services/programs/waitlist.js';
 import { setView } from './programs.js';
 import { h } from './context.js';
 import { shiftInScope } from '../services/people/scope.js';
@@ -182,6 +183,9 @@ membersRouter.patch(
         throw new HttpError(400, 'NEEDS_GUARDIAN', 'Add at least one parent, guardian or adult.');
       }
       await tx.member.update({ where: { id: m.id }, data: memberData(b) });
+      // A link already emailed to an address no longer on the file stops working; member services
+      // still have the request (SEC-27).
+      if (m.email && b.email !== undefined && b.email?.toLowerCase() !== m.email.toLowerCase()) await tx.guardianRequest.updateMany({ where: { householdId: m.householdId, status: 'PENDING' }, data: { familyAsked: false } });
       // Children's details and health notes: which fields really changed is on record (not the values).
       const now = { ...m, ...memberData(b) } as Record<string, unknown>;
       const same = (k: string) => {
@@ -212,6 +216,7 @@ membersRouter.get(
       const sets = await tx.lessonClass.findMany({ where: { campaignId: { in: campaigns.map((c) => c.id) } }, orderBy: [{ startsOn: 'asc' }, { startMinute: 'asc' }] });
       const counts = await tx.lessonEnrollment.groupBy({ by: ['classId', 'status'], where: { classId: { in: sets.map((s) => s.id) } }, _count: true });
       const n = (classId: string, status: string) => counts.find((x) => x.classId === classId && x.status === status)?._count ?? 0;
+      const held = await heldSpots(tx, sets.map((s) => s.id));
       const facilities = await tx.facility.findMany({ select: { id: true, name: true } });
       const now = new Date();
       return campaigns.map((c) => ({
@@ -224,7 +229,7 @@ membersRouter.get(
         sets: sets
           .filter((s) => s.campaignId === c.id)
           .map((s) => {
-            const v = setView(s, n(s.id, 'ENROLLED'), n(s.id, 'WAITLISTED'), c.skipDates.map((d) => iso(d)!));
+            const v = setView(s, n(s.id, 'ENROLLED'), n(s.id, 'WAITLISTED'), held.get(s.id) ?? 0, c.skipDates.map((d) => iso(d)!));
             const age = member?.dateOfBirth ? ageInMonths(iso(member.dateOfBirth)!, iso(s.startsOn)!) : null;
             return { ...v, facility: facilities.find((f) => f.id === s.facilityId)?.name ?? '', ageFits: age === null ? null : fitsAge(age, s.minAgeMonths, s.maxAgeMonths), ageAtStartMonths: age };
           }),
@@ -252,6 +257,7 @@ membersRouter.post(
       .parse(req.body);
     assertMayTake(a, b.paymentMethod);
     const out = await withTenant(a.tenantId, async (tx) => {
+      await lockSpots(tx, b.setId);
       const [set, member] = await Promise.all([tx.lessonClass.findUnique({ where: { id: b.setId } }), tx.member.findUnique({ where: { id: b.memberId } })]);
       if (!set || !set.campaignId) throw notFound('Set');
       if (!member) throw notFound('Member');
@@ -261,6 +267,12 @@ membersRouter.post(
       if (c.registrationClosesAt && c.registrationClosesAt <= now) throw conflict('REGISTRATION_CLOSED', 'Registration for this program has closed.');
       if (c.registrationOpensAt && c.registrationOpensAt > now && !b.early) throw conflict('NOT_OPEN_YET', 'Registration hasn’t opened yet.');
       if (await tx.lessonEnrollment.findFirst({ where: { classId: set.id, memberId: member.id, status: { not: 'CANCELLED' } } })) throw conflict('ALREADY_REGISTERED', 'Already registered in this set.');
+      // Nor from another family's file: a child is never registered twice, as for online sign-ups.
+      const swimmerName = `${member.firstName} ${member.lastName}`;
+      const others = (await registrationsOf(tx, set.id, [swimmerName], iso(member.dateOfBirth))).filter((d) => d.status !== 'CANCELLED');
+      if (others.some((d) => d.sameBirthDate)) throw conflict('ALREADY_REGISTERED', 'Already registered in this set.');
+      // The same name, and a birth date missing on one of the two files: it may be the same child.
+      if (others.length) throw conflict('SAME_NAME_NO_BIRTH_DATE', 'Someone with this name is already registered in this set, and a birth date is missing. Add the birth date on both files to check it isn’t the same person.');
       // Age at the first lesson.
       if (set.minAgeMonths !== null || set.maxAgeMonths !== null) {
         if (!member.dateOfBirth && !b.ageOverride) throw new HttpError(400, 'NEEDS_BIRTH_DATE', 'Add a birth date to check the age for this level.');
@@ -269,8 +281,8 @@ membersRouter.post(
           throw new HttpError(409, 'AGE_OUTSIDE_LEVEL', 'This participant’s age is outside this level.', { ageMonths: age, minAgeMonths: set.minAgeMonths, maxAgeMonths: set.maxAgeMonths });
         }
       }
-      const enrolled = await tx.lessonEnrollment.count({ where: { classId: set.id, status: 'ENROLLED' } });
-      const full = enrolled >= set.maxSwimmers;
+      // Counting spots held by requests to add a guardian: taking one would pass whoever waits in line.
+      const full = await isFull(tx, set);
       const isMember = await tx.sale.count({ where: { householdId: member.householdId, refundedAt: null, validTo: { gte: new Date(today()) }, description: { startsWith: 'M:' } } });
       const price = isMember && set.memberPriceCents !== null ? set.memberPriceCents : set.priceCents ?? 0;
       const e = await tx.lessonEnrollment.create({
@@ -279,7 +291,7 @@ membersRouter.post(
           classId: set.id,
           memberId: member.id,
           householdId: member.householdId,
-          swimmerName: `${member.firstName} ${member.lastName}`,
+          swimmerName,
           safetyNote: member.safetyNote,
           status: full ? 'WAITLISTED' : 'ENROLLED',
           active: !full,
@@ -299,7 +311,7 @@ membersRouter.post(
   }),
 );
 
-/** Cancel a registration (refunding it if paid); the first person waiting gets the spot. */
+/** Cancel a registration (refunding it if paid); the first in line gets the spot (services/programs/waitlist.ts). */
 membersRouter.post(
   '/registrations/:id/cancel',
   requirePermission('members.manage'),
@@ -309,8 +321,11 @@ membersRouter.post(
       .object({ refund: z.boolean().default(true), reason: z.string().trim().min(5).max(300).optional() })
       .refine((x) => !x.refund || !!x.reason, { message: 'Say why the money is given back.', path: ['reason'] })
       .parse(req.body ?? {});
-    const promoted = await withTenant(a.tenantId, async (tx) => {
+    const next = await withTenant(a.tenantId, async (tx) => {
       const id = uuid.parse(req.params.id);
+      const set = await tx.lessonEnrollment.findUnique({ where: { id }, select: { classId: true } });
+      if (!set) throw notFound('Registration');
+      await lockSpots(tx, set.classId);
       // The same lock as taking payment (signup.ts): a payment can't land between the seller check
       // and the refund, and two cancels can't both promote someone from the waitlist.
       await tx.$queryRaw`SELECT "id" FROM "LessonEnrollment" WHERE "id" = ${id}::uuid FOR UPDATE`;
@@ -322,15 +337,11 @@ membersRouter.post(
       await tx.lessonEnrollment.update({ where: { id: e.id }, data: { status: 'CANCELLED', active: false } });
       if (refund) await tx.sale.updateMany({ where: { enrollmentId: e.id, refundedAt: null }, data: { refundedAt: new Date(), refundedById: a.userId } });
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'registration.cancel', entity: 'LessonEnrollment', entityId: e.id, after: { refund, reason: reason ?? null } });
-      if (e.status !== 'ENROLLED') return null;
-      const next = await tx.lessonEnrollment.findFirst({ where: { classId: e.classId, status: 'WAITLISTED' }, orderBy: { createdAt: 'asc' } });
-      if (!next) return null;
-      await tx.lessonEnrollment.update({ where: { id: next.id }, data: { status: 'ENROLLED', active: true } });
-      await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'registration.promote', entity: 'LessonEnrollment', entityId: next.id });
-      return { id: next.id, swimmerName: next.swimmerName, householdId: next.householdId };
+      return e.status === 'ENROLLED' ? promoteNext(tx, a.tenantId, e.classId, a.userId) : NOBODY;
     });
-    // Member services call the family and take payment for the promoted spot.
-    res.json({ ok: true, promoted });
+    // Member services call the family and take payment for a promoted registration; a request to
+    // add a guardian that got the spot is only decided, so it's named apart.
+    res.json({ ok: true, ...next });
   }),
 );
 

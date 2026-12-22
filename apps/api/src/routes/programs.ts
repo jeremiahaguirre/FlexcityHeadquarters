@@ -14,6 +14,7 @@ import { audit, withTenant } from '../lib/db.js';
 import { HttpError, conflict, invalid, notFound } from '../lib/errors.js';
 import { sessionDates } from '../services/lessons/lessons.js';
 import { PRESETS } from '../services/programs/levels.js';
+import { heldSpots, holdEnd, lockSpots, promoteNext, spotsTaken, tellPromoted } from '../services/programs/waitlist.js';
 import { h } from './context.js';
 
 export const programsRouter = Router();
@@ -168,7 +169,7 @@ const campaignData = (b: Partial<z.infer<typeof campaignBody>>) => ({
   ...(b.skipDates ? { skipDates: b.skipDates.map((d) => new Date(d)) } : {}),
 });
 
-export function setView(c: LessonClass & { _count?: { enrollments: number } }, enrolled: number, waitlisted: number, skip: string[]) {
+export function setView(c: LessonClass & { _count?: { enrollments: number } }, enrolled: number, waitlisted: number, held: number, skip: string[]) {
   const dates = sessionDates(c, iso(c.startsOn), iso(c.endsOn), skip);
   return {
     id: c.id,
@@ -186,7 +187,9 @@ export function setView(c: LessonClass & { _count?: { enrollments: number } }, e
     capacity: c.maxSwimmers,
     enrolled,
     waitlisted,
-    spotsLeft: Math.max(0, c.maxSwimmers - enrolled),
+    /** Spots held by requests to add a guardian (services/programs/waitlist.ts). */
+    held,
+    spotsLeft: Math.max(0, c.maxSwimmers - enrolled - held),
     minAgeMonths: c.minAgeMonths,
     maxAgeMonths: c.maxAgeMonths,
     priceCents: c.priceCents,
@@ -201,13 +204,14 @@ async function campaignOut(tx: Parameters<Parameters<typeof withTenant>[1]>[0], 
   const sets = await tx.lessonClass.findMany({ where: { campaignId: id }, orderBy: [{ startsOn: 'asc' }, { startMinute: 'asc' }] });
   const counts = await tx.lessonEnrollment.groupBy({ by: ['classId', 'status'], where: { classId: { in: sets.map((s) => s.id) } }, _count: true });
   const n = (classId: string, status: string) => counts.find((x) => x.classId === classId && x.status === status)?._count ?? 0;
+  const held = await heldSpots(tx, sets.map((s) => s.id));
   const skip = c.skipDates.map(iso);
   return {
     ...c,
     startsOn: iso(c.startsOn),
     endsOn: iso(c.endsOn),
     skipDates: skip,
-    sets: sets.map((s) => setView(s, n(s.id, 'ENROLLED'), n(s.id, 'WAITLISTED'), skip)),
+    sets: sets.map((s) => setView(s, n(s.id, 'ENROLLED'), n(s.id, 'WAITLISTED'), held.get(s.id) ?? 0, skip)),
   };
 }
 
@@ -403,6 +407,7 @@ programsRouter.patch(
     const setId = uuid.parse(req.params.setId);
     const b = setBody.partial().parse(req.body);
     await withTenant(a.tenantId, async (tx) => {
+      await lockSpots(tx, setId);
       const s = await tx.lessonClass.findFirst({ where: { id: setId, campaignId: uuid.parse(req.params.id) } });
       if (!s) throw notFound('Set');
       assertSetInScope(a, s);
@@ -429,12 +434,21 @@ programsRouter.patch(
           ...(b.maxAgeMonths === undefined && level ? { maxAgeMonths: level.maxAgeMonths } : {}),
         });
       }
-      if (capacity !== undefined && capacity < (await tx.lessonEnrollment.count({ where: { classId: setId, status: 'ENROLLED' } }))) throw conflict('BELOW_ENROLLED', 'More people are already registered than that.');
+      if (capacity !== undefined && capacity < ((await spotsTaken(tx, [setId])).get(setId) ?? 0)) throw conflict('BELOW_ENROLLED', 'More spots than that are already taken.');
       await tx.lessonClass.update({
         where: { id: setId },
         data: { ...rest, ...(name ? { name } : {}), ...(capacity !== undefined ? { maxSwimmers: capacity } : {}), ...(daysOfWeek ? { daysOfWeek: [...new Set(daysOfWeek)].sort(), dayOfWeek: Math.min(...daysOfWeek) } : {}), ...(startsOn ? { startsOn: new Date(startsOn) } : {}), ...(endsOn ? { endsOn: new Date(endsOn) } : {}) },
       });
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'set.update', entity: 'LessonClass', entityId: setId, after: b });
+      const lastDay = endsOn ?? iso(s.endsOn);
+      // Requests hold their place to the new last day, as a registration would.
+      if (lastDay !== iso(s.endsOn)) await tx.guardianRequest.updateMany({ where: { classId: setId, holdUntil: { gt: new Date() } }, data: { holdUntil: holdEnd(new Date(lastDay)) } });
+      // Added spots go to whoever is already waiting before anyone new, and member services call them.
+      while (capacity !== undefined && lastDay >= iso(new Date())) {
+        const next = await promoteNext(tx, a.tenantId, setId, a.userId);
+        if (next.promoted) await tellPromoted(tx, a.tenantId, setId, next.promoted);
+        else if (!next.heldByRequest) break;
+      }
     });
     res.json({ ok: true });
   }),

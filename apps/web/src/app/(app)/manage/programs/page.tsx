@@ -218,7 +218,7 @@ function CampaignDetail({ id }: { id: string }) {
                       <td className="py-2.5 pr-3 font-semibold">{s.name}</td>
                       <td className="py-2.5 pr-3">{s.daysOfWeek.map(dow).join(' ')} · {hhmm(s.startMinute)}–{hhmm(s.endMinute)}<span className="block text-caption text-muted">{date(s.startsOn)} – {date(s.endsOn)} · {t('programs.sessions', { count: s.sessions })}</span></td>
                       <td className="py-2.5 pr-3">{ageRange(s.minAgeMonths, s.maxAgeMonths, t)}</td>
-                      <td className="py-2.5 pr-3 tabular-nums">{s.enrolled}/{s.capacity}{s.waitlisted ? <span className="block text-caption text-warn">{t('programs.waiting', { count: s.waitlisted })}</span> : null}</td>
+                      <td className="py-2.5 pr-3 tabular-nums">{s.enrolled}/{s.capacity}{s.held ? <span className="block text-caption text-muted">{t('members.spotsHeld', { count: s.held })}</span> : null}{s.waitlisted ? <span className="block text-caption text-warn">{t('programs.waiting', { count: s.waitlisted })}</span> : null}</td>
                       <td className="py-2.5 pr-3 tabular-nums">{money(s.priceCents, lng)}{s.memberPriceCents != null ? <span className="block text-caption text-muted">{t('programs.memberPrice', { price: money(s.memberPriceCents, lng) })}</span> : null}</td>
                       <td className="py-2.5">
                         <div className="flex flex-wrap justify-end gap-1">

@@ -76,6 +76,9 @@ export async function applyRetention(tx: Tx, now = new Date()): Promise<number> 
   const leavers = await tx.user.findMany({ where: { id: { in: [...new Set(leftOpen.map((x) => x.userId))] }, status: { not: 'ACTIVE' } }, select: { id: true } });
   if (leavers.length) await tx.loneWorkSession.updateMany({ where: { userId: { in: leavers.map((u) => u.id) }, status: { not: 'ENDED' } }, data: { status: 'ENDED', endedAt: now, shareLocation: false } });
   await tx.loneWorkSession.updateMany({ where: { OR: [{ status: 'ENDED' }, { shareLocation: false }], AND: [{ OR: [{ latitude: { not: null } }, { longitude: { not: null } }, { locationAt: { not: null } }] }] }, data: { latitude: null, longitude: null, locationAt: null } });
+  // Requests to add a guardian (SEC-27): a stranger's name, email and phone. Gone 30 days after
+  // its hold ends (approved, rejected by member services, or the program over), once decided or expired.
+  await tx.guardianRequest.deleteMany({ where: { holdUntil: { lt: old }, OR: [{ status: { not: 'PENDING' } }, { expiresAt: { lt: now } }] } });
   const b = await tx.bookingRequest.updateMany({ where: { endsAt: { lt: ago(now, r.bookingsDays) }, NOT: { name: 'Former requester' } }, data: { name: 'Former requester', email: '', phone: '', organization: null, notes: null } });
   // Job applicants: kept a year after the last change (public bodies must keep personal information
   // used for a decision at least a year); then removed, or for people hired, the résumé wiped.
@@ -103,7 +106,7 @@ async function forgetInactiveFamilies(tx: Tx, before: Date): Promise<number> {
     ]);
     if (recentEnrolment || recentSale) continue;
     await tx.member.updateMany({ where: { householdId: h.id }, data: { firstName: 'Former', lastName: 'member', dateOfBirth: null, email: null, phone: null, safetyNote: null, photoConsent: false } });
-    await tx.lessonEnrollment.updateMany({ where: { householdId: h.id }, data: { swimmerName: 'Former member', safetyNote: null } });
+    await tx.lessonEnrollment.updateMany({ where: { householdId: h.id }, data: { swimmerName: 'Former member', safetyNote: null, signupKey: null } });
     await tx.household.update({ where: { id: h.id }, data: { name: 'Former family', address: null, emergencyName: null, emergencyPhone: null, notes: null } });
     n++;
   }

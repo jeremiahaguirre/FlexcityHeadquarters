@@ -5,6 +5,7 @@ import { authOf, requireFeature, requirePermission } from '../auth/middleware.js
 import { audit, withTenant } from '../lib/db.js';
 import { conflict, invalid, notFound } from '../lib/errors.js';
 import { listSessions, recordAttendance } from '../services/lessons/lessons.js';
+import { isFull, lockSpots } from '../services/programs/waitlist.js';
 import { assertShiftInScope, placeWhere, shiftInScope } from '../services/people/scope.js';
 import { h } from './context.js';
 
@@ -109,9 +110,10 @@ lessonsRouter.post(
     const classId = uuid.parse(req.params.id);
     const body = z.object({ swimmerName: z.string().trim().min(2).max(80), safetyNote: z.string().max(200).nullable().optional() }).parse(req.body);
     const e = await withTenant(a.tenantId, async (tx) => {
-      const cls = await tx.lessonClass.findUnique({ where: { id: classId }, include: { _count: { select: { enrollments: { where: { active: true } } } } } });
+      await lockSpots(tx, classId);
+      const cls = await tx.lessonClass.findUnique({ where: { id: classId } });
       if (!cls || !shiftInScope(a.scope, cls)) throw notFound('Class');
-      if (cls._count.enrollments >= cls.maxSwimmers) throw conflict('CLASS_FULL', `This class is full (${cls.maxSwimmers} swimmers).`, { max: cls.maxSwimmers });
+      if (await isFull(tx, cls)) throw conflict('CLASS_FULL', `This class is full (${cls.maxSwimmers} swimmers).`, { max: cls.maxSwimmers });
       const created = await tx.lessonEnrollment.create({ data: { tenantId: a.tenantId, classId, swimmerName: body.swimmerName, safetyNote: body.safetyNote ?? null } });
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'lesson.enroll', entity: 'LessonEnrollment', entityId: created.id });
       return created;

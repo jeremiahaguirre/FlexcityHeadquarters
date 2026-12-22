@@ -128,6 +128,7 @@ function FamilySearch() {
       </div>
 
       <OnlineSignups />
+      <GuardianRequests />
 
       <Dialog open={adding} onClose={() => setAdding(false)} title={t('members.newFamily')} description={t('members.newFamilyHelp')} closeLabel={t('common.cancel')}>
         <form className="grid gap-4" onSubmit={(e) => void create(e)}>
@@ -176,11 +177,71 @@ function FamilySearch() {
   );
 }
 
+/** Who got a freed spot: a waitlisted family to call for payment, or a request to add a guardian, only to decide. */
+interface NextInLine { promoted?: { swimmerName: string } | null; heldByRequest?: { requester: string; participant: string } | null; registered?: { swimmerName: string; status: string } | null }
+function useTellNext() {
+  const { t } = useTranslation();
+  const toast = useToast();
+  return (r: NextInLine | undefined) => {
+    // The child, given the place the request held after the family had cancelled.
+    if (r?.registered) toast(t(r.registered.status === 'WAITLISTED' ? 'members.guardianRegisteredWaiting' : 'members.guardianRegistered', { name: r.registered.swimmerName }), 'ok');
+    if (r?.promoted) toast(t('members.promoted', { name: r.promoted.swimmerName }), 'ok');
+    if (r?.heldByRequest) toast(t('members.heldByRequest', { name: r.heldByRequest.requester, participant: r.heldByRequest.participant }), 'ok');
+  };
+}
+
+/**
+ * Someone signed up a child who is already registered, with an address not on the family's file
+ * (SEC-27): no second registration. Member services approve or reject adding them as a guardian.
+ * The family on file is emailed a link to answer too, only when member services registered them:
+ * a first sign-up made online may itself be the stranger's, and the list says so.
+ */
+function GuardianRequests() {
+  const { t, i18n } = useTranslation();
+  const q = useQuery<Array<{ id: string; reference: string; requester: string; email: string; phone: string; participant: string; birthDate: string | null; set: string; householdId: string; family: string[]; familyChecked: boolean; familyAsked: boolean; familyRefused: boolean; registrationCancelled: boolean; differentChild: boolean; birthDateMissing: boolean; holdsSpot: boolean; createdAt: string }>>('/api/guardian-requests');
+  const { run, busy } = useAction();
+  const tellNext = useTellNext();
+  if (!q.data || !q.data.length) return null;
+  const decide = (id: string, decision: 'approve' | 'reject') =>
+    void run(`${decision}-${id}`, () => api<NextInLine>(`/api/guardian-requests/${id}/${decision}`, { method: 'POST' }), t(decision === 'approve' ? 'members.guardianApproved' : 'members.guardianRejected')).then((r) => {
+      tellNext(r);
+      return q.reload();
+    });
+  return (
+    <Card>
+      <CardHeader title={t('members.guardianRequests', { count: q.data.length })} description={t('members.guardianRequestsHelp')} />
+      <CardBody className="pt-2">
+        <ul className="divide-y divide-line text-small">
+          {q.data.map((r) => (
+            <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+              <Link href={`/members?id=${r.householdId}`} className="min-w-0 hover:underline">
+                <span className="font-semibold">{t('members.guardianFor', { name: r.requester, participant: r.participant })}</span>
+                {r.birthDate ? <span className="block text-caption">{t('members.guardianTypedBirthDate', { date: dateFormat(i18n.language, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(r.birthDate)) })}</span> : null}
+                <span className="block text-caption text-muted">{r.set} · {r.reference} · {r.email} · {r.phone} · {dateFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(r.createdAt))}</span>
+                {r.familyRefused ? <span className="block text-caption text-warn">{t('members.guardianFamilyRefused')}</span> : null}
+                {!r.familyChecked && !r.registrationCancelled && !r.differentChild ? <span className="block text-caption text-warn">{t('members.guardianUnchecked', { family: r.family.join(', ') })}</span> : null}
+                {r.birthDateMissing ? <span className="block text-caption text-warn">{t('members.guardianNoBirthDate', { participant: r.participant })}</span> : null}
+                {r.differentChild ? <span className="block text-caption text-warn">{t(r.familyRefused ? 'members.guardianDifferentChildRefused' : r.holdsSpot ? 'members.guardianDifferentChild' : 'members.guardianDifferentChildWaiting', { participant: r.participant })}</span> : null}
+                {r.registrationCancelled && !r.familyRefused ? <span className="block text-caption text-warn">{t(r.holdsSpot ? 'members.guardianRegistrationCancelled' : 'members.guardianCancelledWaiting', { participant: r.participant })}</span> : null}
+                {r.familyAsked && !r.familyRefused ? <span className="block text-caption text-muted">{t('members.guardianFamilyAsked')}</span> : null}
+              </Link>
+              <span className="flex gap-2">
+                {r.familyRefused ? null : <Button size="sm" loading={busy === `approve-${r.id}`} onClick={() => decide(r.id, 'approve')}>{t(r.registrationCancelled || r.differentChild ? 'members.guardianApproveRegister' : 'members.guardianApprove')}</Button>}
+                <Button size="sm" variant="ghost" loading={busy === `reject-${r.id}`} onClick={() => decide(r.id, 'reject')}>{t(r.familyRefused ? 'members.guardianFreeSpot' : 'members.guardianReject')}</Button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </CardBody>
+    </Card>
+  );
+}
+
 /** Families who signed up on the public page: take payment for confirmed spots. */
 function OnlineSignups() {
   const { t, i18n } = useTranslation();
   const { can } = useSession();
-  const q = useQuery<Array<{ id: string; reference: string | null; source?: string; swimmerName: string; householdId: string; status: string; priceCents: number | null; set: string; createdAt: string; paid: boolean; otherFamily?: boolean }>>('/api/online-registrations');
+  const q = useQuery<Array<{ id: string; reference: string | null; source?: string; swimmerName: string; householdId: string; status: string; priceCents: number | null; set: string; createdAt: string; paid: boolean }>>('/api/online-registrations');
   const { run, busy } = useAction();
   const [pay, setPay] = useState<string>('DEBIT');
   const due = (q.data ?? []).filter((r) => !r.paid && r.status === 'ENROLLED');
@@ -193,7 +254,7 @@ function OnlineSignups() {
           <ul className="divide-y divide-line text-small">
             {due.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                <Link href={`/members?id=${r.householdId}`} className="min-w-0 hover:underline"><span className="font-semibold">{r.swimmerName}</span><span className="block text-caption text-muted">{r.set} · {r.source === 'ONLINE' ? r.reference : t('members.fromDesk')} · {dateFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(r.createdAt))}</span>{r.otherFamily ? <span className="mt-1 block"><StatusPill tone="warn">{t('members.otherFamily')}</StatusPill></span> : null}</Link>
+                <Link href={`/members?id=${r.householdId}`} className="min-w-0 hover:underline"><span className="font-semibold">{r.swimmerName}</span><span className="block text-caption text-muted">{r.set} · {r.source === 'ONLINE' ? r.reference : t('members.fromDesk')} · {dateFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(r.createdAt))}</span></Link>
                 <Button size="sm" loading={busy === r.id} icon={<CreditCard className="h-4 w-4" aria-hidden="true" />} onClick={() => void run(r.id, () => api(`/api/online-registrations/${r.id}/pay`, { method: 'POST', body: { paymentMethod: pay } }), t('members.sold')).then(() => q.reload())}>{t('members.takePayment', { price: money(r.priceCents, i18n.language) })}</Button>
               </li>
             ))}
@@ -211,6 +272,7 @@ function FamilyView({ id }: { id: string }) {
   const [moneyBack, setMoneyBack] = useState<{ kind: 'refund' | 'cancel'; id: string } | null>(null);
   const lng = i18n.language;
   const toast = useToast();
+  const tellNext = useTellNext();
   const fam = useQuery<Family>(`/api/households/${id}`);
   const fees = useQuery<Fee[]>('/api/fees');
   const { run, busy } = useAction();
@@ -354,12 +416,12 @@ function FamilyView({ id }: { id: string }) {
             ev.preventDefault();
             const reason = String(new FormData(ev.currentTarget).get('reason') ?? '').trim();
             const m = moneyBack!;
-            const go = (): Promise<{ promoted?: { swimmerName: string } | null }> =>
+            const go = (): Promise<NextInLine> =>
               m.kind === 'cancel' ? api(`/api/registrations/${m.id}/cancel`, { method: 'POST', body: { refund: true, reason } }) : api(`/api/sales/${m.id}/refund`, { method: 'POST', body: { reason } });
             void run('moneyBack', go, m.kind === 'cancel' ? t('members.cancelled') : t('members.refundDone')).then(async (r) => {
               if (r === undefined) return;
               setMoneyBack(null);
-              if (r?.promoted) toast(t('members.promoted', { name: r.promoted.swimmerName }), 'ok');
+              tellNext(r);
               await fam.reload();
             });
           }}
@@ -386,7 +448,7 @@ function FamilyView({ id }: { id: string }) {
                 <button key={s.id} type="button" disabled={!c.registrationOpen && !earlyOnly(c)} onClick={() => (c.registrationOpen ? void register(s) : setEarly({ set: s, opensAt: c.registrationOpensAt! }))} className={`grid gap-0.5 rounded-xl border p-3 text-left text-small transition-colors disabled:opacity-50 ${s.ageFits ? 'border-brand/50 hover:bg-brand/5' : 'border-line opacity-70 hover:bg-surface'}`}>
                   <span className="flex flex-wrap items-center justify-between gap-2"><span className="font-semibold">{s.name}</span><span className="tabular-nums">{money(h.memberUntil && s.memberPriceCents != null ? s.memberPriceCents : s.priceCents, lng)}</span></span>
                   <span className="text-caption text-muted">{s.daysOfWeek.map(dow).join(' ')} {hhmm(s.startMinute)}–{hhmm(s.endMinute)} · {date(s.startsOn)} – {date(s.endsOn)} · {s.facility} · {ageRange(s.minAgeMonths, s.maxAgeMonths, t)}</span>
-                  <span className="text-caption">{s.ageFits === false ? <span className="text-warn">{t('members.ageNoFit')}</span> : null} {s.spotsLeft ? t('members.spots', { count: s.spotsLeft }) : <span className="text-warn">{t('members.fullWaitlist')}</span>}</span>
+                  <span className="text-caption">{s.ageFits === false ? <span className="text-warn">{t('members.ageNoFit')}</span> : null} {s.spotsLeft ? t('members.spots', { count: s.spotsLeft }) : <span className="text-warn">{t('members.fullWaitlist')}</span>}{s.held ? <span className="block text-muted">{t('members.spotsHeld', { count: s.held })}</span> : null}</span>
                 </button>
               ))}
             </div>
