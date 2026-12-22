@@ -28,9 +28,14 @@ describe('background jobs', () => {
   });
 
   it('delivers queued email under row-level security, tenant by tenant', async () => {
+    const other = await seedTenant('rho2', 1);
+    await owner.userCertification.updateMany({ where: { userId: other.users[0]!.id }, data: { expiryDate: inDays(30) } });
+    await withTenant(other.tenant.id, (tx) => certificationReminders(tx), { prisma: app });
+    expect(await owner.emailOutbox.count({ where: { tenantId: other.tenant.id, sentAt: null } })).toBe(1);
     const mailer = new ConsoleMailer(true);
     const r = await deliverOutbox(app, mailer);
     expect(r.failed).toBe(0);
+    expect(await owner.emailOutbox.count({ where: { tenantId: other.tenant.id, sentAt: null } })).toBe(0);
     expect(mailer.sent.some((m) => m.subject.includes('expires in 30 days'))).toBe(true);
     expect(await owner.emailOutbox.count({ where: { tenantId: t.tenant.id, sentAt: null } })).toBe(0);
     // Sent emails keep no contents (names, sign-in links) in the database.

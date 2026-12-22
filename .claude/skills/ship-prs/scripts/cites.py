@@ -11,7 +11,7 @@ listed under CHECK, to look at by hand. A citation you added since REF is yours 
 import difflib, re, subprocess, sys
 
 args = sys.argv[1:]
-base = args[args.index('--base') + 1] if '--base' in args else 'HEAD'
+base = (args[args.index('--base') + 1:] + [''])[0] if '--base' in args else 'HEAD'
 write = '--write' in args
 LEDGER = 'SECURITY.md'
 CITE = re.compile(r'((?:apps|ops|docs|\.github)/[\w./()\[\]-]+\.\w+):(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)')
@@ -30,6 +30,9 @@ def now(path):
         return None
 
 
+# Without this, a mistyped REF has no ledger to compare with, and the result looks clean.
+if not base or at(base, LEDGER) is None:
+    sys.exit(f'No {LEDGER} at {base!r}: check --base (a branch, tag or commit) and run from the checkout root')
 maps = {}
 
 
