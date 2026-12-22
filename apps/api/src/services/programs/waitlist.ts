@@ -70,18 +70,18 @@ export interface ChildRegistration {
 
 /**
  * A child's registrations in a set, cancelled ones included, oldest first, however they were made
- * (online or at the desk): the same name, as registered or as now corrected on the family's file,
- * and the same birth date. A registration whose birth date (or the one given) is missing counts
+ * (online or at the desk): the same name (any of `names`), as registered or as now corrected on the
+ * family's file, and the same birth date. A registration whose birth date (or the one given) is missing counts
  * too, marked: nothing shows it is another child. Class-list entries typed by an instructor have
  * no family on file and aren't compared.
  */
-export async function registrationsOf(tx: Tx, classId: string, name: string, dateOfBirth: string | null): Promise<ChildRegistration[]> {
+export async function registrationsOf(tx: Tx, classId: string, names: string[], dateOfBirth: string | null): Promise<ChildRegistration[]> {
   const all = await tx.lessonEnrollment.findMany({ where: { classId, memberId: { not: null }, householdId: { not: null } }, select: { id: true, status: true, swimmerName: true, memberId: true, householdId: true }, orderBy: { createdAt: 'asc' } });
   const members = new Map((await tx.member.findMany({ where: { id: { in: all.map((d) => d.memberId!) } }, select: { id: true, firstName: true, lastName: true, dateOfBirth: true } })).map((m) => [m.id, m]));
-  const key = nameKey(name);
+  const keys = new Set(names.map(nameKey));
   return all.flatMap((d) => {
     const m = members.get(d.memberId!);
-    if (nameKey(d.swimmerName) !== key && !(m && nameKey(`${m.firstName} ${m.lastName}`) === key)) return [];
+    if (!keys.has(nameKey(d.swimmerName)) && !(m && keys.has(nameKey(`${m.firstName} ${m.lastName}`)))) return [];
     const born = m?.dateOfBirth?.toISOString().slice(0, 10);
     if (born && dateOfBirth && born !== dateOfBirth) return [];
     return [{ id: d.id, status: d.status, memberId: d.memberId!, householdId: d.householdId!, sameBirthDate: !!born && !!dateOfBirth }];

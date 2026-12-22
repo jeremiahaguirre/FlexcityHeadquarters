@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { authOf, requireFeature, requirePermission, requireWholeOrganization } from '../auth/middleware.js';
 import { allow } from '../auth/rateLimit.js';
 import { type Tx, audit, withTenant } from '../lib/db.js';
+import { asStored, birthDate, formText } from '../lib/formText.js';
 import { HttpError, conflict, invalid, notFound } from '../lib/errors.js';
 import { assertMayTake } from '../services/programs/sales.js';
 import { notify, usersWithPermission } from '../services/notifications/notifier.js';
@@ -68,6 +69,8 @@ async function checkedFamilies(tx: Tx, ids: string[]): Promise<Set<string>> {
   return new Set((await tx.household.findMany({ where: { id: { in: ids }, source: { not: 'ONLINE' } }, select: { id: true } })).map((x) => x.id));
 }
 const tokenHash = (t: string) => createHash('sha256').update(t).digest('hex');
+/** One address's sign-up of one child, as typed: kept with the registration to know the same one sent again. */
+const signupKey = (email: string, child: string, born: string) => createHash('sha256').update(JSON.stringify([email, nameKey(child), born])).digest('hex');
 
 /**
  * A program past its last day takes no sign-ups and isn't listed, even while its campaign goes on:
@@ -160,14 +163,15 @@ function confirmationText(locale: 'en-CA' | 'fr-CA', set: { daysOfWeek: number[]
   };
 }
 
-const person = { firstName: z.string().trim().min(1).max(60), lastName: z.string().trim().min(1).max(60) };
+const person = { firstName: formText(1, 60), lastName: formText(1, 60) };
+/** Every text field is cleaned here, before the child is looked up (lib/formText.ts). */
 const registrationBody = humanCheck.extend({
   setId: uuid,
-  guardian: z.object({ ...person, email: z.string().email().max(160), phone: z.string().trim().min(7).max(30) }),
-  address: z.string().trim().max(200).optional().default(''),
-  emergency: z.object({ name: z.string().trim().min(2).max(80), phone: z.string().trim().min(7).max(30) }),
+  guardian: z.object({ ...person, email: z.string().email().max(160), phone: formText(7, 30) }),
+  address: formText(0, 200).optional().default(''),
+  emergency: z.object({ name: formText(2, 80), phone: formText(7, 30) }),
   /** The person taking part: a child, or the adult registering themself. */
-  participant: z.object({ ...person, dateOfBirth: isoDate, safetyNote: z.string().trim().max(200).optional().default(''), self: z.boolean().default(false) }),
+  participant: z.object({ ...person, dateOfBirth: birthDate, safetyNote: formText(0, 200).optional().default(''), self: z.boolean().default(false) }),
   /**
    * adult: the person filling the form is of the age of majority; guardian: they are the parent or
    * legal guardian of the child they register, and consent to the child's information being
@@ -202,12 +206,15 @@ publicSignupRouter.post(
   '/public/registrations',
   requireFeature('registration'),
   h(async (req, res) => {
-    const b = registrationBody.parse(req.body);
-    assertHuman(b);
+    const form = registrationBody.parse(req.body);
+    assertHuman(form);
     await rate(req, 'register', 10);
     const out = await withTenant(req.tenantId!, async (tx) => {
       const s = await settingsOf(tx);
       if (!s.enabled) throw notFound('Sign-up');
+      // From here on only what the database gave back is used: whatever can't be stored fails now,
+      // not later in one of the two cases below, which write different columns.
+      const b = await asStored(tx, form);
       // Before anything is read: of two parents signing up a child at the same moment, the second
       // finds the first's registration, and the last spot goes to one of two children.
       await lockSpots(tx, b.setId);
@@ -227,7 +234,7 @@ publicSignupRouter.post(
       // The same person in the same program twice (a double click, a second parent).
       const swimmerName = `${b.participant.firstName} ${b.participant.lastName}`;
       const email = b.guardian.email.toLowerCase();
-      const dups = (await registrationsOf(tx, set.id, swimmerName, b.participant.dateOfBirth)).filter((d) => d.status !== 'CANCELLED');
+      const dups = (await registrationsOf(tx, set.id, [swimmerName], b.participant.dateOfBirth)).filter((d) => d.status !== 'CANCELLED');
       // Only a family already on file is told the person is registered: the form must never confirm
       // to a stranger that a named child is in a given class (SEC-27). "On file" means a member of the
       // household of ANY enrolment with that name, so a stranger's own earlier try answers the same
@@ -235,12 +242,13 @@ publicSignupRouter.post(
       // add a guardian, with the same answer, email and spots left as a registration.
       const households = dups.length ? await tx.member.findMany({ where: { householdId: { in: dups.map((d) => d.householdId) }, email: { not: null } }, select: { householdId: true, email: true } }) : [];
       const onFile = dups.find((d) => households.some((m) => m.householdId === d.householdId && m.email!.toLowerCase() === email));
-      // This address already asked for this child: a repeat too, for exactly as long as a registration
-      // of its own would make it one, that is while the request keeps its place. Compared with what
-      // was typed then, never with the family's registration or file: those can be cancelled or
-      // corrected in between, and the answer would show it.
-      const asked = onFile ? undefined : (await tx.guardianRequest.findMany({ where: { classId: set.id, email, participantBirthDate: new Date(b.participant.dateOfBirth), holdUntil: { gt: now } }, select: { enrollmentId: true, participantName: true } })).find((r) => nameKey(r.participantName ?? '') === nameKey(swimmerName));
-      const repeatOf = onFile?.id ?? asked?.enrollmentId;
+      // The same sign-up from this address, sent again: a repeat for as long as its registration
+      // stands or its request keeps its place. Both are compared with what was typed then, never with
+      // a file: files can be corrected in between, and the answer would show it.
+      const key = signupKey(email, swimmerName, b.participant.dateOfBirth);
+      const again = onFile ? null : await tx.lessonEnrollment.findFirst({ where: { classId: set.id, signupKey: key, status: { not: 'CANCELLED' } }, select: { id: true } });
+      const asked = onFile || again ? undefined : (await tx.guardianRequest.findMany({ where: { classId: set.id, email, participantBirthDate: new Date(b.participant.dateOfBirth), holdUntil: { gt: now } }, select: { enrollmentId: true, participantName: true } })).find((r) => nameKey(r.participantName ?? '') === nameKey(swimmerName));
+      const repeatOf = onFile?.id ?? again?.id ?? asked?.enrollmentId;
       const details: FamilyDetails = {
         participant: { firstName: b.participant.firstName, lastName: b.participant.lastName, self: b.participant.self },
         safetyNote: b.participant.safetyNote || null,
@@ -287,7 +295,7 @@ publicSignupRouter.post(
       const full = await isFull(tx, set);
       const ref = reference('R');
       const e = await tx.lessonEnrollment.create({
-        data: { tenantId: req.tenantId!, classId: set.id, memberId: participant.id, householdId: participant.householdId, swimmerName, safetyNote: b.participant.safetyNote || null, status: full ? 'WAITLISTED' : 'ENROLLED', active: !full, priceCents: set.priceCents ?? 0, source: 'ONLINE', reference: ref },
+        data: { tenantId: req.tenantId!, classId: set.id, memberId: participant.id, householdId: participant.householdId, swimmerName, safetyNote: b.participant.safetyNote || null, status: full ? 'WAITLISTED' : 'ENROLLED', active: !full, priceCents: set.priceCents ?? 0, source: 'ONLINE', reference: ref, signupKey: key },
       });
       await tx.emailOutbox.create({
         data: {
@@ -584,23 +592,37 @@ signupRouter.post(
 
 // ------------------------------------------------- Requests to add a guardian (SEC-27)
 
-const CANCELLED = 'The child’s registration was cancelled, so this request can’t be answered here.';
+const CANCELLED = 'The child’s registration was cancelled or their birth date changed, so this request can’t be answered here.';
 
-/**
- * The child's registration a request is about: the one it was made for or, once that is cancelled,
- * one made since (a family that cancelled and registered again), preferably from the same family's file.
- */
-async function currentRegistration(tx: Tx, r: GuardianRequest, first: LessonEnrollment | null | undefined): Promise<LessonEnrollment | null> {
-  if (!first || first.status !== 'CANCELLED') return first ?? null;
-  const since = (await registrationsOf(tx, r.classId, r.participantName ?? first.swimmerName, r.participantBirthDate ? iso(r.participantBirthDate) : null)).filter((d) => d.status !== 'CANCELLED');
-  const own = first.memberId ? await tx.lessonEnrollment.findFirst({ where: { classId: r.classId, memberId: first.memberId, status: { not: 'CANCELLED' } }, select: { id: true } }) : null;
-  const id = own?.id ?? (since.find((d) => d.householdId === r.householdId) ?? since.find((d) => d.sameBirthDate) ?? since[0])?.id;
-  return id ? tx.lessonEnrollment.findUnique({ where: { id } }) : null;
+interface Subject {
+  /** The child's registration now, if any: what approving adds the guardian to. */
+  current: LessonEnrollment | null;
+  /** The birth date now on the first registration's file shows another child with the same name. */
+  otherChild: boolean;
 }
 
 /**
- * Registers the child a request is about in the place the request holds, once the family's own
- * registration is cancelled (the owner's decision): the spot it kept, or its place in line. On the
+ * The child a request is about: registered by the registration it was made for or, once that is
+ * cancelled, by one made since (a family that cancelled and registered again), preferably from the
+ * same family's file. Found by the name typed on the request and the names now on the first file,
+ * which staff may have corrected. A birth date added or corrected on a file since, that isn't the one
+ * typed, shows another child: their registration isn't this child's, and no guardian is added to it.
+ */
+async function subjectOf(tx: Tx, r: GuardianRequest, first: LessonEnrollment | null | undefined): Promise<Subject> {
+  if (!first) return { current: null, otherChild: false };
+  const file = first.memberId ? await tx.member.findUnique({ where: { id: first.memberId } }) : null;
+  const otherChild = !!file?.dateOfBirth && !!r.participantBirthDate && file.dateOfBirth.getTime() !== r.participantBirthDate.getTime();
+  if (!otherChild && first.status !== 'CANCELLED') return { current: first, otherChild };
+  const names = [...(r.participantName ? [r.participantName] : []), ...(otherChild ? [] : [first.swimmerName, ...(file ? [`${file.firstName} ${file.lastName}`] : [])])];
+  const since = (await registrationsOf(tx, r.classId, names, r.participantBirthDate ? iso(r.participantBirthDate) : null)).filter((d) => d.status !== 'CANCELLED');
+  const id = (since.find((d) => d.memberId === first.memberId) ?? since.find((d) => d.householdId === r.householdId) ?? since.find((d) => d.sameBirthDate) ?? since[0])?.id;
+  return { current: id ? await tx.lessonEnrollment.findUnique({ where: { id } }) : null, otherChild };
+}
+
+/**
+ * Registers the child a request is about in the place the request holds, when the child has no
+ * registration: the family cancelled theirs (the owner's decision), or the first one turned out to
+ * be another child's. In the spot it kept, or its place in line. On the
  * family's file when member services made it and the birth date shows it is the same child; anything
  * else may be a stranger's file or another child's, so the person who asked gets a file of their own.
  */
@@ -616,7 +638,7 @@ async function registerInHeldPlace(tx: Tx, tenantId: string, r: GuardianRequest,
         : null;
   if (!child) throw conflict('REGISTRATION_CANCELLED', CANCELLED);
   const e = await tx.lessonEnrollment.create({
-    data: { tenantId, classId: r.classId, memberId: child.id, householdId: child.householdId, swimmerName: `${child.firstName} ${child.lastName}`, safetyNote: child.safetyNote, status: r.holdsSpot ? 'ENROLLED' : 'WAITLISTED', active: r.holdsSpot, priceCents: set.priceCents ?? 0, source: 'ONLINE', reference: r.reference, registeredById: by, createdAt: r.createdAt },
+    data: { tenantId, classId: r.classId, memberId: child.id, householdId: child.householdId, swimmerName: `${child.firstName} ${child.lastName}`, safetyNote: child.safetyNote, status: r.holdsSpot ? 'ENROLLED' : 'WAITLISTED', active: r.holdsSpot, priceCents: set.priceCents ?? 0, source: 'ONLINE', reference: r.reference, ...(r.participantName && r.participantBirthDate ? { signupKey: signupKey(r.email, r.participantName, iso(r.participantBirthDate)) } : {}), registeredById: by, createdAt: r.createdAt },
   });
   await audit(tx, { tenantId, actorId: by, action: 'registration.guardian_request_registered', entity: 'LessonEnrollment', entityId: e.id, after: { setId: r.classId, requestId: r.id, status: e.status, newFile: child !== onFile } });
   return e;
@@ -637,9 +659,10 @@ interface Decided extends NextInLine {
  * doesn't: the requester could see a spot come back. Member services can still free that one.
  * A freed spot goes to the first in line, which is returned.
  *
- * When the family has cancelled, the place the request holds is the child's: approving registers
- * them in it, or moves them into it if they were registered again and are waiting in line. Only
- * member services can then: a family that cancelled has no say by its link any more.
+ * When the family has cancelled, or a birth date on file shows the first registration is another
+ * child's, the place the request holds is the child's: approving registers them in it, or moves them
+ * into it if they were registered again and are waiting in line. Only member services can then: the
+ * family has no say by its link any more.
  */
 async function decideGuardianRequest(tx: Tx, tenantId: string, id: string, approve: boolean, by: string | null): Promise<Decided> {
   const asked = await tx.guardianRequest.findUnique({ where: { id }, select: { classId: true } });
@@ -656,7 +679,7 @@ async function decideGuardianRequest(tx: Tx, tenantId: string, id: string, appro
   if (!done.count) throw conflict('ALREADY_DECIDED', 'This request was already decided.');
   const holds = r.holdUntil > now;
   const first = await tx.lessonEnrollment.findUnique({ where: { id: r.enrollmentId } });
-  const current = await currentRegistration(tx, r, first);
+  const { current } = await subjectOf(tx, r, first);
   // The link speaks only for the family it was sent to, while the child is registered from their file.
   if (by === null && current?.householdId !== r.householdId) throw conflict('REGISTRATION_CANCELLED', CANCELLED);
   let household = r.householdId;
@@ -679,8 +702,11 @@ async function decideGuardianRequest(tx: Tx, tenantId: string, id: string, appro
       await tx.member.create({ data: { tenantId, householdId: household, role: 'GUARDIAN', firstName: r.firstName, lastName: r.lastName, email: r.email, phone: r.phone } });
     }
     const [s, set] = [await settingsOf(tx), await tx.lessonClass.findUniqueOrThrow({ where: { id: r.classId }, select: { name: true } })];
-    // `registered`: this sign-up is now the child's registration, so its own reference and payment apply.
-    await tx.emailOutbox.create({ data: { tenantId, toEmail: r.email, template: 'signup_guardian_approved', locale: r.locale, params: { organization: s.name, participant: e.swimmerName, set: set.name, ...(current ? {} : { registered: e.status, reference: r.reference }) } } });
+    // What is true now, after the decision: registered or in line, paid or still to pay, and the
+    // registration's own reference (none when it was made at the desk).
+    const owed = e.status === 'ENROLLED' && !!e.priceCents && !(await tx.sale.count({ where: { enrollmentId: e.id, refundedAt: null } }));
+    const price = new Intl.NumberFormat(r.locale, { style: 'currency', currency: 'CAD' }).format((e.priceCents ?? 0) / 100);
+    await tx.emailOutbox.create({ data: { tenantId, toEmail: r.email, template: 'signup_guardian_approved', locale: r.locale, params: { organization: s.name, participant: e.swimmerName, set: set.name, status: e.status, already: !!current, reference: e.reference ?? '', owed: owed ? price : '' } } });
   }
   await audit(tx, { tenantId, actorId: by, action: approve ? 'registration.guardian_approved' : 'registration.guardian_rejected', entity: 'GuardianRequest', entityId: id, after: { by: by ? 'staff' : 'family', ...(approve ? { householdId: household, familyChecked: (await checkedFamilies(tx, [household])).has(household) } : {}) } });
   if (!frees || !r.holdsSpot || !holds || registered) return { ...NOBODY, registered };
@@ -708,8 +734,8 @@ publicSignupRouter.get(
     const token = z.string().min(20).max(100).parse(req.params.token);
     const out = await withTenant(req.tenantId!, async (tx) => {
       const r = await requestByToken(tx, token);
-      const e = await currentRegistration(tx, r, await tx.lessonEnrollment.findUnique({ where: { id: r.enrollmentId } }));
-      // A family that cancelled can't answer any more, so they aren't shown who asked either.
+      const { current: e } = await subjectOf(tx, r, await tx.lessonEnrollment.findUnique({ where: { id: r.enrollmentId } }));
+      // A family that cancelled, or whose child is another one, can't answer any more, so they aren't shown who asked either.
       if (e?.householdId !== r.householdId) throw conflict('REGISTRATION_CANCELLED', CANCELLED);
       const set = await tx.lessonClass.findUniqueOrThrow({ where: { id: r.classId }, select: { name: true } });
       // The address and phone that would join the family: the name alone is whatever was typed.
@@ -729,9 +755,11 @@ publicSignupRouter.post(
     const { approve } = z.object({ approve: z.boolean() }).parse(req.body);
     await withTenant(req.tenantId!, async (tx) => {
       const r = await requestByToken(tx, token);
-      const { promoted } = await decideGuardianRequest(tx, req.tenantId!, r.id, approve, null);
-      // Nobody from member services is watching: tell them who to call. The answer below never does.
-      if (promoted) await tellPromoted(tx, req.tenantId!, r.classId, promoted);
+      const { promoted, registered } = await decideGuardianRequest(tx, req.tenantId!, r.id, approve, null);
+      // Nobody from member services is watching: tell them who to call, the next in line or the child
+      // moved off the waitlist into the request's spot. The answer below never does.
+      const toCall = registered?.status === 'ENROLLED' ? registered : promoted;
+      if (toCall) await tellPromoted(tx, req.tenantId!, r.classId, toCall);
     });
     res.json({ ok: true });
   }),
@@ -749,20 +777,22 @@ signupRouter.get(
       const rows = await tx.guardianRequest.findMany({ where: undecided(new Date()), orderBy: { createdAt: 'desc' }, take: 200 });
       const sets = await tx.lessonClass.findMany({ where: { id: { in: rows.map((r) => r.classId) } }, select: { id: true, name: true } });
       const first = await tx.lessonEnrollment.findMany({ where: { id: { in: rows.map((r) => r.enrollmentId) } } });
-      const current: Array<LessonEnrollment | null> = [];
-      for (const r of rows) current.push(await currentRegistration(tx, r, first.find((x) => x.id === r.enrollmentId)));
+      const subjects: Subject[] = [];
+      for (const r of rows) subjects.push(await subjectOf(tx, r, first.find((x) => x.id === r.enrollmentId)));
       // The file a decision would touch: where the child is registered now.
-      const files = rows.map((r, i) => current[i]?.householdId ?? r.householdId);
+      const files = rows.map((r, i) => subjects[i]!.current?.householdId ?? r.householdId);
       const [checked, people] = await Promise.all([checkedFamilies(tx, files), tx.member.findMany({ where: { householdId: { in: files } }, orderBy: { createdAt: 'asc' }, select: { id: true, householdId: true, role: true, firstName: true, lastName: true, dateOfBirth: true } })]);
       return rows.map((r, i) => {
-        const e = current[i];
+        const { current: e, otherChild } = subjects[i]!;
         const household = files[i]!;
         return {
           id: r.id, reference: r.reference, requester: `${r.firstName} ${r.lastName}`, email: r.email, phone: r.phone,
-          participant: e?.swimmerName ?? r.participantName ?? '', set: sets.find((x) => x.id === r.classId)?.name ?? '', householdId: household,
+          participant: e?.swimmerName ?? r.participantName ?? '', birthDate: r.participantBirthDate ? iso(r.participantBirthDate) : null, set: sets.find((x) => x.id === r.classId)?.name ?? '', householdId: household,
           /** Who is on the file the child is registered from, and whether member services made that file. */
           family: people.filter((m) => m.householdId === household && m.role !== 'CHILD').map((m) => `${m.firstName} ${m.lastName}`), familyChecked: checked.has(household),
-          familyAsked: r.familyAsked && !!e && household === r.householdId, familyRefused: r.status === 'REJECTED', registrationCancelled: !e,
+          familyAsked: r.familyAsked && !!e && household === r.householdId, familyRefused: r.status === 'REJECTED', registrationCancelled: !e && !otherChild,
+          /** The first registration is another child's, by the birth date now on file: approving registers this one. */
+          differentChild: !e && otherChild,
           /** The registered child has no birth date on file: maybe another child with the same name. */
           birthDateMissing: !!e && !people.find((m) => m.id === e.memberId)?.dateOfBirth, holdsSpot: r.holdsSpot,
           createdAt: r.createdAt, expiresAt: r.expiresAt,

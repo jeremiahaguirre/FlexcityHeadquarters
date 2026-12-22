@@ -269,7 +269,7 @@ membersRouter.post(
       if (await tx.lessonEnrollment.findFirst({ where: { classId: set.id, memberId: member.id, status: { not: 'CANCELLED' } } })) throw conflict('ALREADY_REGISTERED', 'Already registered in this set.');
       // Nor from another family's file: a child is never registered twice, as for online sign-ups.
       const swimmerName = `${member.firstName} ${member.lastName}`;
-      const others = (await registrationsOf(tx, set.id, swimmerName, iso(member.dateOfBirth))).filter((d) => d.status !== 'CANCELLED');
+      const others = (await registrationsOf(tx, set.id, [swimmerName], iso(member.dateOfBirth))).filter((d) => d.status !== 'CANCELLED');
       if (others.some((d) => d.sameBirthDate)) throw conflict('ALREADY_REGISTERED', 'Already registered in this set.');
       // The same name, and a birth date missing on one of the two files: it may be the same child.
       if (others.length) throw conflict('SAME_NAME_NO_BIRTH_DATE', 'Someone with this name is already registered in this set, and a birth date is missing. Add the birth date on both files to check it isn’t the same person.');

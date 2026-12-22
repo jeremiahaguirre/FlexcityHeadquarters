@@ -109,7 +109,7 @@ async function forgetInactiveFamilies(tx: Tx, before: Date): Promise<number> {
     ]);
     if (recentEnrolment || recentSale) continue;
     await tx.member.updateMany({ where: { householdId: h.id }, data: { firstName: 'Former', lastName: 'member', dateOfBirth: null, email: null, phone: null, safetyNote: null, photoConsent: false } });
-    await tx.lessonEnrollment.updateMany({ where: { householdId: h.id }, data: { swimmerName: 'Former member', safetyNote: null } });
+    await tx.lessonEnrollment.updateMany({ where: { householdId: h.id }, data: { swimmerName: 'Former member', safetyNote: null, signupKey: null } });
     await tx.household.update({ where: { id: h.id }, data: { name: 'Former family', address: null, emergencyName: null, emergencyPhone: null, notes: null } });
     n++;
   }

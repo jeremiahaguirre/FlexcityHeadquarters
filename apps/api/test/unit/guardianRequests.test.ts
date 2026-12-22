@@ -22,11 +22,13 @@ describe('requests to add a guardian (SEC-27)', () => {
     expect(readFileSync(join(ROOT, 'src/routes/members.ts'), 'utf8').match(/const householdBody = z\.object\(\{[\s\S]*?\}\);/)![0]).not.toContain('source');
   });
 
-  it('the approval email says what is owed only when the sign-up became the registration', () => {
-    const p = { organization: 'City', participant: 'Léa Tremblay', set: 'Preschool 2', reference: 'R-ABC234' };
+  it('the approval email says where the child stands after the decision, and what is owed only when it is', () => {
+    const p = { organization: 'City', participant: 'Léa Tremblay', set: 'Preschool 2', reference: '', status: 'ENROLLED', already: true, owed: '' };
     for (const [locale, already, pay, wait] of [['en-CA', 'was already registered', 'payment details in your first email apply', 'on the waitlist for Preschool 2'], ['fr-CA', 'était déjà inscrit', 'modalités de paiement de votre premier courriel', 'sur la liste d’attente de Preschool 2']] as const) {
-      const text = (registered?: string) => renderEmail('signup_guardian_approved', locale, { ...p, ...(registered ? { registered } : {}) }).text;
+      const text = (registered?: string) => renderEmail('signup_guardian_approved', locale, { ...p, ...(registered ? { status: registered, already: false, reference: 'R-ABC234', owed: registered === 'ENROLLED' ? '$95.00' : '' } : {}) }).text;
       expect(text()).toContain(already);
+      expect(text()).not.toMatch(/R-|\$|: \./);
+      expect(text('ENROLLED')).toContain('$95.00');
       expect(text('ENROLLED')).toContain(pay);
       expect(text('WAITLISTED')).toContain(wait);
       for (const status of ['ENROLLED', 'WAITLISTED']) {

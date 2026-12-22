@@ -6,6 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { signAccessToken } from '../../src/auth/tokens.js';
 import { withTenant } from '../../src/lib/db.js';
+import { asStored, birthDate, formText } from '../../src/lib/formText.js';
+import { renderEmail } from '../../src/services/notifications/mailer.js';
 import { applyRetention } from '../../src/services/privacy/retention.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
@@ -294,6 +296,7 @@ describe('requests to add a guardian and the waitlist (second review of #171)', 
       set: async (name: string, maxSwimmers: number) =>
         (await owner.lessonClass.create({ data: { tenantId, campaignId: campaign.id, facilityId: c.facility.id, positionId: c.position.id, name, dayOfWeek: 6, daysOfWeek: [6], startMinute: 600, endMinute: 630, startsOn: new Date(inDays(-10)), endsOn: new Date(inDays(62)), maxSwimmers, minAgeMonths: 36, maxAgeMonths: 72, priceCents: 9500, published: true } })).id,
       spots: async (id: string) => (await listed()).find((s) => s.id === id)?.spotsLeft,
+      asked: (b: object) => call(request(server).post('/api/public/registrations')).send(b),
       signUp: (id: string, child: string, email: string) =>
         call(request(server).post('/api/public/registrations')).send(form({ setId: id, guardian: { firstName: 'Sam', lastName: 'Roy', email, phone: '250-555-0100' }, participant: { firstName: child, lastName: 'Tremblay', dateOfBirth: yearsAgo(4.5) } })),
       /** `refund: false` when this desk took the payment itself: someone else gives it back (SEC-28). */
@@ -301,7 +304,7 @@ describe('requests to add a guardian and the waitlist (second review of #171)', 
         const e = await owner.lessonEnrollment.findFirstOrThrow({ where: { classId: id, swimmerName: `${child} Tremblay`, status: { not: 'CANCELLED' } } });
         return staffPost(`/api/registrations/${e.id}/cancel`, { refund, reason: 'Family moved away' });
       },
-      requests: async () => (await call(request(server).get('/api/guardian-requests')).auth(token, { type: 'bearer' })).body as Array<{ id: string; email: string; familyRefused: boolean; familyChecked: boolean; familyAsked: boolean; registrationCancelled: boolean; householdId: string }>,
+      requests: async () => (await call(request(server).get('/api/guardian-requests')).auth(token, { type: 'bearer' })).body as Array<{ id: string; email: string; familyRefused: boolean; familyChecked: boolean; familyAsked: boolean; registrationCancelled: boolean; differentChild: boolean; birthDate: string; householdId: string }>,
       staffPatch: (p: string, b: object) => call(request(server).patch(p)).auth(token, { type: 'bearer' }).send(b),
       /** The family's link: what it shows, and what approving by it answers. */
       openLink: async (link: string) => [(await call(request(server).get(`/api/public/guardian-requests/${link}`))).status, (await call(request(server).post(`/api/public/guardian-requests/${link}`)).send({ approve: true })).status],
@@ -521,7 +524,7 @@ describe('requests to add a guardian and the waitlist (second review of #171)', 
       const given = await owner.emailOutbox.findMany({ where: { tenantId: c.tenantId, toEmail: parent }, orderBy: { createdAt: 'asc' } });
       expect(given.map((m) => m.template)).toEqual(['signup_confirmation', 'signup_guardian_approved']);
       expect(active[0]).toMatchObject({ memberId: child, householdId: r!.householdId, reference: (given[0]!.params as { reference: string }).reference, priceCents: 9500 });
-      expect(given[1]!.params).toMatchObject({ registered: 'ENROLLED', reference: active[0]!.reference });
+      expect(given[1]!.params).toMatchObject({ status: 'ENROLLED', already: false, owed: '$95.00', reference: active[0]!.reference });
       expect(await owner.lessonEnrollment.count({ where: { classId: id, swimmerName: 'Later Tremblay', status: 'WAITLISTED' } })).toBe(1);
       expect(await owner.member.count({ where: { householdId: r!.householdId, email: parent, role: 'GUARDIAN' } })).toBe(1);
       expect((await owner.guardianRequest.findUniqueOrThrow({ where: { id: r!.id } })).familyDetails).toBeNull();
@@ -817,6 +820,147 @@ describe('requests to add a guardian and the waitlist (second review of #171)', 
     expect(moved!.householdId).not.toBe(r!.householdId);
     expect((await c.familyAnswers('family@example.ca', true)).body.code).toBe('REGISTRATION_CANCELLED');
     expect(await c.mail('stranger@example.org')).toEqual(['signup_confirmation']);
+  });
+
+  it('a birth date added or corrected on file that shows another child: the request’s child gets the held place on a file of their own', async () => {
+    const c = await city('otherbirthdate');
+    for (const [i, before] of [null, yearsAgo(4.5)].entries()) {
+      const id = await c.set(`Two ${i}`, 2);
+      const [family, parent] = [`family${i}@example.ca`, `parent${i}@example.net`];
+      const child = await c.onFile('Léa', family, before);
+      expect((await c.staffPost('/api/registrations', { setId: id, memberId: child, paymentMethod: 'DEBIT', ageOverride: 'Checked by phone' })).status).toBe(201);
+      expect((await c.signUp(id, 'Léa', parent)).body.status).toBe('ENROLLED');
+      expect((await c.signUp(id, 'Later', 'later@example.org')).body.status).toBe('WAITLISTED');
+      // Staff see the birth date that was typed, to compare; then find out the registered child has another one.
+      expect((await c.requests())[0]).toMatchObject({ birthDate: yearsAgo(4.5), differentChild: false, registrationCancelled: false, birthDateMissing: !before });
+      const { householdId } = await owner.member.findUniqueOrThrow({ where: { id: child } });
+      await c.staffPatch(`/api/households/${householdId}/members/${child}`, { dateOfBirth: yearsAgo(5) });
+      const [r] = await c.requests();
+      expect(r).toMatchObject({ email: parent, birthDate: yearsAgo(4.5), differentChild: true, registrationCancelled: false, familyAsked: false, birthDateMissing: false });
+      // A family asked before the correction no longer sees who this is, nor decides.
+      if (before) expect(await c.openLink(await c.linkSentTo(family))).toEqual([409, 409]);
+      expect((await c.staffPost(`/api/guardian-requests/${r!.id}/approve`)).body).toMatchObject({ promoted: null, heldByRequest: null, registered: { swimmerName: 'Léa Tremblay', status: 'ENROLLED' } });
+      const both = await owner.lessonEnrollment.findMany({ where: { classId: id, status: 'ENROLLED' }, orderBy: { createdAt: 'asc' } });
+      expect(both.map((e) => e.swimmerName)).toEqual(['Léa Tremblay', 'Léa Tremblay']);
+      expect(both[1]!.householdId).not.toBe(householdId);
+      // Nobody joined the first family, and the next in line still waits.
+      expect(await owner.member.count({ where: { householdId } })).toBe(2);
+      expect((await owner.member.findMany({ where: { householdId: both[1]!.householdId! }, orderBy: { role: 'asc' } })).map((m) => [m.role, m.email, m.dateOfBirth?.toISOString().slice(0, 10)])).toEqual([['GUARDIAN', parent, undefined], ['CHILD', null, yearsAgo(4.5)]]);
+      expect((await c.statuses(id)).Later).toBe('WAITLISTED');
+      expect((await owner.emailOutbox.findFirstOrThrow({ where: { tenantId: c.tenantId, toEmail: parent, template: 'signup_guardian_approved' } })).params).toMatchObject({ already: false, status: 'ENROLLED', owed: '$95.00', reference: both[1]!.reference });
+      // The first child's second parent signs up next: the person approved above hears nothing of it.
+      await owner.lessonClass.update({ where: { id }, data: { minAgeMonths: null, maxAgeMonths: null } });
+      await call5(c, id, `real${i}@example.net`);
+      expect(await c.mail(parent)).toEqual(['signup_confirmation', 'signup_guardian_approved']);
+    }
+  });
+  /** A sign-up for the child born five years ago. */
+  const call5 = async (c: { asked: (b: object) => request.Test }, id: string, email: string) => {
+    const r = await c.asked(form({ setId: id, guardian: { firstName: 'Ann', lastName: 'Roy', email, phone: '250-555-0100' }, participant: { firstName: 'Léa', lastName: 'Tremblay', dateOfBirth: yearsAgo(5) } }));
+    expect(r.status).toBe(201);
+  };
+
+  it('a request made under a name corrected since follows a registration made under the corrected one', async () => {
+    const c = await city('correctedsince');
+    const id = await c.set('Five', 5);
+    const child = await c.onFile('Lia', 'family@example.ca');
+    await c.atDesk(id, child);
+    await c.signUp(id, 'Lia', 'parent2@example.net');
+    const { householdId } = await owner.member.findUniqueOrThrow({ where: { id: child } });
+    await c.staffPatch(`/api/households/${householdId}/members/${child}`, { firstName: 'Léa' });
+    await c.cancel(id, 'Lia', false);
+    await c.signUp(id, 'Léa', 'other@example.org');
+    const now = await owner.lessonEnrollment.findFirstOrThrow({ where: { classId: id, status: 'ENROLLED' } });
+    const [r] = await c.requests();
+    expect(r).toMatchObject({ email: 'parent2@example.net', registrationCancelled: false, householdId: now.householdId });
+    expect((await c.staffPost(`/api/guardian-requests/${r!.id}/approve`)).body).toMatchObject({ registered: null });
+    expect((await owner.lessonEnrollment.findMany({ where: { classId: id, status: { not: 'CANCELLED' } } })).map((e) => e.id)).toEqual([now.id]);
+  });
+
+  it('the approval email and the notice to staff say what is true after the decision: in line, to pay, or paid', async () => {
+    const c = await city('approvedtext');
+    const child = await c.onFile('Léa', 'family@example.ca');
+    const told = async (email: string) => renderEmail('signup_guardian_approved', 'en-CA', (await owner.emailOutbox.findFirstOrThrow({ where: { tenantId: c.tenantId, toEmail: email, template: 'signup_guardian_approved' } })).params as Record<string, unknown>).text;
+    const notices = () => owner.notification.findMany({ where: { tenantId: c.tenantId, type: 'waitlist_promoted' }, select: { userId: true, params: true, link: true } });
+    // Paid at the desk.
+    const paid = await c.set('Paid', 5);
+    await c.atDesk(paid, child);
+    await c.signUp(paid, 'Léa', 'paid@example.net');
+    await c.familyAnswers('family@example.ca', true);
+    expect(await told('paid@example.net')).toContain('registered in Paid. Léa Tremblay was already registered, so there is no second registration. Nothing more is owed.');
+    expect(await notices()).toEqual([]);
+    // The family cancelled, registered again behind the request, and approves by the link: off the waitlist, to pay.
+    const again = await c.set('Again', 1);
+    await c.atDesk(again, child);
+    await c.signUp(again, 'Léa', 'again@example.net');
+    await c.cancel(again, 'Léa', false);
+    expect((await c.atDesk(again, child)).body.status).toBe('WAITLISTED');
+    expect((await c.familyAnswers('family@example.ca', true)).body).toEqual({ ok: true });
+    expect((await c.statuses(again)).Léa).toBe('ENROLLED');
+    expect(await told('again@example.net')).toMatch(/registered in Again\..* Still to pay: \$95\.00\./);
+    const { householdId } = await owner.member.findUniqueOrThrow({ where: { id: child } });
+    expect(await notices()).toEqual([{ userId: c.deskId, params: { name: 'Léa Tremblay', set: 'Again' }, link: `/members?id=${householdId}` }]);
+    // Registered online and not paid yet.
+    const online = await c.set('Online', 5);
+    await c.signUp(online, 'Léa', 'first@example.net');
+    await c.signUp(online, 'Léa', 'unpaid@example.net');
+    await c.staffPost(`/api/guardian-requests/${(await c.requests())[0]!.id}/approve`);
+    expect(await told('unpaid@example.net')).toContain('Still to pay: $95.00.');
+    // Both in line for a full set.
+    const full = await c.set('Full', 1);
+    await c.signUp(full, 'First', 'first@example.org');
+    await c.atDesk(full, child);
+    await c.signUp(full, 'Léa', 'waiting@example.net');
+    await c.staffPost(`/api/guardian-requests/${(await c.requests())[0]!.id}/approve`);
+    expect((await c.statuses(full)).Léa).toBe('WAITLISTED');
+    expect(await told('waiting@example.net')).toContain('on the waitlist for Full.');
+    expect(await told('waiting@example.net')).not.toContain('registered in');
+    expect(await notices()).toHaveLength(1);
+  });
+
+  it('the same sign-up sent again after staff correct its file is a repeat, not a second registration', async () => {
+    const c = await city('correctedfile');
+    const id = await c.set('Five', 5);
+    await c.signUp(id, 'Léa', 'parent@example.ca');
+    const { householdId, memberId } = await owner.lessonEnrollment.findFirstOrThrow({ where: { classId: id } });
+    await c.staffPatch(`/api/households/${householdId}/members/${memberId}`, { firstName: 'Lia', dateOfBirth: yearsAgo(5) });
+    await c.signUp(id, 'Léa', 'parent@example.ca');
+    expect(await c.mail('parent@example.ca')).toEqual(['signup_confirmation', 'signup_already_registered']);
+    expect(await owner.lessonEnrollment.count({ where: { classId: id } })).toBe(1);
+    // Cancelled, it isn't a repeat any more.
+    await c.cancel(id, 'Léa');
+    await c.signUp(id, 'Léa', 'parent@example.ca');
+    expect(await owner.lessonEnrollment.count({ where: { classId: id, status: 'ENROLLED' } })).toBe(1);
+  });
+});
+
+describe('what a form may hold is settled before the child is looked up (third review of #171)', () => {
+  it('text is cleaned, dates must exist', () => {
+    expect(formText(1, 5).parse(' L\ud800é\udc00a\u0000 ')).toBe('Léa');
+    expect(formText(0, 9).parse('a\tb\r\nc 😀')).toBe('a b  c 😀');
+    expect([formText(1, 5).safeParse('\ud800\u0000').success, formText(1, 5).safeParse('123456').success]).toEqual([false, false]);
+    expect(['2020-02-29', '2020-02-31', '2021-02-29', '2020-13-01', '0000-01-01', '1899-12-31', '2020-1-1'].map((d) => birthDate.safeParse(d).success)).toEqual([true, false, false, false, false, false, false]);
+  });
+
+  it('should cleaning ever miss something, the database refuses it before the lookup, and what it accepts comes back whole', async () => {
+    const tenantId = t.tenant.id;
+    const stored = (x: object) => withTenant(tenantId, (tx) => asStored(tx, x));
+    for (const bad of ['\u0000', '\ud800', 'a\udc00']) await expect(stored({ a: [{ b: bad }] })).rejects.toThrow();
+    const fine = { a: 'Léa 😀 \u2028 "\\ \u0001', n: 1.5, t: true, l: [null, 'x'] };
+    expect(await stored(fine)).toEqual(fine);
+  });
+
+  it('a registration and a request are stored in columns that take the same text', async () => {
+    const tables = ['Household', 'Member', 'LessonEnrollment', 'GuardianRequest', 'EmailOutbox', 'AuditLog'];
+    const names = tables.map((x) => `'${x}'`).join(',');
+    // The only types there: text of any length, and types the form's own text never reaches unchecked.
+    const cols = await owner.$queryRawUnsafe<Array<{ type: string; max: number | null }>>(`SELECT DISTINCT data_type AS type, character_maximum_length AS max FROM information_schema.columns WHERE table_schema = 'public' AND table_name IN (${names}) AND data_type NOT IN ('uuid', 'boolean', 'integer', 'date', 'timestamp with time zone', 'USER-DEFINED')`);
+    expect(cols.map((x) => [x.type, x.max]).sort()).toEqual([['jsonb', null], ['text', null]]);
+    // No rule or trigger refuses a value in one of them, and no unique index holds what was typed.
+    expect(await owner.$queryRawUnsafe(`SELECT conname FROM pg_constraint WHERE contype = 'c' AND conrelid::regclass::text IN (${tables.map((x) => `'"${x}"'`).join(',')})`)).toEqual([]);
+    expect(await owner.$queryRawUnsafe(`SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND tgrelid::regclass::text IN (${tables.slice(0, 5).map((x) => `'"${x}"'`).join(',')})`)).toEqual([]);
+    const unique = await owner.$queryRawUnsafe<Array<{ indexname: string }>>(`SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexdef LIKE 'CREATE UNIQUE%' AND indexname NOT LIKE '%_pkey' AND tablename IN (${names})`);
+    expect(unique.map((x) => x.indexname).sort()).toEqual(['GuardianRequest_reference_key', 'GuardianRequest_tokenHash_key', 'LessonEnrollment_reference_key']);
   });
 });
 
