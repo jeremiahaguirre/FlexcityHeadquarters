@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { type AuthContext, authOf, holdsForWholeOrganization, requireFeature, requirePermission } from '../auth/middleware.js';
 import { MENU } from '../auth/menu.js';
 import type { Permission } from '../auth/permissions.js';
+import { endAccess } from '../auth/sessions.js';
 import { type Tx, audit, withTenant } from '../lib/db.js';
 import { HttpError, conflict, forbidden, notFound } from '../lib/errors.js';
 import { notify } from '../services/notifications/notifier.js';
@@ -553,6 +554,7 @@ hrRouter.post(
       }
       await tx.benefitEnrollment.updateMany({ where: { userId: o.userId, OR: [{ endsOn: null }, { endsOn: { gt: o.lastDay } }] }, data: { endsOn: o.lastDay } });
       await tx.user.update({ where: { id: o.userId }, data: { status: 'TERMINATED' } });
+      await endAccess(tx, { userId: o.userId });
       await endLoneWorkOf(tx, o.userId);
       await tx.offboarding.update({ where: { id }, data: { completedAt: new Date() } });
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'offboarding.complete', entity: 'User', entityId: o.userId });

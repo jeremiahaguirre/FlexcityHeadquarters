@@ -37,7 +37,7 @@ with their records retention by-law.
 | Facility booking requests | 2 years after the booking (*set by the city*) | Contact details removed | Hourly job |
 | Working-alone check-in locations | Deleted when the person turns sharing off; otherwise 30 days after the session | Deleted | On request; hourly job |
 | Device push subscriptions | Until the person signs out on that device or turns notifications off; dropped when the push service reports the device gone, or after 10 failed sends | Deleted | Immediately / each send |
-| Sign-in sessions and one-time links | 30 days after they end or are used | Deleted | Hourly job |
+| Sign-in sessions (`UserSession`: whose, when it began, when the person was last active, when and why it ended; and its refresh tokens' hashes) and one-time links | 30 days after they end or are used | Deleted | Hourly job |
 | Devices remembered for quick punch (`TrustedDevice`: a hash of the device's random secret, whose it is and when) | 30 days after the last full sign-in on it, or until forgotten | Deleted | Hourly job; at once when erasure is requested. Nothing else about the device is kept |
 | Sign-in codes (second factor by email or text: channel, keyed HMAC of the code, tries, times; never the code) | 30 days after they expire (a code lasts 10 minutes) | Deleted | Hourly job; kept that long only so a wrong-try lockout can be looked into. The email or text carrying the code follows the email log, its contents cleared once sent |
 | Sign-in rate-limit counters (keyed by the device's internet address or the account) | About a day | Deleted | Cleared as new attempts come in; nothing else about the device is kept at sign-in |

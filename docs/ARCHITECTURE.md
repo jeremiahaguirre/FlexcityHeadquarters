@@ -244,6 +244,10 @@ Work moves to the worker or out of the request in these cases:
 - **Still in the request, with a longer time limit:** pay runs (`payrollTx`, 120 s) and provider exports. A 300-person city-wide run took 7–15 s in the first load runs and 8.5 s in the latest, with 30 others running at once (SCALABILITY.md). Move them to a worker job, with the screen showing progress, when a run regularly takes more than about 30 s or the *Event loop blocked* alert ([MONITORING.md](MONITORING.md#event-loop-blocked)) points at them.
 - **The scheduling assistant on long horizons:** the same rule applies.
 
+## How long a sign-in lasts
+
+Each sign-in is one `UserSession` row; its id is the refresh tokens' family and the access token's `sid`. `requireAuth` holds it to the limits in `auth/sessions.ts` on every request: 30 minutes without use and 12 hours in all, or 15 minutes and 4 hours for people with an HR-level power (`ADMIN_LEVEL`). Screens refresh by themselves, so a request isn't use: the web app keeps the time of the last tap, key or scroll, for each tab (`lib/activity.ts`) and sends how long ago it was in `x-fh-idle`. The API caches a session's times for 30 seconds and writes activity at most that often, and it reads the row again before refusing anyone. `SessionTimeout.tsx` warns before either end and, after it, sends the person to the sign-in page, which says why. Every way of ending sessions goes through `endSessions()`.
+
 ## Routes without a sign-in
 
 Most of `/api` needs a signed-in person. These don't (`src/app.ts`):

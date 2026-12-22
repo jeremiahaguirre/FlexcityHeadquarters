@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname, useRouter } from 'next/navigation';
-import { type ReactNode, createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { type ReactNode, createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SessionTimeout } from '@/components/auth/SessionTimeout';
 import { ApiError, CONSENT_EVENT, SIGNED_OUT_EVENT, api, clearCached, logout } from './api';
@@ -59,6 +59,8 @@ export function SessionProvider({ children, fallback }: { children: ReactNode; f
   const router = useRouter();
   const pathname = usePathname();
   const { i18n } = useTranslation();
+  // Already on the way to the sign-in page, with the reason.
+  const leaving = useRef(false);
 
   const reload = useCallback(async () => {
     try {
@@ -72,8 +74,8 @@ export function SessionProvider({ children, fallback }: { children: ReactNode; f
         void i18n.changeLanguage(m.locale);
       }
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) router.replace(`/login?next=${encodeURIComponent(pathname)}`);
-      else throw e;
+      if (!(e instanceof ApiError && e.status === 401)) throw e;
+      if (!leaving.current) router.replace(`/login?next=${encodeURIComponent(pathname)}`);
     }
   }, [i18n, pathname, router]);
 
@@ -92,6 +94,7 @@ export function SessionProvider({ children, fallback }: { children: ReactNode; f
   useEffect(() => {
     const over = (e: Event) => {
       const why = (e as CustomEvent<string | null>).detail;
+      leaving.current = true;
       void clearCached();
       router.replace(`/login?next=${encodeURIComponent(pathname)}${why ? `&ended=${why}` : ''}`);
     };

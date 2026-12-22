@@ -8,7 +8,7 @@
  * - Ending someone's employment never deletes them: offboarding records the last day and HR
  *   finishes its checklist; the record and its history stay.
  */
-import { endSessions } from '../../auth/sessions.js';
+import { endAccess } from '../../auth/sessions.js';
 import type { AccessRole, EmploymentStatus, Prisma, UserStatus } from '../../generated/prisma/client.js';
 import { appUrl, issueAuthToken } from '../../auth/authTokens.js';
 import type { AuthContext } from '../../auth/middleware.js';
@@ -176,9 +176,7 @@ export async function updatePerson(tx: Tx, a: AuthContext, id: string, change: P
   if (newEmail && emailPending) await requestEmailChange(tx, a.tenantId, before, newEmail, a.userId);
   else if (newEmail) await applyEmail(tx, a.tenantId, before, newEmail);
   if (body.status && body.status !== 'ACTIVE') {
-    // Quick punch too: reactivating someone never brings an old device back.
-    await tx.trustedDevice.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
-    await endSessions(tx, { userId: id }, 'ended');
+    await endAccess(tx, { userId: id });
     forgetActive(id);
     // They can no longer sign in to end a working-alone session or stop sharing: it ends here.
     await endLoneWorkOf(tx, id);

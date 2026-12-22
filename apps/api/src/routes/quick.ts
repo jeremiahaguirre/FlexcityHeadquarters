@@ -79,9 +79,6 @@ quickSignedInRouter.post(
     const expiresAt = new Date((a.authenticatedAt?.getTime() ?? Date.now()) + QUICK_DEVICE_DAYS * 86_400_000);
     // Someone who neither punches nor works alone has nothing to open here, but the device is no longer the last person's.
     const wanted = a.permissions.has('timeclock.punch') || a.permissions.has('lonework.self');
-    // The same person again costs nothing; each newly remembered device is a row kept for 30 days.
-    const again = await withTenant(a.tenantId, (tx) => known(tx, raw)).then((k) => k?.user.id === a.userId);
-    if (!again && !(await allow(`quick-device:${a.userId}`, 20, 60 * 60_000))) throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'Too many attempts. Wait a few minutes.');
     const kept = await withTenant(a.tenantId, async (tx) => {
       const cur = await known(tx, raw, true);
       if (wanted && cur?.user.id === a.userId) {
@@ -90,12 +87,19 @@ quickSignedInRouter.post(
       }
       // One person per device: the last to sign in on it.
       if (raw) await tx.trustedDevice.updateMany({ where: { tokenHash: sha(raw), revokedAt: null }, data: { revokedAt: new Date() } });
-      if (!wanted) return null;
-      await tx.trustedDevice.create({ data: { tenantId: a.tenantId, userId: a.userId, tokenHash: sha(fresh), sessionsVersion: a.sessionsVersion ?? 0, expiresAt } });
       return false;
     });
-    if (kept === null) res.clearCookie(QUICK_COOKIE, cookieOpts());
-    else res.cookie(QUICK_COOKIE, kept ? raw : fresh, { ...cookieOpts(), maxAge: Math.max(0, expiresAt.getTime() - Date.now()) });
+    const cookie = { ...cookieOpts(), maxAge: Math.max(0, expiresAt.getTime() - Date.now()) };
+    if (kept) res.cookie(QUICK_COOKIE, raw, cookie);
+    else if (!wanted) res.clearCookie(QUICK_COOKIE, cookieOpts());
+    else if (!(await allow(`quick-device:${a.userId}`, 20, 60 * 60_000))) {
+      // Each newly remembered device is a row kept for 30 days.
+      res.clearCookie(QUICK_COOKIE, cookieOpts());
+      throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'Too many attempts. Wait a few minutes.');
+    } else {
+      await withTenant(a.tenantId, (tx) => tx.trustedDevice.create({ data: { tenantId: a.tenantId, userId: a.userId, tokenHash: sha(fresh), sessionsVersion: a.sessionsVersion ?? 0, expiresAt } }));
+      res.cookie(QUICK_COOKIE, fresh, cookie);
+    }
     res.status(204).end();
   }),
 );

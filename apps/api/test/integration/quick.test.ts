@@ -234,6 +234,24 @@ describe('quick punch', () => {
       expect(r.status, JSON.stringify(r.body)).toBe(200);
     }
     expect((await withPin(device)).body.code).toBe('QUICK_UNKNOWN');
+
+    // Finishing an offboarding does the same, and ends their sessions.
+    const last = await remember();
+    const left = await owner.offboarding.create({ data: { tenantId: t.tenant.id, userId: guard, lastDay: new Date('2026-12-22'), reason: 'RESIGNATION', checklist: [], createdById: hrId } });
+    const done = await call('post', `/api/offboarding/${left.id}/complete`, { token });
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    expect(await owner.refreshToken.count({ where: { userId: guard, revokedAt: null } })).toBe(0);
+    await owner.user.update({ where: { id: guard }, data: { status: 'ACTIVE' } });
+    expect((await withPin(last)).body.code).toBe('QUICK_UNKNOWN');
+  });
+
+  it('the limit on new devices never leaves the last person’s quick punch behind', async () => {
+    const token = await signIn(`guard1@${SUB}.test`);
+    for (let i = 0; i < 20; i++) expect((await call('post', '/api/quick/device', { token })).status).toBe(204);
+    const theirs = await remember();
+    const r = await call('post', '/api/quick/device', { token, device: theirs });
+    expect([r.status, String(r.headers['set-cookie']).split(';')[0]]).toEqual([429, 'fh_quick=']);
+    expect((await withPin(theirs)).body.code).toBe('QUICK_UNKNOWN');
   });
 
   it('a terminated person’s devices stop working; ended devices are cleaned up', async () => {

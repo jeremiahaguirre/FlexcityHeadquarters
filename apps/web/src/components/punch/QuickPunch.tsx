@@ -69,9 +69,10 @@ export function QuickPunch() {
   }
 
   async function show(tok: string) {
-    const { state: next, sent, waiting: left, rejected } = await openQuick(tok);
+    const { state: next, sent, waiting: left, rejected, consent } = await openQuick(tok);
     if (sent) setSaid(t('timeclock.offline.sentToast', { count: sent }));
     if (rejected) setError(t('quick.refused', { count: rejected }));
+    else if (consent) setError(t('errors.CONSENT_REQUIRED'));
     setWaiting(left);
     setState(next);
     setFacilityId(next.facilities.length === 1 ? next.facilities[0]!.id : '');

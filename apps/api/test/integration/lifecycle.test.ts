@@ -120,7 +120,9 @@ describe('support access, only with consent', () => {
 
 describe('closing an organization', () => {
   it('disabling stops sign-in and every page; enabling restores it', async () => {
+    const phone = await owner.trustedDevice.create({ data: { tenantId: t.tenant.id, userId: (await owner.user.findFirstOrThrow({ where: { tenantId: t.tenant.id } })).id, tokenHash: 'quick-punch-device', sessionsVersion: 0, expiresAt: new Date(Date.now() + 86_400_000) } });
     expect((await dev('post', `/tenants/${t.tenant.id}/disable`, { reason: 'Unpaid since June' })).status).toBe(200);
+    expect((await owner.trustedDevice.findUniqueOrThrow({ where: { id: phone.id } })).revokedAt).not.toBeNull();
     forgetTenantLookup();
     expect((await city(hr).get('/api/me')).body.code).toBe('ORG_DISABLED');
     expect((await request(server).post('/api/auth/login').set('x-tenant-subdomain', SUB).send({ email: `hr@${SUB}.test`, password: 'x' })).body.code).toBe('ORG_DISABLED');

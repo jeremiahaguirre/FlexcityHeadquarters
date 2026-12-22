@@ -51,6 +51,12 @@ export async function endSessions(tx: Tx, where: { userId?: string; id?: string 
   return count;
 }
 
+/** Someone who may not come back in (or everyone here, `{}`): sessions end, and quick punch forgets their devices for good. */
+export async function endAccess(tx: Tx, where: { userId?: string }): Promise<void> {
+  await endSessions(tx, where, 'ended');
+  await tx.trustedDevice.updateMany({ where: { userId: where.userId, revokedAt: null }, data: { revokedAt: new Date() } });
+}
+
 type Clock = Times & { at: number; userId: string; endedAt: Date | null; endedReason: string | null };
 const CACHE_MS = 30_000;
 /** How far behind the stored activity may be. It errs on the early side: a sign-out can come this much sooner, never later. */

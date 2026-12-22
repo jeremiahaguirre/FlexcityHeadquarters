@@ -3,7 +3,7 @@
  * Every action here needs a fresh passkey confirmation and is audited twice
  * (FH's log and the organization's).
  */
-import { endSessions } from '../../auth/sessions.js';
+import { endAccess } from '../../auth/sessions.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { appUrl } from '../../auth/authTokens.js';
@@ -32,8 +32,7 @@ async function tenantOr404(id: string) {
 async function disable(id: string, reason: string) {
   await withTenant(id, async (tx) => {
     await tx.tenant.update({ where: { id }, data: { disabledAt: new Date(), disabledReason: reason } });
-    await endSessions(tx, {}, 'ended');
-    await tx.trustedDevice.updateMany({ where: { revokedAt: null }, data: { revokedAt: new Date() } });
+    await endAccess(tx, {});
   });
   forgetTenantLookup();
   forgetFeatures(id);

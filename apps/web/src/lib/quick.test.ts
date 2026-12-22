@@ -49,5 +49,9 @@ describe('quick punch client', () => {
     enqueuePunch('u1', { clientId: 'in-2', kind: 'in', occurredAt: '2026-12-22T19:00:00.000Z' });
     fetchMock.mockResolvedValueOnce(answer(200, { userId: 'u1' })).mockResolvedValueOnce(answer(409, { code: 'ALREADY_CLOCKED_IN', message: 'x' }));
     expect(await q.openQuick('short')).toMatchObject({ sent: 0, waiting: 0, rejected: 1 });
+    // One held up by an agreement to sign waits, and says so.
+    enqueuePunch('u1', { clientId: 'in-3', kind: 'in', occurredAt: '2026-12-22T20:00:00.000Z' });
+    fetchMock.mockResolvedValueOnce(answer(200, { userId: 'u1' })).mockResolvedValueOnce(answer(428, { code: 'CONSENT_REQUIRED', message: 'x' }));
+    expect(await q.openQuick('short')).toMatchObject({ sent: 0, waiting: 1, rejected: 0, consent: true });
   });
 });

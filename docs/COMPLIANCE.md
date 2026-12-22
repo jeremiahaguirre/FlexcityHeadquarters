@@ -232,7 +232,7 @@ and the build only; the API scrubs it again (`lib/scrub.ts`). It never reads the
 ### Cookies, storage and website analytics (decision)
 
 - Inventory (code, then Playwright): the website sets **no cookies**; after the consent choice it keeps
-  `fh-analytics` in localStorage. The app sets `fc_refresh` (HttpOnly, 14 days), `fh_platform` (Dev
+  `fh-analytics` in localStorage. The app sets `fc_refresh` (HttpOnly, 12 h), `fh_platform` (Dev
   console, 8 h), `fh_csrf` (Dev console CSRF token, readable by the app's pages, SameSite=Strict, 8 h), `fc_sso` (10 min), `fh_kiosk` (HttpOnly, facility kiosks only, 400 days), `fh_quick` (HttpOnly, quick punch on a person's own device, 30 days), `fh_support`
   (HttpOnly, an FH support visit), `fc_locale` (1 year) and the local/session storage keys listed on
   the website's Cookies page (a test checks the page lists every key the code defines). Playwright on

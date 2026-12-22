@@ -84,7 +84,8 @@ export function clearPunches(userId: string) {
 export function isTransient(e: unknown): boolean {
   if (!(e instanceof ApiError)) return true;
   // CLIENT_OUTDATED: this build is too old; the punch waits here and the refreshed app sends it.
-  return e.status >= 500 || e.status === 401 || e.status === 408 || e.status === 429 || e.code === 'CLIENT_OUTDATED';
+  // CONSENT_REQUIRED: sent once the person has signed the agreement.
+  return e.status >= 500 || e.status === 401 || e.status === 408 || e.status === 429 || e.code === 'CLIENT_OUTDATED' || e.code === 'CONSENT_REQUIRED';
 }
 
 /** 5 s, 10 s, 20 s … up to 5 minutes. */

@@ -83,6 +83,7 @@ describe('offline punch queue', () => {
     expect(q.isTransient(new TypeError('Failed to fetch'))).toBe(true);
     expect(q.isTransient(new ApiError(503, 'ERROR', 'down'))).toBe(true);
     expect(q.isTransient(new ApiError(401, 'UNAUTHORIZED', 'x'))).toBe(true);
+    expect(q.isTransient(new ApiError(428, 'CONSENT_REQUIRED', 'x'))).toBe(true);
     expect(q.isTransient(new ApiError(409, 'NOT_CLOCKED_IN', 'x'))).toBe(false);
   });
 
