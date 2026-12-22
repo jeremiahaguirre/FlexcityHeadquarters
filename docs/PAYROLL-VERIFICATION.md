@@ -34,7 +34,8 @@ names what it was checked against.
   payroll staff correct any that was typed on a pay profile. CPP, QPP, EI and QPIP are the 2026 tables of the
   124th edition, and Quebec's income tax is Finances Québec's *Parameters of the Personal Income Tax System for
   2026*. `apps/api/test/unit/taxTables2026.test.ts` checks them like 2027's. A 2026 table added before these
-  figures keeps its old values until someone corrects it in the Dev console.
+  figures keeps its old values until someone corrects it in the Dev console, and one that was already verified has
+  no `from` date, so it gives no warning.
 - **Not modelled:** Manitoba's and Yukon's phase-out of the basic personal amount for high earners, Alberta's
   extra credit on large claims (K5P), Yukon's employment credit (K4P), provincial credits for dependants
   beyond the TD1 claim amount, and the flat 15% (10% in Quebec) on a bonus when the year's taxable income with it is
