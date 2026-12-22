@@ -460,6 +460,44 @@ describe('members who come to manage staff are suspended (SEC-23, the owner’s 
     }
   });
 
+  it('and for a Dev console setting, a custom role’s permissions or a custom role being given, saved at that moment (review of #170)', async () => {
+    const l = await newLocal('Local 924');
+    const p = await staffer('Settingrace', ['FRONT_DESK']);
+    const role = (name: string, permissions: string[]) => owner.customRole.create({ data: { tenantId: t.tenant.id, name, permissions } });
+    const [held, given] = [await role('Race held', ['logbook.write']), await role('Race given', ['schedule.write'])];
+    await owner.userCustomRole.create({ data: { tenantId: t.tenant.id, userId: p.id, customRoleId: held.id } });
+    expect((await call(steward).post(members(l), { userId: p.id })).status).toBe(204);
+    await owner.user.update({ where: { id: p.id }, data: { roles: ['AQUATIC_SUPERVISOR'] } });
+    await owner.user.update({ where: { id: p.id }, data: { roles: ['FRONT_DESK'] } });
+    const changes: Array<[string, string, unknown[], () => Promise<unknown>]> = [
+      ['setting', `UPDATE "Tenant" SET "roleOverrides" = '{"FRONT_DESK":{"grant":["schedule.write"],"revoke":[],"hideMenu":[]}}' WHERE id = $1`, [t.tenant.id], () => setOverrides({})],
+      ['permissions', `UPDATE "CustomRole" SET permissions = '{schedule.write}' WHERE id = $1`, [held.id], () => owner.customRole.update({ where: { id: held.id }, data: { permissions: ['logbook.write'] } })],
+      ['given', `INSERT INTO "UserCustomRole" ("tenantId", "userId", "customRoleId") VALUES ($1, $2, $3)`, [t.tenant.id, p.id, given.id], () => owner.userCustomRole.deleteMany({ where: { customRoleId: given.id } })],
+    ];
+    for (const [what, sql, params, undo] of changes) {
+      for (const cmd of ['reinstate', 'add-steward']) {
+        const employer = new pg.Client({ connectionString: process.env.DATABASE_URL });
+        await employer.connect();
+        try {
+          await employer.query('BEGIN');
+          await employer.query(sql, params);
+          let done = false;
+          const said = operator(cmd, l, 'settingrace@xi.test').finally(() => (done = true));
+          const waiting = async () => (await q(`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).length > 0;
+          while (!done && !(await waiting())) await new Promise((r) => setTimeout(r, 50));
+          await employer.query('COMMIT');
+          expect([what, cmd, await said]).toEqual([what, cmd, expect.stringMatching(/^refused: .*manages staff/)]);
+          expect(await suspendedAt(l, p.id)).not.toBeNull();
+        } finally {
+          await employer.end();
+          await undo();
+        }
+      }
+    }
+    // Once none of it stands, the way back in is open.
+    expect(await operator('reinstate', l, 'settingrace@xi.test')).toContain('is reinstated');
+  });
+
   it('the operator can reinstate a suspended steward who no longer manages staff, and it is logged', async () => {
     const [l] = await q('INSERT INTO union_hub.local (tenant_id, name, kek_id) VALUES ($1, $2, $3) RETURNING id', [t.tenant.id, 'Local 920', 'local:920']);
     const only = await staffer('Onlysteward');

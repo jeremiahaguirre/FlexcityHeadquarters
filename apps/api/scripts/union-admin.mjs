@@ -16,15 +16,19 @@ const [cmd, ...args] = process.argv.slice(2);
 const c = new pg.Client({ connectionString: process.env.DATABASE_URL });
 
 /**
- * The staff member with this email in the local's organization. Their row is locked until the end:
- * a role, department or custom-role assignment being saved right now is waited for, and one that
- * comes after sees (and suspends) what this command did.
+ * The staff member with this email in the local's organization. What decides whether they manage staff
+ * is locked until the end: the organization's role settings, their own row, and its custom roles
+ * (giving someone a role needs that role's row too). A change to any of it being saved right now is
+ * waited for, and one that comes after sees (and suspends) what this command did. The order (the
+ * organization, the person, the roles) is the one the app's own changes take them in.
  */
 async function staffIn(localId, email) {
   const l = await c.query('SELECT tenant_id FROM union_hub.local WHERE id = $1', [localId]);
   if (!l.rowCount) throw new Error('Unknown local');
+  await c.query('SELECT 1 FROM "Tenant" WHERE id = $1 FOR SHARE', [l.rows[0].tenant_id]);
   const u = await c.query('SELECT id FROM "User" WHERE "tenantId" = $1 AND email = $2 FOR UPDATE', [l.rows[0].tenant_id, String(email).toLowerCase()]);
   if (!u.rowCount) throw new Error('No staff member with that email in this organization');
+  await c.query('SELECT 1 FROM "CustomRole" WHERE "tenantId" = $1 ORDER BY id FOR UPDATE', [l.rows[0].tenant_id]);
   return u.rows[0].id;
 }
 const log = (localId, userId, action) => c.query('INSERT INTO union_hub.access_log (local_id, user_id, action) VALUES ($1, $2, $3)', [localId, userId, action]);
