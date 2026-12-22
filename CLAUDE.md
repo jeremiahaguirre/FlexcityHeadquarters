@@ -7,7 +7,7 @@ Monorepo: `apps/api` (Express 5, Prisma 7, PostgreSQL with row-level security), 
 **Never push to `main` yourself, even when you can.** Branch protection is not enforced yet, and anything that lands on `main` is deployed: the GitHub Pages demo rebuilds on every push that touches `apps/web` or `package-lock.json`. Every change, hotfixes included, goes through a pull request:
 
 1. **Branch** from the latest `main` (`<area>/<topic>`), one theme per pull request.
-2. **Green checks.** The `CI` and `Security` workflows must pass on the pull request's last commit. CI has no Terraform job yet: for a change under `ops/terraform`, the Terraform commands below are the check, and their output goes in the pull request's test evidence.
+2. **Green checks.** The `CI` and `Security` workflows must pass on the pull request's last commit.
 3. **Independent review.** A senior code review is run in a separate session that reads only the pull request's diff, not the author's notes or reasoning.
 4. **Fix what it finds** on the same branch and let the checks go green again. Run the review again if the fixes are more than trivial.
 5. **Merge** once the checks are green and the review has no open blockers, then delete the branch. If the pull request is squashed, the squash message keeps the `Claude-Session:` trailer last.
@@ -48,6 +48,7 @@ Monorepo: `apps/api` (Express 5, Prisma 7, PostgreSQL with row-level security), 
 (cd apps/api && npx prisma generate) && (cd apps/web && npx tsc --noEmit && npm test && npm run build:demo && npx vitest run src/lib/selfHostedFonts.test.ts && npx playwright test --trace off)
 # Marketing site, when it changed
 (cd apps/site && npx tsc --noEmit && npm test && npm run build && npx vitest run src/lib/selfHostedFonts.test.ts && npm run test:e2e)
-# Terraform, when ops/terraform changed (not in CI yet)
+# Terraform, when ops/terraform changed
 (cd ops/terraform && terraform fmt -check -recursive && terraform init -backend=false && terraform validate && terraform test)
+(cd ops/terraform/bootstrap && terraform init -backend=false && terraform validate)
 ```
