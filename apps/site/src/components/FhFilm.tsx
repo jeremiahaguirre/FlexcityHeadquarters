@@ -74,6 +74,8 @@ export function FhFilm({ lang, labels, initialCut = null, initialStill = false }
     soundRef.current = true;
     setSound(true);
     if (!v) return;
+    // The button goes away with the focus on it: hand it to the video, so keyboard users land on its controls.
+    v.focus({ preventScroll: true });
     v.muted = false;
     v.loop = false;
     v.currentTime = 0;

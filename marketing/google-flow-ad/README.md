@@ -134,8 +134,9 @@ Every asset in this folder, and where it came from:
 | Plus Jakarta Sans, the ad's type | `apps/web/src/fonts/plus-jakarta-sans-latin-wght-normal.woff2`, the font the app and site use | SIL Open Font License 1.1 (`apps/web/src/fonts/OFL.txt`) |
 | Carlito and Liberation Sans, the spreadsheet in the hook | System fonts, not committed | SIL Open Font License 1.1 |
 | Inter, the time labels on the contact sheets only | System font, not committed | SIL Open Font License 1.1 |
-| `render/voiceover/vo-en.mp3`, `vo-fr.mp3` | Generated with ElevenLabs text to speech, model `eleven_v4`, using the library voices "Noah - Confident Canadian Narrator" (EN) and "Mathieu – Warm French Canadian Narrator" (FR) | ElevenLabs Terms of Service, under the plan of the account that made them. Confirm the plan allows commercial use before the ad runs as paid media. |
+| `render/voiceover/vo-en.mp3`, `vo-fr.mp3` | Generated with ElevenLabs text to speech, model `eleven_v4`, using the library voices "Noah - Confident Canadian Narrator" (EN) and "Mathieu – Warm French Canadian Narrator" (FR) | ElevenLabs Terms of Service, under the plan of the account that made them. Their free plan has no commercial licence and asks for credit when output is published: the owner confirms that the files were made under a paid plan, or has them made again under one, for the website as well as paid media. |
 | `render/voiceover/music.mp3` | Generated with ElevenLabs Music, model `eleven_music_v2_5`, instrumental | ElevenLabs Terms of Service, as above. |
+| The name "ADP", in the payroll export scene | Text on FH's own screen: the export format picked | A trademark of ADP, Inc., used only to name the format. No logo, and no partnership or endorsement is claimed. The owner confirms this use before the ad runs as paid media. |
 | `render/voiceover/mix-*.wav`, `render/FH-ad-*.mp4`, `-contact.png`, `.srt` and `.vtt` | Made in this folder by `mix.py`, `build.sh` and `captions.py` from the files above | Same terms as their sources. |
 
 **Not included:** no stock footage, stock photos, third-party music or third-party fonts are in the

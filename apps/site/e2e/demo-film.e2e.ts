@@ -110,6 +110,18 @@ for (const lang of ['en', 'fr'] as const) {
     await expect(page.getByRole('button', { name: SOUND[lang] })).toHaveCount(0);
   });
 
+  for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+    test(`${lang}: "play with sound" from the keyboard leaves the focus on the video (reduced motion: ${reducedMotion})`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion });
+      await page.goto(`/${lang}/demo/`);
+      const button = page.getByRole('button', { name: SOUND[lang] });
+      await button.focus();
+      await page.keyboard.press('Enter');
+      await expect(button).toHaveCount(0);
+      await expect(page.getByLabel(LABEL[lang])).toBeFocused();
+    });
+  }
+
   test(`${lang}: with reduced motion, the poster and a play button, and nothing moves until it is pressed`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(`/${lang}/demo/`);

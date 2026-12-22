@@ -21,7 +21,7 @@ Licences (each list also keeps its own header, with its licence line):
 - **EasyList and EasyPrivacy** (The EasyList authors): dual-licensed GNU GPL v3 or Creative Commons
   Attribution-ShareAlike 3.0. See https://easylist.to/pages/licence.html,
   https://www.gnu.org/licenses/gpl-3.0.html and https://creativecommons.org/licenses/by-sa/3.0/.
-- **Liste FR**: Creative Commons Attribution-ShareAlike 3.0 only, as its header states
+- **Liste FR**: Creative Commons Attribution-ShareAlike 3.0, as its header states
   (https://creativecommons.org/licenses/by-sa/3.0/).
 - **uBlock Origin's filters** (Raymond Hill and the uAssets contributors): GNU GPL v3
   (https://github.com/uBlockOrigin/uAssets/blob/master/LICENSE, https://www.gnu.org/licenses/gpl-3.0.html).

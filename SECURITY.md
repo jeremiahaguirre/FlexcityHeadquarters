@@ -512,8 +512,17 @@ The current targets don't say whether they cover development dependencies (D-37)
   - cross-spawn 7.1.2 (published 2026-11-29), for critical GHSA-ghv9-86vm-4v8m (command injection
     on Windows through batch files, 7.0.0 to 7.0.6). Approved 2026-12-01. It reaches the tree only
     through the Prisma CLI's dev server (`prisma` → `@prisma/dev` → `foreground-child`). The
-    published tarball was diffed against 7.0.6 before adoption: the same runtime dependencies, no
-    install scripts, and only cmd.exe escaping and a file-descriptor fix changed.
+    published tarball was diffed against 7.0.6 before adoption: the same runtime dependencies, and no
+    script that runs on install (its `"prepare": "husky"` runs only in cross-spawn's own repository).
+    What changed is how Windows commands are escaped, how batch files are recognized and quotes are
+    removed from the command (its `lib/parse.js`), how a command is looked up (`PATHEXT` is read from
+    the child's environment, its `lib/util/resolveCommand.js`), and a file-descriptor fix.
+  - The updates of 2026-12-22 (pull requests
+    [#207](https://github.com/jeremiahaguirre/flexcityheadquarters/pull/207),
+    [#208](https://github.com/jeremiahaguirre/flexcityheadquarters/pull/208) and
+    [#209](https://github.com/jeremiahaguirre/flexcityheadquarters/pull/209)): the owner lifted the
+    wait for that round, so that every dependency is on its newest stable release. It applies again to
+    every later update.
 - The Docker base image is pinned by digest (`Dockerfile:13`) and the RDS certificate bundle by
   checksum (`Dockerfile:21`).
 - No SBOM is produced (gap; WP-45).

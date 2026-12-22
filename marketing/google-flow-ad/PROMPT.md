@@ -335,6 +335,7 @@ are relative to the root.
 | Approvals in one place (shot 7 screen) | `apps/web/src/locales/en-CA.json` (approvals `description`: "Everything waiting for a supervisor, in one place."); `apps/web/src/app/(app)/manage/approvals/page.tsx` |
 | **Approved hours go straight to payroll** | `copy.ts` features "Clock in with a slide" ("Punches go to review, then straight into payroll") and `home.day` 4:30 p.m. step ("Approved hours become pay …"); `apps/web/src/app/(app)/manage/payroll/page.tsx` |
 | Pay statements in the app (9:16 shot 7 variant) | `copy.ts` `home.day` ("everyone's pay statement is waiting in the app"); `screens.ts` (`phone-pay`) |
+| The payroll provider export with **ADP** picked (rendered cuts, "Build and download") | `apps/web/src/app/(app)/manage/payroll/page.tsx` and its provider export; shown as an export format, not as a partnership |
 | **In English and French** | `copy.ts` `home.why` "Fully bilingual" ("Every screen and notice in English and Canadian French, chosen per person"); `apps/web/src/locales/en-CA.json` / `fr-CA.json` |
 | Web address **flexcity-headquarters-iota.vercel.app** | `README.md` (`NEXT_PUBLIC_SITE_URL`: "today `https://flexcity-headquarters-iota.vercel.app`"); `apps/site/src/lib/seo.ts` |
 | **Try the live demo** / **Essayer la démo** (optional end-card call to action) | `copy.ts` `home.ctaDemo` (EN "Try the live demo") and `nav.tryDemo` (FR "Essayer la démo") |
