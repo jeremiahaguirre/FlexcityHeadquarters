@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { type Tx } from '../../src/lib/db.js';
 import { resetErrorReporter, sent } from '../../src/lib/errorReporter.js';
-import { captureJobError, perTenant, TenantFailures } from '../../src/lib/perTenant.js';
+import { captureJobError, eachTenant, perTenant, TenantFailures } from '../../src/lib/perTenant.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
 const ids: string[] = [];
@@ -65,4 +65,15 @@ it('reports any other error of a job as before', () => {
   captureJobError('email', new Error('no mail'));
   quiet.mockRestore();
   expect(sent.slice(before).map((r) => [r.tags.job, r.tags.tenant_id, r.exception.values[0]!.value])).toEqual([['email', undefined, 'no mail']]);
+});
+
+it('a job with transactions of its own goes on after a failure the same way', async () => {
+  const seen: string[] = [];
+  const err = await eachTenant(async (id) => {
+    seen.push(id);
+    if (id === ids[0]) throw new Error('stopped');
+    return 1;
+  }).then(() => null, (e: unknown) => e);
+  expect(seen).toEqual(expect.arrayContaining(ids));
+  expect((err as TenantFailures).failures.map((f) => f.tenantId)).toEqual([ids[0]]);
 });

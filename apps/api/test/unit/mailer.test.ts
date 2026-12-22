@@ -19,6 +19,9 @@ describe('email templates', () => {
     const [en, fr] = (['en-CA', 'fr-CA'] as const).map((l) => renderEmail('sso_passkeys_removed_link_kept', l, {}).text);
     expect(en).toContain('Your single sign-on link stays as it is: you don’t need to link your account again.');
     expect(fr).toContain('Votre lien à l’authentification unique reste tel quel : vous n’avez pas à relier votre compte de nouveau.');
+    // Where single sign-on is enforced, a custom-role administrator's password is refused.
+    expect(en).toContain('use single sign-on as usual. If single sign-on is turned off, sign in with your email and password instead');
+    expect(fr).toContain('utilisez l’authentification unique comme d’habitude. Si elle est désactivée, connectez-vous plutôt avec votre courriel et votre mot de passe');
   });
 
   it('renders French for French-speaking staff', () => {

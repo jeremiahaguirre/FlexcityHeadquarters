@@ -22,7 +22,6 @@
  * The audit log is kept for the life of the account (it's append-only, and part of the
  * organization's records); offboarding deletes it with everything else.
  */
-import { clearPreRuleSsoLinks } from '../auth/ssoLinks.js';
 import type { Tx } from '../../lib/db.js';
 import { purgeInactivePreferences } from '../scheduling/preferences.js';
 import { purgeOldBids } from '../scheduling/bidding.js';
@@ -53,8 +52,6 @@ const ago = (now: Date, days: number) => new Date(now.getTime() - days * 86_400_
 export async function applyRetention(tx: Tx, now = new Date()): Promise<number> {
   const t = await tx.tenant.findFirst({ select: { id: true, retentionSettings: true } });
   if (!t) return 0;
-  // Once per person: single sign-on links from before the linking rule, and their holders' passkeys (services/auth/ssoLinks.ts).
-  await clearPreRuleSsoLinks(tx, t.id, now);
   const r = readRetention(t.retentionSettings);
   const n = await tx.notification.deleteMany({ where: { createdAt: { lt: ago(now, r.notificationsDays) } } });
   // Who saw which What's new note: kept as long as notifications.

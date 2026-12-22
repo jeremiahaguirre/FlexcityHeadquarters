@@ -11,8 +11,13 @@ import { lockSessions } from './tokens.js';
 const TTL_MS: Record<AuthTokenPurpose, number> = { RESET: 60 * 60_000, INVITE: 7 * 86_400_000, SSO: 2 * 60_000, SSO_MFA: 2 * 60_000, SMS_VERIFY: 10 * 60_000, EMAIL_CHANGE: 24 * 3_600_000, PASSKEY_RESET: 30 * 60_000 };
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
-/** Issue a one-time link token. Older unused tokens of the same purpose are retired. */
+/**
+ * Issue a one-time link token. Older unused tokens of the same purpose are retired. The person is locked
+ * before those, as in consumeAuthToken: the new row refers to the person, so this would otherwise take
+ * the same two the other way round.
+ */
 export async function issueAuthToken(tx: Tx, tenantId: string, userId: string, purpose: AuthTokenPurpose, extra: { ssoStrength?: string } = {}): Promise<string> {
+  await lockSessions(tx, userId, 'rotate');
   await tx.authToken.updateMany({ where: { userId, purpose, usedAt: null }, data: { usedAt: new Date() } });
   const raw = randomBytes(32).toString('base64url');
   await tx.authToken.create({ data: { tenantId, userId, purpose, tokenHash: sha(raw), expiresAt: new Date(Date.now() + TTL_MS[purpose]), ssoStrength: extra.ssoStrength ?? null } });

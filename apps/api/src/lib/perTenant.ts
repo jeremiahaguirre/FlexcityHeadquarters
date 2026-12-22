@@ -1,5 +1,6 @@
 /**
- * A background job's round over every organization (worker.ts), each in its own transaction.
+ * A background job's round over every organization (worker.ts), each in its own transaction, or for a
+ * job too big for one (eachTenant), in several of its own making.
  *
  * One organization's error doesn't stop the others: they are independent, and an organization that
  * fails every time (a timeout, a bad row) would otherwise keep the job from everyone after it. The
@@ -15,14 +16,17 @@ export class TenantFailures extends Error {
   }
 }
 
-/** Runs `fn` for each organization and returns the sum. Throws TenantFailures, after the last one, if any failed. */
-export async function perTenant(fn: (tx: Tx) => Promise<number>): Promise<number> {
+/** Runs `fn` for each organization, in one transaction, and returns the sum. Throws TenantFailures, after the last one, if any failed. */
+export const perTenant = (fn: (tx: Tx) => Promise<number>): Promise<number> => eachTenant((tenantId) => withTenant(tenantId, fn, { prisma: db() }));
+
+/** The same for a job that opens its own transactions: a failure keeps what those before it saved. */
+export async function eachTenant(fn: (tenantId: string) => Promise<number>): Promise<number> {
   const ids = await tenantIds();
   const failures: Array<{ tenantId: string; error: unknown }> = [];
   let total = 0;
   for (const tenantId of ids) {
     try {
-      total += await withTenant(tenantId, fn, { prisma: db() });
+      total += await fn(tenantId);
     } catch (error) {
       failures.push({ tenantId, error });
     }

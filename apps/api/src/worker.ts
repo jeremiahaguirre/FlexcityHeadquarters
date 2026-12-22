@@ -19,7 +19,7 @@ import pg from 'pg';
 import { computeBenchmarks } from './services/platform/benchmarks.js';
 import { config } from './config.js';
 import { db, platformDb } from './lib/db.js';
-import { captureJobError, perTenant } from './lib/perTenant.js';
+import { captureJobError, eachTenant, perTenant } from './lib/perTenant.js';
 import { anonymizeDue, certificationReminders, accommodationReviews, detectNoShows, flagForReview, forgottenClockOuts, onboardingReminders, rotationAlerts, recomputeReliability } from './services/jobs/daily.js';
 import { loneWorkChecks } from './services/safety/loneWork.js';
 import { callOutTimeouts } from './services/winter/callOuts.js';
@@ -34,6 +34,7 @@ import { captureError, installProcessHandlers } from './lib/errorReporter.js';
 import { WORKER_APP_NAME, workerBeatName } from './lib/health.js';
 import { startSchedule } from './lib/workerSchedule.js';
 import { purgeRateLimitHits } from './auth/rateLimit.js';
+import { clearPreRuleSsoLinks } from './services/auth/ssoLinks.js';
 import { applyRetention } from './services/privacy/retention.js';
 import { surveyReminders } from './services/surveys/surveys.js';
 import { autoDraftTemplates } from './services/scheduling/shiftTemplates.js';
@@ -194,6 +195,9 @@ const hourly = async () => {
   await exclusive('people-review', () => perTenant((tx) => flagForReview(tx)));
   await exclusive('anonymize', () => perTenant((tx) => anonymizeDue(tx)));
   await exclusive('retention', () => perTenant((tx) => applyRetention(tx)));
+  // Once per organization, right after the release: single sign-on links from before the linking rule, and
+  // their holders' passkeys. A job of its own, after retention, which doesn't wait for it or fail with it.
+  await exclusive('sso-link-reset', () => eachTenant((tenantId) => clearPreRuleSsoLinks(tenantId)));
   await exclusive('survey-reminders', () => perTenant((tx) => surveyReminders(tx)));
   await exclusive('scheduled-reports', () => perTenant((tx) => sendScheduledReports(tx)));
   // Weekly shift templates: drafts N weeks ahead, only where the organization turned it on.

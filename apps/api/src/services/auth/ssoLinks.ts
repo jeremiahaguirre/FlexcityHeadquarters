@@ -12,8 +12,12 @@
  * rule is already gone, which the audit log still shows. The person links again under the current rule.
  * Links the rule allows are kept and stamped, so each runs once.
  *
- * It runs with the hourly retention job, whose first round is at the worker's start, and right before
- * a change of provider empties every link (routes/sso.ts).
+ * It runs as the worker's hourly job `sso-link-reset`, whose first round is at the worker's start, and
+ * right before a change of provider empties every link (routes/sso.ts).
+ *
+ * It takes many short transactions, so its size isn't held to one's time limit: the accounts are read a
+ * page at a time, and each administrator is reset in a transaction of their own. A run that fails or is
+ * stopped leaves whole resets behind it; the next one goes through everyone again and finds those done.
  *
  * A link counts as made before the rule when the person's first single sign-on (the audit log's first
  * `auth.sso`, which is when it was linked) came before the rule took effect here (sso_link_rule_since,
@@ -23,61 +27,109 @@ import type { AccessRole } from '../../generated/prisma/client.js';
 import { ADMIN_LEVEL, isAdminLevel } from '../../auth/middleware.js';
 import { permissionsFor, type Permission } from '../../auth/permissions.js';
 import { lockSessions } from '../../auth/tokens.js';
-import type { Tx } from '../../lib/db.js';
+import { type Tx, withTenant } from '../../lib/db.js';
+import { usersWithPermission } from '../notifications/notifier.js';
 import { isAllowedCustomPermission } from '../people/customRoles.js';
-import { tenantSettings, withoutDisabled } from '../platform/features.js';
+import { type TenantSettings, tenantSettings, withoutDisabled } from '../platform/features.js';
 import { permissionsWithOverrides } from '../platform/roleOverrides.js';
 import { mustLinkFirst } from './sso.js';
-import { lockResets, peopleOnRecord, recordReleaseRun, releaseRunDone, resetDue, resetPasskeys } from './ssoLinkPasskeys.js';
+import { lockResets, peopleOnRecord, recordReleaseRun, releaseRunDone, resetDue, resetPasskeys, unchecked } from './ssoLinkPasskeys.js';
+
+/** Accounts read, and ordinary links stamped, per transaction. */
+const PAGE = 1000;
+const NOT_CHECKED = { ssoSubject: { not: null }, ssoLinkCheckedAt: null };
+type Why = 'keeps_password' | 'custom_admin';
+
+/** Whether nothing is left to do here. Once true it stays true: every new link is stamped when it is made. */
+export async function preRuleLinksCleared(tx: Tx, tenantId: string): Promise<boolean> {
+  return (await releaseRunDone(tx, tenantId)) && !(await tx.user.findFirst({ where: NOT_CHECKED, select: { id: true } }));
+}
 
 /**
- * Returns how many administrators were reset. `unlinking`: the caller empties every link right after
- * (a change of provider), so nobody is told that theirs stays.
+ * Goes through the whole organization, in transactions of its own, and returns how many administrators
+ * it reset. Throws at the first failure; what was done before it stays. `unlinking`: the caller empties
+ * every link right after (a change of provider), so the links of those reset go now, also the ones made
+ * again under the rule, and what they are told is true whether or not the change then goes through.
  */
-export async function clearPreRuleSsoLinks(tx: Tx, tenantId: string, now = new Date(), o: { unlinking?: boolean } = {}): Promise<number> {
-  const notChecked = { ssoSubject: { not: null }, ssoLinkCheckedAt: null };
-  if ((await releaseRunDone(tx, tenantId)) && !(await tx.user.findFirst({ where: notChecked, select: { id: true } }))) return 0;
-  // One at a time per organization: a second run waits here, then finds each person already reset.
-  await lockResets(tx, tenantId);
-  const firstRun = !(await releaseRunDone(tx, tenantId));
-  const onRecord = firstRun ? await peopleOnRecord(tx) : [];
-  const people = await tx.user.findMany({ where: { OR: [notChecked, { id: { in: onRecord }, anonymizedAt: null }] }, select: { id: true, roles: true }, orderBy: { id: 'asc' } });
-  const isCustomAdmin = await customAdmins(tx, tenantId);
-  const keep: string[] = [];
+export async function clearPreRuleSsoLinks(tenantId: string, now = new Date(), o: { unlinking?: boolean; pageSize?: number } = {}): Promise<number> {
+  const start = await withTenant(tenantId, async (tx) => ({ cleared: await preRuleLinksCleared(tx, tenantId), firstRun: !(await releaseRunDone(tx, tenantId)) }));
+  if (start.cleared) return 0;
   let reset = 0;
-  for (const { id, roles } of people) {
-    const why = mustLinkFirst(roles) ? 'keeps_password' : isCustomAdmin(id, roles) ? 'custom_admin' : null;
-    if (!why) {
-      keep.push(id);
-      continue;
-    }
-    await lockSessions(tx, id, 'end');
-    const u = await tx.user.findUniqueOrThrow({ where: { id } });
-    // Reset already, or linked at a first single sign-on after the rule took effect: the link stays.
-    if (!(await resetDue(tx, u))) {
-      keep.push(id);
-      continue;
-    }
-    // A custom-role administrator links again at their next single sign-on; the others from their own session.
-    await resetPasskeys(tx, u, { actorId: null, reason: why, relinks: why === 'custom_admin', unlinking: o.unlinking });
-    reset++;
+  let hr: string[] | undefined;
+  for (let after: string | undefined; ; ) {
+    const settings = await tenantSettings(tenantId);
+    const page = await withTenant(tenantId, (tx) => checkPage(tx, tenantId, { after, size: o.pageSize ?? PAGE, firstRun: start.firstRun, settings, now }));
+    // Who hears of each reset, worked out once and before them: with many HR administrators that takes seconds.
+    if (page.admins.length) hr ??= await withTenant(tenantId, (tx) => usersWithPermission(tx, tenantId, 'users.write'), { timeoutMs: 120_000 });
+    for (const a of page.admins) if (await withTenant(tenantId, (tx) => resetOne(tx, tenantId, a, { now, hr: hr ?? [], unlinking: o.unlinking }))) reset++;
+    if (!page.last) break;
+    after = page.last;
   }
-  await tx.user.updateMany({ where: { id: { in: keep }, ...notChecked }, data: { ssoLinkCheckedAt: now } });
-  if (firstRun) await recordReleaseRun(tx, tenantId, reset);
+  // Only now, with everyone done: until then a run starts over.
+  if (start.firstRun) {
+    await withTenant(tenantId, async (tx) => {
+      await lockResets(tx, tenantId);
+      if (!(await releaseRunDone(tx, tenantId))) await recordReleaseRun(tx, tenantId);
+    });
+  }
   return reset;
 }
 
 /**
- * Who has admin-level powers that come from a custom role (or an override), not from the built-in roles;
- * also of people who aren't active now. The organization's settings and its admin-level custom roles are
- * read once, whatever its size: an organization can have thousands of linked staff, and this runs inside
- * one transaction with a time limit.
+ * The next accounts by id: stamps the links the rule allows, and returns the administrators who may
+ * have, or have had, one from before it. The first run looks at every account (the audit log may show a
+ * link that is gone), later ones only at links not checked yet.
  */
-async function customAdmins(tx: Tx, tenantId: string): Promise<(userId: string, roles: AccessRole[]) => boolean> {
-  const { features, overrides } = await tenantSettings(tenantId);
-  const adminRoles = await tx.customRole.findMany({ where: { permissions: { hasSome: [...ADMIN_LEVEL] } }, select: { permissions: true, members: { select: { userId: true } } } });
+async function checkPage(tx: Tx, tenantId: string, o: { after: string | undefined; size: number; firstRun: boolean; settings: TenantSettings; now: Date }): Promise<{ admins: Array<{ id: string; why: Why }>; last: string | null }> {
+  await lockResets(tx, tenantId);
+  const people = await tx.user.findMany({
+    where: { ...(o.after ? { id: { gt: o.after } } : {}), ...(o.firstRun ? { OR: [NOT_CHECKED, { anonymizedAt: null }] } : NOT_CHECKED) },
+    select: { id: true, roles: true, ssoSubject: true, ssoLinkCheckedAt: true },
+    orderBy: { id: 'asc' },
+    take: o.size,
+  });
+  const isCustomAdmin = await customAdmins(tx, people.map((p) => p.id), o.settings);
+  const whyOf = (p: { id: string; roles: AccessRole[] }): Why | null => (mustLinkFirst(p.roles) ? 'keeps_password' : isCustomAdmin(p.id, p.roles) ? 'custom_admin' : null);
+  const admins = people.flatMap((p) => {
+    const why = whyOf(p);
+    return why ? [{ id: p.id, why, unchecked: unchecked(p) }] : [];
+  });
+  const adminIds = new Set(admins.map((a) => a.id));
+  const keep = people.filter((p) => unchecked(p) && !adminIds.has(p.id)).map((p) => p.id);
+  if (keep.length) await tx.user.updateMany({ where: { id: { in: keep }, ...NOT_CHECKED }, data: { ssoLinkCheckedAt: o.now } });
+  const gone = admins.filter((a) => !a.unchecked).map((a) => a.id);
+  const onRecord = o.firstRun && gone.length ? await peopleOnRecord(tx, gone) : new Set<string>();
+  return {
+    admins: admins.filter((a) => a.unchecked || onRecord.has(a.id)).map(({ id, why }) => ({ id, why })),
+    last: people.length === o.size ? people[people.length - 1]!.id : null,
+  };
+}
+
+/** Resets one administrator, or stamps their link when no reset is due. One at a time per organization, also between two runs. */
+async function resetOne(tx: Tx, tenantId: string, { id, why }: { id: string; why: Why }, o: { now: Date; hr: string[]; unlinking?: boolean }): Promise<boolean> {
+  await lockResets(tx, tenantId);
+  await lockSessions(tx, id, 'end');
+  const u = await tx.user.findUnique({ where: { id } });
+  if (!u) return false;
+  // Reset already, or linked at a first single sign-on after the rule took effect: the link stays.
+  if (!(await resetDue(tx, u))) {
+    if (unchecked(u)) await tx.user.update({ where: { id }, data: { ssoLinkCheckedAt: o.now } });
+    return false;
+  }
+  // A custom-role administrator links again at their next single sign-on; the others from their own session.
+  await resetPasskeys(tx, u, { actorId: null, reason: why, relinks: why === 'custom_admin', unlinking: o.unlinking, hr: o.hr });
+  return true;
+}
+
+/**
+ * Which of these people have admin-level powers that come from a custom role (or an override), not from
+ * the built-in roles; also of people who aren't active now. Their admin-level custom roles are read
+ * together, not in a transaction per person.
+ */
+async function customAdmins(tx: Tx, ids: string[], { features, overrides }: TenantSettings): Promise<(userId: string, roles: AccessRole[]) => boolean> {
+  const rows = await tx.userCustomRole.findMany({ where: { userId: { in: ids }, customRole: { permissions: { hasSome: [...ADMIN_LEVEL] } } }, select: { userId: true, customRole: { select: { permissions: true } } } });
   const custom = new Map<string, Permission[]>();
-  for (const r of adminRoles) for (const m of r.members) custom.set(m.userId, [...(custom.get(m.userId) ?? []), ...r.permissions.filter(isAllowedCustomPermission)]);
+  for (const r of rows) custom.set(r.userId, [...(custom.get(r.userId) ?? []), ...r.customRole.permissions.filter(isAllowedCustomPermission)]);
   return (userId, roles) => {
     const builtIn = permissionsFor(roles);
     const held = new Set<Permission>([...permissionsWithOverrides(roles, overrides), ...(custom.get(userId) ?? [])]);

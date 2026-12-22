@@ -27,9 +27,9 @@ describe('notification text', () => {
   // Built from parts in the API (services/auth/ssoLinkPasskeys.ts), so the check above can't see them.
   it('says what to do about a cleared single sign-on link only as far as it is true', () => {
     const notes = (dict: { notifications: Record<string, unknown> }) => (type: string) => String(dict.notifications[type] ?? '');
-    for (const [say, ifStillUsed, linkStays, linkAgain] of [
-      [notes(en), 'your organization still uses single sign-on', 'link stays as it is', /links? (it|your (directory )?account) again/],
-      [notes(fr), 'votre organisation utilise encore l’authentification unique', 'reste tel quel', /reliera?|liez de nouveau/],
+    for (const [say, ifStillUsed, linkStays, linkAgain, passwordOnlyIfOff] of [
+      [notes(en), 'your organization still uses single sign-on', 'link stays as it is', /links? (it|your (directory )?account) again/, 'Sign in with single sign-on (if it is turned off, with your password)'],
+      [notes(fr), 'votre organisation utilise encore l’authentification unique', 'reste tel quel', /reliera?|liez de nouveau/, 'Connectez-vous par l’authentification unique (si elle est désactivée, avec votre mot de passe)'],
     ] as const) {
       for (const suffix of ['', '_passkeys']) {
         // The city may have turned single sign-on off since.
@@ -39,6 +39,8 @@ describe('notification text', () => {
         expect(say(`staff_sso_link_kept${suffix}`)).not.toMatch(linkAgain);
       }
       expect(say('staff_sso_link_cleared')).toContain(ifStillUsed);
+      // Where single sign-on is enforced, a custom-role administrator's password is refused.
+      expect(say('sso_link_kept_passkeys')).toContain(passwordOnlyIfOff);
     }
   });
 });
