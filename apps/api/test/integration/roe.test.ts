@@ -36,12 +36,12 @@ async function code(body: object = {}): Promise<string | null> {
 }
 
 /** An approved run; `pay` is what the person got in it (null: the run didn't pay them). */
-async function run(periodStart: string, weeks: number, pay: { hours: number; insurable: number } | null, { code = 'REGULAR', ...more }: { kind?: string; departmentId?: string; status?: 'DRAFT' | 'APPROVED'; code?: string } = {}) {
+async function run(periodStart: string, weeks: number, pay: { hours: number; insurable: number } | null, { code = 'REGULAR', paidIn, ...more }: { paidIn?: string; kind?: string; departmentId?: string; status?: 'DRAFT' | 'APPROVED'; code?: string } = {}) {
   const payDate = new Date(plus(periodStart, weeks * 7 + 5));
   const r = await owner.payRun.create({ data: { tenantId: t.tenant.id, periodStart: new Date(periodStart), periodEnd: new Date(plus(periodStart, weeks * 7 - 1)), payDate, periodsPerYear: 26, status: 'APPROVED', preparedById: t.users[1]!.id, ...more } });
   if (!pay) return;
   const zero = { totalDeductions: 0, net: pay.insurable, employerCpp: 0, employerEi: 0, ytd: {} };
-  await owner.payStatement.create({ data: { tenantId: t.tenant.id, payRunId: r.id, userId: person, province: 'BC', year: payDate.getUTCFullYear(), payDate, hours: pay.hours, gross: pay.insurable, earnings: pay.hours ? [{ code, hours: pay.hours, rate: 25, amount: pay.insurable }] : [], deductions: { insurable: pay.insurable }, ...zero } });
+  await owner.payStatement.create({ data: { tenantId: t.tenant.id, payRunId: r.id, userId: person, departmentId: paidIn, province: 'BC', year: payDate.getUTCFullYear(), payDate, hours: pay.hours, gross: pay.insurable, earnings: pay.hours ? [{ code, hours: pay.hours, rate: 25, amount: pay.insurable }] : [], deductions: { insurable: pay.insurable }, ...zero } });
 }
 
 beforeAll(async () => {
@@ -322,13 +322,30 @@ describe('the pay periods on a Record of Employment', () => {
     expect(amounts((await as().file()).body)).toEqual([[1, 1000]]);
   });
 
-  it('put an off-cycle payment dated across a new hire date on one record only', async () => {
+  it('take a departure for the reason when only retro pay went through a regular run long after it', async () => {
+    await run('2023-08-21', 2, { hours: 40, insurable: 900 });
+    await run('2023-12-18', 2, { hours: 0, insurable: 300 });
+    await run('2024-05-06', 2, { hours: 40, insurable: 1000 });
+    await owner.user.update({ where: { id: person }, data: { hireDate: new Date('2024-05-06') } });
+    expect(await code()).toBe('ROE_HIRE_DATE');
+    await owner.offboarding.create({ data: { tenantId: t.tenant.id, userId: person, lastDay: new Date('2023-09-01'), reason: 'END_OF_SEASON', checklist: [], createdById: t.users[1]!.id, completedAt: new Date('2023-09-02') } });
+    expect(amounts((await as().file()).body)).toEqual([[1, 1000]]);
+  });
+
+  it('put a payment dated across a new hire date on one record only', async () => {
     await owner.offboarding.create({ data: { tenantId: t.tenant.id, userId: person, lastDay: new Date('2024-01-12'), reason: 'END_OF_SEASON', checklist: [], createdById: t.users[1]!.id, completedAt: new Date('2024-01-13') } });
     await owner.user.update({ where: { id: person }, data: { hireDate: new Date('2024-06-03') } });
     await run('2024-01-01', 2, { hours: 40, insurable: 1000 });
     await run('2024-05-30', 1, { hours: 0, insurable: 100 }, { kind: 'OFF_CYCLE' });
     await run('2024-06-03', 2, { hours: 40, insurable: 1000 });
     expect(amounts((await as().file()).body)).toEqual([[1, 1100]]);
+    expect(amounts((await as().file({ lastDay: '2024-01-12' })).body)).toEqual([[1, 1000]]);
+    // The same in a regular run that holds only a payout, before their first shift.
+    await owner.payRun.deleteMany({ where: { tenantId: t.tenant.id, periodStart: { gte: new Date('2024-05-30') } } });
+    await owner.user.update({ where: { id: person }, data: { hireDate: new Date('2024-06-14') } });
+    await run('2024-06-03', 2, { hours: 0, insurable: 100 });
+    await run('2024-06-17', 2, { hours: 40, insurable: 1000 });
+    expect(amounts((await as().file()).body)).toEqual([[1, 1000], [2, 100]]);
     expect(amounts((await as().file({ lastDay: '2024-01-12' })).body)).toEqual([[1, 1000]]);
   });
 
@@ -392,6 +409,12 @@ describe('the pay periods on a Record of Employment', () => {
     expect(await code({ lastDay: '2024-02-08' })).toBe('ROE_FINAL_PAY_MISSING');
     await run('2024-01-29', 2, null, { departmentId: a! });
     expect(amounts((await as().file({ lastDay: '2024-02-08' })).body)).toEqual([[1, 0], [2, 900], [3, 1000]]);
+    // Last paid in a run for everyone: the statement says which department they were in.
+    await owner.payRun.deleteMany({ where: { tenantId: t.tenant.id, periodStart: new Date('2024-01-15') } });
+    await run('2024-01-15', 2, { hours: 40, insurable: 900 }, { paidIn: a! });
+    expect(amounts((await as().file({ lastDay: '2024-02-08' })).body)).toEqual([[1, 0], [2, 900], [3, 1000]]);
+    await owner.payRun.deleteMany({ where: { tenantId: t.tenant.id, departmentId: a! } });
+    expect(await code({ lastDay: '2024-02-08' })).toBe('ROE_FINAL_PAY_MISSING');
   });
 
   it('wait for a draft across a change of length to be approved or voided', async () => {

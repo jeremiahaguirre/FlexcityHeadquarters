@@ -58,11 +58,12 @@ How the app applies them:
   follow one another or aren't one, two or four weeks long, or when some approved pay belongs to no period for sure
   (leave approved late and paid after the last day; a payout between two lengths of period). Pay from before the hire
   date is left out as an earlier job's when a departure is recorded in between (no more than 60 days before the last
-  regular pay period they were paid for); without one, no file is made, since the hire date may be wrong. An off-cycle
-  payment dated across the hire date is on the new job's record only.
+  regular period that paid them for hours); without one, no file is made, since the hire date may be wrong. A payment
+  dated across the hire date is on the new job's record only.
 - **ROE, by hand in ROE Web:** when no run here covers the time from the hire date to the first period listed, the
   screen says so and HR adds those periods. The app doesn't know about an earlier ROE, so when one was made since the hire date, HR
-  takes out the periods and hours it covered and sets block 10 to the first day worked after it. A vacation payout
+  takes out the periods and hours it covered and sets block 10 to the first day worked after it. Someone who left and
+  was hired again inside one pay period has that whole period on both records: HR splits it. A vacation payout
   added to the final period must also be entered in block 17A.
 - **Statement and ROE hours.** Shift-premium, change-premium, standby, vacation and holiday-pay lines add no hours (before this, shift-premium hours were added to statement hours, inflating ROE insurable hours; gross, deductions, T4/RL-1 amounts and exports were unaffected). ROEs read each statement's hours from its earnings lines, so statements made before the fix are read correctly. Call-in and call-back top-up hours are counted.
 
