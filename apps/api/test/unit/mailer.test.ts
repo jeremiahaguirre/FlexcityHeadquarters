@@ -15,6 +15,12 @@ describe('email templates', () => {
     expect(renderEmail('sso_passkeys_removed_relink', 'fr-CA', {}).text).toContain('Si l’authentification unique est désactivée, connectez-vous plutôt avec votre courriel et votre mot de passe');
   });
 
+  it('doesn’t tell someone whose link stays to link their account again, in both languages', () => {
+    const [en, fr] = (['en-CA', 'fr-CA'] as const).map((l) => renderEmail('sso_passkeys_removed_link_kept', l, {}).text);
+    expect(en).toContain('Your single sign-on link stays as it is: you don’t need to link your account again.');
+    expect(fr).toContain('Votre lien à l’authentification unique reste tel quel : vous n’avez pas à relier votre compte de nouveau.');
+  });
+
   it('renders French for French-speaking staff', () => {
     expect(renderEmail('time_off_decided', 'fr-CA', { status: 'APPROVED' }).subject).toBe('Votre demande de congé a été approuvée');
     expect(renderEmail('time_off_decided', 'en-CA', { status: 'DENIED' }).subject).toBe('Your time-off request was declined');

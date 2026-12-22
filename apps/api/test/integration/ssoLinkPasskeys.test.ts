@@ -27,9 +27,9 @@ const { createApp } = await import('../../src/app.js');
 const { resetLimits } = await import('../../src/auth/rateLimit.js');
 const { issueAuthToken } = await import('../../src/auth/authTokens.js');
 const { hashPassword, issueRefreshToken, lockSessions, signAccessToken } = await import('../../src/auth/tokens.js');
-const { withTenant } = await import('../../src/lib/db.js');
+const { db, withTenant } = await import('../../src/lib/db.js');
 const { applyRetention } = await import('../../src/services/privacy/retention.js');
-const { forgetActive } = await import('../../src/services/people/customRoles.js');
+const { forgetActive, forgetCustomPermissions } = await import('../../src/services/people/customRoles.js');
 const { forgetFeatures } = await import('../../src/services/platform/features.js');
 const { app: appDb, owner, seedTenant } = await import('./fixtures.js');
 
@@ -135,6 +135,11 @@ async function storePasskey(u: Person, o: { createdAt?: Date } = {}) {
 const signedOnBefore = (u: Person, at = new Date('2026-11-15T12:00:00Z')) => owner.auditLog.create({ data: { tenantId: t.tenant.id, actorId: u.id, action: 'auth.sso', entity: 'SsoConnection', entityId: t.tenant.id, at } });
 const RESET = 'auth.sso.passkeys_reset';
 const resets = (u: Person) => owner.auditLog.count({ where: { entity: 'User', entityId: u.id, action: RESET } });
+/** What the person was told about their own account: the in-app notes' types and the emails' templates. */
+const told = async (u: Person) => [
+  ...(await owner.notification.findMany({ where: { userId: u.id, type: { not: { startsWith: 'staff_' } } }, select: { type: true } })).map((n) => n.type),
+  ...(await owner.emailOutbox.findMany({ where: { toEmail: email(u.name) }, select: { template: true } })).map((e) => e.template),
+];
 /** The organization as it is at the release: the run hasn't been through it (setting up its provider above counted as one). */
 const atRelease = () => owner.auditLog.deleteMany({ where: { tenantId: t.tenant.id, entity: 'Tenant', action: RESET } });
 
@@ -239,6 +244,46 @@ describe('clearing a link from before the rule in the hourly run', () => {
   });
 });
 
+/** How many transactions this process opens on its own connection pool while `fn` runs (vi.spyOn can't wrap Prisma 7's $transaction). */
+async function transactionsDuring(fn: () => Promise<unknown>): Promise<number> {
+  const client = db();
+  const original = client.$transaction.bind(client) as (...args: unknown[]) => unknown;
+  let n = 0;
+  const use = (value: unknown) => Object.defineProperty(client, '$transaction', { configurable: true, writable: true, value });
+  use((...args: unknown[]) => (n++, original(...args)));
+  try {
+    await fn();
+  } finally {
+    use(original);
+  }
+  return n;
+}
+
+it('a run reads the custom roles once, however many staff are linked, and still finds the administrators among them', async () => {
+  const role = await owner.customRole.create({ data: { tenantId: t.tenant.id, name: 'Records admin', permissions: ['audit.read'] } });
+  const linkStaff = (prefix: string, n: number) => owner.user.createManyAndReturn({ data: Array.from({ length: n }, (_, i) => ({ tenantId: t.tenant.id, roles: ['STAFF'] as never, employmentStatus: 'FULL_TIME' as const, firstName: prefix, lastName: 'Link', email: email(`${prefix}${i}`), ssoSubject: `${issuer}|${prefix}${i}` })), select: { id: true } });
+  const giveRole = (u: { id: string }) => owner.userCustomRole.create({ data: { tenantId: t.tenant.id, userId: u.id, customRoleId: role.id } });
+  // From empty caches, as after a worker's start.
+  const cold = async () => {
+    await forgetFeatures(t.tenant.id);
+    await forgetCustomPermissions(t.tenant.id);
+    forgetActive();
+    return transactionsDuring(run);
+  };
+  // One administrator to reset each time: only the number of linked staff differs.
+  await giveRole((await linkStaff('few', 3))[1]!);
+  const few = await cold();
+  const many = await linkStaff('many', 80);
+  const [admin, unlinked] = [many[40]!, many[41]!];
+  for (const u of [admin, unlinked]) await giveRole(u);
+  await owner.user.update({ where: { id: unlinked.id }, data: { ssoSubject: null } });
+  expect(few).toBeGreaterThan(0);
+  expect(await cold()).toBe(few);
+  const cleared = await owner.auditLog.findMany({ where: { tenantId: t.tenant.id, action: 'auth.sso.link_cleared', entityId: { in: many.map((u) => u.id) } }, select: { entityId: true, after: true } });
+  expect(cleared).toEqual([{ entityId: admin.id, after: { reason: 'custom_admin', passkeysRemoved: 0 } }]);
+  expect(await owner.user.count({ where: { id: { in: many.map((u) => u.id) }, ssoSubject: { not: null }, ssoLinkCheckedAt: { not: null } } })).toBe(78);
+});
+
 describe('administrators whose link from before the rule is already gone', () => {
   it('are found in the audit log at the release, once, and nobody else is', async () => {
     await atRelease();
@@ -263,8 +308,8 @@ describe('administrators whose link from before the rule is already gone', () =>
     for (const u of [gone, again, cleaned]) {
       expect([u.name, await passkeys(u), await resets(u)]).toEqual([u.name, 0, 1]);
       expect(await lastAudit(u, RESET)).toEqual({ reason: 'keeps_password', passkeysRemoved: 1 });
-      expect(await owner.notification.count({ where: { userId: u.id, type: 'sso_link_cleared_passkeys' } })).toBe(1);
-      expect(await owner.emailOutbox.count({ where: { toEmail: email(u.name), template: 'sso_passkeys_removed' } })).toBe(1);
+      // Whoever linked again under the rule keeps that link, and isn't told to link once more.
+      expect(await told(u)).toEqual(u === again ? ['sso_link_kept_passkeys', 'sso_passkeys_removed_link_kept'] : ['sso_link_cleared_passkeys', 'sso_passkeys_removed']);
     }
     for (const u of [later, staff]) expect([u.name, await passkeys(u), await resets(u)]).toEqual([u.name, 1, 0]);
     // A session from before could otherwise set up the next passkey.
@@ -282,6 +327,39 @@ describe('administrators whose link from before the rule is already gone', () =>
     await run();
     expect(await (await startSso(staff, sessionOf(await passkeySignIn(keys.get('oldstaff')!))))()).toBe('signed-in');
     expect(await passkeys(staff)).toBe(1);
+  });
+
+  it('and who linked again under the rule aren’t told to link again, unless the provider is changing', async () => {
+    const boss = await owner.user.findFirstOrThrow({ where: { email: email('boss') } });
+    const linkedAgain = async (name: string, roles: string[], key: boolean) => {
+      const u = await person(name, roles);
+      await owner.user.update({ where: { id: u.id }, data: { ssoLinkCheckedAt: new Date() } });
+      await signedOnBefore(u);
+      if (key) await storePasskey(u);
+      return u;
+    };
+    await atRelease();
+    const custom = await linkedAgain('keptcustom', ['STAFF'], true);
+    const role = await owner.customRole.create({ data: { tenantId: t.tenant.id, name: 'Kept admin', permissions: ['users.read', 'users.write'] } });
+    await owner.userCustomRole.create({ data: { tenantId: t.tenant.id, userId: custom.id, customRoleId: role.id } });
+    const noKey = await linkedAgain('keptnokey', ['HR_ADMIN'], false);
+    await run();
+    expect(await told(custom)).toEqual(['sso_link_kept_passkeys', 'sso_passkeys_removed_link_kept']);
+    expect(await told(noKey)).toEqual(['sso_link_kept']);
+    for (const [u, type] of [[custom, 'staff_sso_link_kept_passkeys'], [noKey, 'staff_sso_link_kept']] as const) {
+      expect((await account(u)).ssoSubject).not.toBeNull();
+      expect(await owner.notification.count({ where: { userId: boss.id, type, params: { path: ['name'], equals: `${u.name} Link` } } })).toBe(1);
+    }
+
+    // A change of provider empties every link right after: theirs doesn't stay.
+    await atRelease();
+    const moving = await linkedAgain('moving', ['HR_ADMIN'], true);
+    const token = await signAccessToken({ sub: boss.id, tid: t.tenant.id, roles: ['HR_ADMIN'], aat: Math.floor(Date.now() / 1000), mfa: true, pk: true, sv: boss.sessionsVersion });
+    const put = (oidcClientId: string) => request(server).put('/api/sso').set('x-tenant-subdomain', SUB).auth(token, { type: 'bearer' }).send({ protocol: 'OIDC', enabled: true, enforced: true, idpMfa: true, label: 'Entra', domains: [`${SUB}.test`], oidcIssuer: issuer, oidcClientId, oidcSecret: 'secret' });
+    expect((await put('yet-another-client')).status).toBe(200);
+    expect((await account(moving)).ssoSubject).toBeNull();
+    expect(await told(moving)).toEqual(['sso_link_cleared_passkeys', 'sso_passkeys_removed', 'sso_changed']); // the last: HR hears of the change
+    expect((await put(CLIENT)).status).toBe(200);
   });
 
   it('are reset when they link again before the run gets to them, and not again by it', async () => {
@@ -432,6 +510,9 @@ describe('replacing such a link at sign-in', () => {
   });
 });
 
+/** Connections of this database waiting for a lock right now. */
+const lockWaits = async () => Number((await owner.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)[0]!.n);
+
 /** Starts `request` while the person's sessions are locked, waits until it is held up, then does `act` under that lock. */
 async function duringEnding(u: Person, start: () => Promise<request.Response>, act: (tx: typeof owner) => Promise<unknown>) {
   let waiting: Promise<request.Response> | undefined;
@@ -439,10 +520,7 @@ async function duringEnding(u: Person, start: () => Promise<request.Response>, a
     await lockSessions(tx as never, u.id, 'end');
     waiting = start();
     // The request is past its own session check and waiting for this transaction.
-    await vi.waitFor(async () => {
-      const [w] = await owner.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-      expect(Number(w!.n)).toBeGreaterThan(0);
-    }, { timeout: 5000, interval: 50 });
+    await vi.waitFor(async () => expect(await lockWaits()).toBeGreaterThan(0), { timeout: 5000, interval: 50 });
     await act(tx as never);
   }, { timeout: 15_000 });
   const r = await waiting!;
@@ -475,6 +553,54 @@ it('nothing that uses or removes a passkey deadlocks with the clearing: each tak
   await storePasskey(u);
   const token = await issueAuthToken(owner as never, t.tenant.id, u.id, 'PASSKEY_RESET');
   expect(await duringEnding(u, () => post('/api/auth/passkey-reset', { token }, s).then((x) => x), clear)).toEqual([404, 'RESET_LINK_INVALID']);
+  // So do the hand-off code of a single sign-on, a password reset link and an email confirmation, which the clearing ends.
+  await owner.user.update({ where: { id: u.id }, data: { pendingEmail: email('locksnew'), pendingEmailAt: new Date() } });
+  for (const [purpose, use] of ONE_TIME) {
+    const raw = await issueAuthToken(owner as never, t.tenant.id, u.id, purpose);
+    expect([purpose, await duringEnding(u, () => use(raw).then((x) => x), clear)]).toEqual([purpose, [400, 'LINK_EXPIRED']]);
+  }
+  expect(await owner.refreshToken.count({ where: { userId: u.id, ssoStrength: 'weak' } })).toBe(0);
+  expect(await owner.user.findUniqueOrThrow({ where: { id: u.id }, select: { email: true, passwordHash: true } })).toEqual({ email: email('locks'), passwordHash: pw });
+});
+
+/** The one-time codes and links that take the person's lock, and what uses each. */
+const ONE_TIME = [
+  ['SSO', (raw: string) => post('/api/auth/sso/exchange', { code: raw })],
+  ['RESET', (raw: string) => post('/api/auth/reset', { token: raw, password: 'another long password 34' })],
+  ['EMAIL_CHANGE', (raw: string) => post('/api/auth/email-change/confirm', { token: raw })],
+] as const;
+
+it('a one-time code or link works once, also when it is used twice at the same moment', async () => {
+  const u = await person('twin', ['HR_ADMIN'], { linked: false });
+  await owner.user.update({ where: { id: u.id }, data: { pendingEmail: email('twinnew'), pendingEmailAt: new Date() } });
+  for (const [purpose, use] of ONE_TIME) {
+    const raw = await issueAuthToken(owner as never, t.tenant.id, u.id, purpose);
+    let both: Array<Promise<request.Response>> = [];
+    await owner.$transaction(async (tx) => {
+      await lockSessions(tx as never, u.id, 'end');
+      both = [use(raw).then((x) => x), use(raw).then((x) => x)];
+      await vi.waitFor(async () => expect(await lockWaits()).toBe(2), { timeout: 5000, interval: 50 });
+    }, { timeout: 15_000 });
+    const answers = (await Promise.all(both)).map((r) => r.status);
+    expect([purpose, answers.filter((x) => x < 300).length, answers.filter((x) => x === 400).length]).toEqual([purpose, 1, 1]);
+  }
+  expect(await owner.refreshToken.count({ where: { userId: u.id } })).toBe(1);
+});
+
+it('a used, expired or unknown code gets one answer, without waiting for anyone’s lock', async () => {
+  const u = await person('stale', ['HR_ADMIN'], { linked: false });
+  for (const [purpose, use] of ONE_TIME) {
+    const [used, expired] = [await issueAuthToken(owner as never, t.tenant.id, u.id, purpose), await issueAuthToken(owner as never, t.tenant.id, u.id, purpose)];
+    await owner.authToken.updateMany({ where: { userId: u.id, usedAt: null }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    // A code for something else is as unknown as one that never was.
+    const other = await issueAuthToken(owner as never, t.tenant.id, u.id, 'PASSKEY_RESET');
+    await owner.$transaction(async (tx) => {
+      await lockSessions(tx as never, u.id, 'end');
+      const answers = await Promise.all([used, expired, other, randomBytes(32).toString('base64url')].map((raw) => use(raw).then((r) => [r.status, r.body.code, r.body.message])));
+      expect(answers).toEqual(Array(4).fill([400, 'LINK_EXPIRED', expect.any(String)]));
+      expect(new Set(answers.map((a) => a[2])).size).toBe(1);
+    }, { timeout: 5000 });
+  }
 });
 
 describe('the audit log where every staff role needs a passkey (D-38)', () => {

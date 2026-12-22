@@ -88,7 +88,7 @@ ssoAuthRouter.post(
     const { code } = z.object({ code: z.string().min(20).max(100) }).parse(req.body);
     if (!(await allow(`sso-x:${addressKey(req.ip)}:${tenantId}`, 30, 10 * 60_000))) throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'Too many attempts. Wait a few minutes.');
     const out = await withTenant(tenantId, async (tx) => {
-      const t = await consumeAuthToken(tx, code, ['SSO', 'SSO_MFA']);
+      const t = await consumeAuthToken(tx, code, ['SSO', 'SSO_MFA'], 'rotate');
       if (!t) return null;
       const user = await tx.user.findUniqueOrThrow({ where: { id: t.userId } });
       if (user.status !== 'ACTIVE' || user.processingRestrictedAt) return null;
@@ -165,7 +165,7 @@ function assertStrongAdmin(a: ReturnType<typeof authOf>) {
  * and sessions (services/auth/ssoLinks.ts); then no account stays bound to the old provider.
  */
 async function unlinkEveryone(tx: Tx, tenantId: string) {
-  await clearPreRuleSsoLinks(tx, tenantId);
+  await clearPreRuleSsoLinks(tx, tenantId, new Date(), { unlinking: true });
   await tx.user.updateMany({ where: { ssoSubject: { not: null } }, data: { ssoSubject: null } });
 }
 
