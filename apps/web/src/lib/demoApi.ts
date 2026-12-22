@@ -104,6 +104,10 @@ function toOffer(s: DemoShift, state: State) {
 /** The sample child on a waitlist, and when this page view gave them the spot a request held. */
 const WAITING = { id: 'demo-waiting-child', household: '91adb7f9-e94b-4ba6-83d8-ed9833fe1c7c' };
 let spotTaken: string | null = null;
+/** What happened to the sample changes waiting for a second person, until the page is reloaded. */
+const secondApprovals = new Map<string, { status: 'APPROVED' | 'DECLINED' | 'CANCELLED'; at: string; note: string | null }>();
+/** Changes the visitor asked for: they wait, as nobody else is here to approve. */
+const secondAsked: Array<{ id: string; kind: string; about: string | null; at: string }> = [];
 
 const delay = () => new Promise((r) => setTimeout(r, 200));
 const roleOf = (email: string) => email.split('@')[0] as DemoRole;
@@ -182,6 +186,28 @@ async function answer<T>(path: string, init: { method?: string; body?: unknown }
       ],
       devices: admin ? [{ id: 'demo-phone', device: 'Safari, iPhone', rememberedAt: ago(200), expiresAt: ago(200 - 30 * 24 * 60) }] : [],
     } as T;
+  }
+  // Changes that need two people: one from the other HR administrator to answer, and whatever the visitor asks for.
+  if (path === '/api/second-approvals' && method === 'GET') {
+    const hr = roleOf(state.account) === 'hr';
+    const row = (id: string, kind: string, about: string | null, mine: boolean, at: string) => {
+      const d = secondApprovals.get(id);
+      return { id, kind, about, status: d?.status ?? 'PENDING', requestedBy: mine ? 'Alex Martin' : 'Jordan Roy', mine, canDecide: !mine && !d, nobody: false, decidedBy: d ? 'Alex Martin' : null, note: d?.note ?? null, createdAt: at, decidedAt: d?.at ?? null, expiresAt: new Date(Date.parse(at) + 7 * 86_400_000).toISOString() };
+    };
+    return { requests: hr ? [...secondAsked.map((x) => row(x.id, x.kind, x.about, true, x.at)).reverse(), row('demo-approval', 'second_approver', 'Sam Tremblay', false, new Date(Date.now() - 5 * 3_600_000).toISOString())] : [], secondApprover: secondApprovals.get('demo-approval')?.status === 'APPROVED' ? { id: 'demo-second-approver', name: 'Sam Tremblay', active: true } : null, canName: hr } as T;
+  }
+  const second = /^\/api\/second-approvals\/(demo-[a-z0-9-]+)(\/decision)?$/.exec(path);
+  if (second && method !== 'GET') {
+    const b = (init.body ?? {}) as { approve?: boolean; note?: string | null };
+    secondApprovals.set(second[1]!, { status: method === 'DELETE' ? 'CANCELLED' : b.approve ? 'APPROVED' : 'DECLINED', at: new Date().toISOString(), note: b.note ?? null });
+    return (method === 'DELETE' ? undefined : { id: second[1], status: b.approve ? 'APPROVED' : 'DECLINED' }) as T;
+  }
+  if (path === '/api/second-approvals/approver' && method === 'PUT') {
+    const { userId } = (init.body ?? {}) as { userId: string | null };
+    const name = ((data.get('/api/users') as Array<{ id: string; name: string }> | undefined) ?? []).find((p) => p.id === userId)?.name ?? null;
+    if (secondAsked.some((x) => !secondApprovals.has(x.id))) throw new ApiError(409, 'APPROVAL_PENDING', 'This change is already waiting for a second person.');
+    secondAsked.push({ id: `demo-asked-${secondAsked.length + 1}`, kind: 'second_approver', about: name, at: new Date().toISOString() });
+    return { approval: { id: secondAsked.at(-1)!.id, status: 'PENDING' } } as T;
   }
   // What's new: a sample note (lib/demoUpdates.ts), not part of the recordings.
   const updates = demoWhatsNew(path, method);
@@ -444,12 +470,24 @@ export async function demoPlatformApi<T>(path: string, init: { method?: string; 
     demoAccess.set(key, next);
     return next as T;
   }
+  if (/^\/tenants\/[^/]+\/approvals\/demo-support$/.test(path) && method === 'POST') {
+    const approve = !!(init.body as { approve?: boolean } | undefined)?.approve;
+    secondApprovals.set('demo-support', { status: approve ? 'APPROVED' : 'DECLINED', at: new Date().toISOString(), note: null });
+    return { id: 'demo-support', status: approve ? 'APPROVED' : 'DECLINED' } as T;
+  }
   // A new organization opens the recorded demo city (nothing is created).
   if (path === '/tenants' && method === 'POST') return { id: ((data.get('/tenants') as Array<{ id: string }>)[0] ?? { id: 'demo' }).id } as T;
   if (method === 'GET') {
     const body = demoAccess.get(path) ?? data.get(path) ?? nearest(data, path);
     if (body === undefined) throw new ApiError(404, 'NOT_IN_DEMO', 'This feature is not available in the demo.');
     // Open the demo's own sign-in page instead of a recorded local address.
+    // The smallest demo city allows support access and has nobody else to approve a change: FH can.
+    const lifecycle = /^\/tenants\/([^/]+)\/lifecycle$/.exec(path)?.[1];
+    if (lifecycle && lifecycle === (data.get('/tenants') as Array<{ id: string }>).at(-1)?.id) {
+      const at = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+      const approvals = secondApprovals.has('demo-support') ? [] : [{ id: 'demo-support', kind: 'payroll_two_person_off', about: null, requestedBy: 'Alex Martin', createdAt: at(-2), expiresAt: at(166) }];
+      return { ...(body as object), support: { level: 'SETUP', expiresAt: at(3), reason: null }, approvals } as T;
+    }
     const city = body as { organization?: { signInUrl?: string } };
     if (city.organization?.signInUrl) city.organization.signInUrl = `${window.location.origin}${window.location.pathname.split('/platform')[0]}/login/`;
     return body as T;

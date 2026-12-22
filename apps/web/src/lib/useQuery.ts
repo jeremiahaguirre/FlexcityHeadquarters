@@ -48,11 +48,11 @@ export function useAction() {
   const { t } = useTranslation();
   const [busy, setBusy] = useState<string | null>(null);
   const run = useCallback(
-    async <R,>(key: string, fn: () => Promise<R>, success?: string): Promise<R | undefined> => {
+    async <R,>(key: string, fn: () => Promise<R>, success?: string | ((r: R) => string)): Promise<R | undefined> => {
       setBusy(key);
       try {
         const r = await fn();
-        if (success) toast(success, 'ok');
+        if (success) toast(typeof success === 'function' ? success(r) : success, 'ok');
         return r;
       } catch (e) {
         toast(errorText(t, e), 'warn');

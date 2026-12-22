@@ -445,7 +445,11 @@
     "time_off_revoked": "Your approved time off was cancelled: {{reason}}",
     "time_off_shortened": "Your approved time off now ends earlier: {{reason}}",
     "punch_added": "A supervisor added time for you: {{reason}}",
-    "punch_corrected": "A supervisor corrected one of your punches: {{reason}}"
+    "punch_corrected": "A supervisor corrected one of your punches: {{reason}}",
+    "approval_requested": "A change to your organization needs a second person: approve or decline it.",
+    "approval_approved": "The change you asked for was approved.",
+    "approval_declined": "The change you asked for was declined.",
+    "second_approver_named": "You can now approve changes to your organization as its second approver."
   },
   "today": {
     "morning": "Good morning",
@@ -958,7 +962,18 @@
     "QUICK_FORGOTTEN": "Too many wrong PINs, so this device was forgotten. Sign in below.",
     "QUICK_LOCKED": "Too many wrong PINs. Use your passkey or sign in, or try again later.",
     "QUICK_NO_PIN": "You haven’t set a kiosk PIN. Use your passkey or sign in.",
-    "QUICK_WRONG_PIN": "That PIN isn’t right."
+    "QUICK_WRONG_PIN": "That PIN isn’t right.",
+    "APPROVAL_PENDING": "This change is already waiting for a second person.",
+    "CITY_CAN_DECIDE": "Someone in the organization can approve this, once they have a passkey. Only they can.",
+    "APPROVAL_CLOSED": "This request was already decided, cancelled or has expired.",
+    "OWN_APPROVAL": "Someone else has to approve what you asked for.",
+    "NOT_AN_APPROVER": "Only another HR administrator, or the second approver your organization named, can decide this.",
+    "REQUESTER_CHANGED": "The person who asked for this can no longer make this change. Decline it; someone else can ask again.",
+    "NOTHING_TO_CHANGE": "That’s already how it is.",
+    "APPROVER_IS_YOU": "Choose someone other than yourself.",
+    "APPROVER_NOT_ACTIVE": "Choose someone who works here now.",
+    "APPROVER_IS_HR": "HR administrators can already approve. Choose someone else.",
+    "APPROVER_NO_PASSKEY": "They need to set up their own passkey first."
   },
   "timeclock": {
     "title": "Timeclock",
@@ -2119,7 +2134,10 @@
       "employee": "Employees",
       "employer": "Employer",
       "total": "To remit"
-    }
+    },
+    "twoPersonAsked": "Saved. Pay runs keep needing two people until a second person approves switching it off.",
+    "twoPersonOffAsked": "Switching this off is waiting for a second person.",
+    "twoPersonOffLink": "See the request"
   },
   "settings": {
     "title": "Settings",
@@ -2822,6 +2840,47 @@
     "forgotten": "Quick punch is off on that device",
     "endOthers": "Sign out everywhere else",
     "endedOthers": "Signed out on every other device"
+  },
+  "secondApprovals": {
+    "title": "Approvals by two people",
+    "help": "Some changes affect the whole organization. One person asks and another approves, with a passkey, before anything changes.",
+    "none": "Nothing has needed a second person yet.",
+    "someone": "someone",
+    "asked": "Asked by {{name}}, {{date}}",
+    "decided": "Answered by {{name}}, {{date}}",
+    "until": "Open until {{date}}",
+    "note": "Note (optional)",
+    "noteLine": "Note: {{note}}",
+    "nobody": "Nobody else can approve this yet. Another HR administrator with a passkey can.",
+    "nobodySupport": "Your organization has nobody else who can approve this. Name a second HR administrator, or allow support access in Settings and ask FlexcityHeadquarters support to be the second person.",
+    "approve": "Approve",
+    "decline": "Decline",
+    "cancel": "Cancel request",
+    "approveTitle": "Approve this change?",
+    "declineTitle": "Decline this change?",
+    "approveHelp": "{{name}} asked for it. It happens as soon as you approve.",
+    "declineHelp": "Nothing changes. {{name}} is told.",
+    "approved": "Approved. The change is made.",
+    "declined": "Declined. Nothing changed.",
+    "cancelled": "Request cancelled",
+    "sent": "Sent. It happens once a second person approves.",
+    "approver": "Second approver",
+    "approverHelp": "Someone who can approve besides your HR administrators. They need their own passkey, and naming them needs a second person too.",
+    "approverNone": "Nobody: only HR administrators",
+    "approverGone": "{{name}} doesn’t work here anymore. Choose someone else.",
+    "askChange": "Ask for this change",
+    "status": {
+      "PENDING": "Waiting",
+      "APPROVED": "Approved",
+      "DECLINED": "Declined",
+      "CANCELLED": "Cancelled",
+      "EXPIRED": "Expired"
+    },
+    "kind": {
+      "payroll_two_person_off": "Stop needing a second person to approve pay runs",
+      "second_approver": "Make {{name}} the second approver",
+      "second_approver_none": "Have no second approver besides HR administrators"
+    }
   },
   "passkeys": {
     "title": "Passkeys",
@@ -5916,7 +5975,7 @@
     "visits": "Recent support visits",
     "auditHint": "Every page they open is in your audit log.",
     "readOnly": "Read-only",
-    "never": "Support can never change anything, and never sees the union hub.",
+    "never": "On a visit, support can never change anything, and never sees the union hub. If your organization has nobody else to approve a change that needs two people, support can also be the second person for it while access is allowed; your HR administrators get an email.",
     "title": "Support visit",
     "opening": "Opening the support view…",
     "noCode": "This link is missing its code. Start the visit again from the Dev console.",
@@ -5955,7 +6014,11 @@
     "exportOff": "No data export was offered.",
     "exportsTaken_one": "Downloaded once (last {{last}}).",
     "exportsTaken_other": "Downloaded {{count}} times (last {{last}}).",
-    "exportsNone": "Not downloaded yet."
+    "exportsNone": "Not downloaded yet.",
+    "approvalsTitle": "Waiting for a second person",
+    "approvalsHelp": "Nobody else in this city can approve these. You can be the second person while the city allows support access. Confirm with the person who asked first: the city’s HR administrators get an email.",
+    "approvalApproved": "Approved. The change is made and the city’s HR administrators are told.",
+    "approvalDeclined": "Declined. Nothing changed."
   },
   "sso": {
     "title": "Single sign-on",

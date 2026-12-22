@@ -1,5 +1,5 @@
 /**
- * FH Dev console: closing an organization, and support visits with its consent.
+ * FH Dev console: closing an organization, and support visits and second approvals with its consent.
  * Every action here needs a fresh passkey confirmation and is audited twice
  * (FH's log and the organization's).
  */
@@ -11,6 +11,7 @@ import { platformOf, requirePlatformStepUp } from '../../auth/platform.js';
 import { audit, withTenant, platformDb } from '../../lib/db.js';
 import { HttpError, conflict, notFound } from '../../lib/errors.js';
 import { forgetFeatures } from '../../services/platform/features.js';
+import { approvalsForSupport, decideAsSupport } from '../../services/approvals/approvals.js';
 import { activeGrant, startSupportVisit } from '../../services/platform/support.js';
 import { forgetTenantLookup, h } from '../context.js';
 
@@ -54,6 +55,7 @@ lifecycleRouter.get(
       exportUntil: t.exportUntil,
       exports: (await withTenant(id, (tx) => tx.auditLog.findMany({ where: { action: 'data.export' }, orderBy: { at: 'desc' }, take: 5, select: { at: true } }))).map((e) => e.at),
       support: grant ? { level: grant.level, expiresAt: grant.expiresAt, reason: grant.reason } : null,
+      approvals: grant ? await withTenant(id, (tx) => approvalsForSupport(tx, id)) : [],
       visits: visits.map((v) => ({ id: v.id, admin: admins.find((a) => a.id === v.adminId)?.name ?? '', startedAt: v.usedAt, endsAt: v.endsAt })),
     });
   }),
@@ -136,5 +138,21 @@ lifecycleRouter.post(
     const v = await startSupportVisit(id, p.adminId);
     await record(p.adminId, id, 'support.visit', { level: v.level, endsAt: v.endsAt });
     res.status(201).json({ url: appUrl(t.subdomain, `/support?code=${encodeURIComponent(v.code)}`), endsAt: v.endsAt, level: v.level });
+  }),
+);
+
+/** FH as the second person for an organization with nobody else, only while its HR allows support access. */
+lifecycleRouter.post(
+  '/tenants/:id/approvals/:approvalId',
+  requirePlatformStepUp,
+  h(async (req, res) => {
+    const p = platformOf(req);
+    const id = uuid.parse(req.params.id);
+    const b = z.object({ approve: z.boolean(), note: z.string().trim().max(300).nullable().optional() }).parse(req.body);
+    await tenantOr404(id);
+    const r = await withTenant(id, (tx) => decideAsSupport(tx, id, p.adminId, uuid.parse(req.params.approvalId), b.approve, b.note || null));
+    // The organization's own entry is written with the decision (decideAsSupport).
+    await platformDb().platformAudit.create({ data: { adminId: p.adminId, tenantId: id, action: b.approve ? 'approval.approved' : 'approval.declined', detail: { approvalId: r.id, kind: r.kind } } });
+    res.json({ id: r.id, status: r.status });
   }),
 );

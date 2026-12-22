@@ -250,6 +250,10 @@ Each sign-in is one `UserSession` row; its id is the refresh tokens' family and 
 
 A person has 3 places for sign-ins, or 1 with an HR-level power (`auth/sessionCount.ts`). A sign-in takes a place on its first request that owes nothing else, so every way of signing in goes through the same check. When all are taken, `requireAuth` asks for a second factor (403 `MFA_REQUIRED`, `details.sessions`), whoever the person is; then the oldest ends, that device says why, and the person gets a notification. `routes/sessions.ts` lists a person's own sign-ins and the devices that still take quick punch, ends them, and lets HR end everything a person has open.
 
+## Changes that need two people
+
+`services/approvals/`: some changes to the whole organization are asked for by one person and made when another approves (the owner's decision 3). Asking writes an `ApprovalRequest` (ids only) and tells everyone who can approve, in the app and by email. The second person is any other HR administrator for the whole organization, or the second approver the organization named (`Tenant.secondApproverId`), with their own passkey or single sign-on; never whoever asked, nor whoever the change is about. Approving makes the change in the same transaction, under a lock on the request, and only if whoever asked still holds the power it needs. An organization with nobody else who could be the second person can have FH support answer in the Dev console (`decideAsSupport`), only while it allows support access; its audit log says so and its HR administrators get an email. A request is open for 7 days. Each kind (what it needs, whom it is about, how it is made) is an entry in `kinds.ts`: today switching off two-person approval of pay runs, and naming, changing or removing the second approver. The page is `/second-approvals`; the same card is in Settings and on the profile.
+
 ## Routes without a sign-in
 
 Most of `/api` needs a signed-in person. These don't (`src/app.ts`):
