@@ -17,7 +17,8 @@
  *
  * It takes many short transactions, so its size isn't held to one's time limit: the accounts are read a
  * page at a time, and each administrator is reset in a transaction of their own. A run that fails or is
- * stopped leaves whole resets behind it; the next one goes through everyone again and finds those done.
+ * stopped leaves whole resets behind it, and the ordinary links not stamped yet; the next one goes
+ * through everyone again and finds those people done.
  *
  * A link counts as made before the rule when the person's first single sign-on (the audit log's first
  * `auth.sso`, which is when it was linked) came before the rule took effect here (sso_link_rule_since,
@@ -28,6 +29,7 @@ import { ADMIN_LEVEL, isAdminLevel } from '../../auth/middleware.js';
 import { permissionsFor, type Permission } from '../../auth/permissions.js';
 import { lockSessions } from '../../auth/tokens.js';
 import { type Tx, withTenant } from '../../lib/db.js';
+import { captureError } from '../../lib/errorReporter.js';
 import { usersWithPermission } from '../notifications/notifier.js';
 import { isAllowedCustomPermission } from '../people/customRoles.js';
 import { type TenantSettings, tenantSettings, withoutDisabled } from '../platform/features.js';
@@ -45,40 +47,63 @@ export async function preRuleLinksCleared(tx: Tx, tenantId: string): Promise<boo
   return (await releaseRunDone(tx, tenantId)) && !(await tx.user.findFirst({ where: NOT_CHECKED, select: { id: true } }));
 }
 
+interface RunOptions { unlinking?: boolean; pageSize?: number }
+
 /**
  * Goes through the whole organization, in transactions of its own, and returns how many administrators
- * it reset. Throws at the first failure; what was done before it stays. `unlinking`: the caller empties
+ * it reset. Throws at the end if any reset failed; what was done stays. `unlinking`: the caller empties
  * every link right after (a change of provider), so the links of those reset go now, also the ones made
  * again under the rule, and what they are told is true whether or not the change then goes through.
  */
-export async function clearPreRuleSsoLinks(tenantId: string, now = new Date(), o: { unlinking?: boolean; pageSize?: number } = {}): Promise<number> {
+export async function clearPreRuleSsoLinks(tenantId: string, now = new Date(), o: RunOptions = {}): Promise<number> {
   const start = await withTenant(tenantId, async (tx) => ({ cleared: await preRuleLinksCleared(tx, tenantId), firstRun: !(await releaseRunDone(tx, tenantId)) }));
   if (start.cleared) return 0;
   let reset = 0;
-  let hr: string[] | undefined;
-  for (let after: string | undefined; ; ) {
-    const settings = await tenantSettings(tenantId);
-    const page = await withTenant(tenantId, (tx) => checkPage(tx, tenantId, { after, size: o.pageSize ?? PAGE, firstRun: start.firstRun, settings, now }));
-    // Who hears of each reset, worked out once and before them: with many HR administrators that takes seconds.
-    if (page.admins.length) hr ??= await withTenant(tenantId, (tx) => usersWithPermission(tx, tenantId, 'users.write'), { timeoutMs: 120_000 });
-    for (const a of page.admins) if (await withTenant(tenantId, (tx) => resetOne(tx, tenantId, a, { now, hr: hr ?? [], unlinking: o.unlinking }))) reset++;
-    if (!page.last) break;
-    after = page.last;
-  }
-  // Only now, with everyone done: until then a run starts over.
   if (start.firstRun) {
+    reset += await everyPage(tenantId, now, o, true);
+    // Only now, with every administrator done: until then a run starts over.
     await withTenant(tenantId, async (tx) => {
       await lockResets(tx, tenantId);
       if (!(await releaseRunDone(tx, tenantId))) await recordReleaseRun(tx, tenantId);
     });
   }
+  // The ordinary links are stamped last. A run that failed leaves them unstamped, so whoever becomes an
+  // administrator before the next one still has theirs taken for what it is: a link from before the rule.
+  return reset + (await everyPage(tenantId, now, o, false));
+}
+
+/** One time through the accounts. A person whose reset fails doesn't hold up those after them; it fails once it is through. */
+async function everyPage(tenantId: string, now: Date, o: RunOptions, firstRun: boolean): Promise<number> {
+  const failures: unknown[] = [];
+  let reset = 0;
+  let hr: string[] | undefined;
+  for (let after: string | undefined; ; ) {
+    const settings = await tenantSettings(tenantId);
+    const page = await withTenant(tenantId, (tx) => checkPage(tx, tenantId, { after, size: o.pageSize ?? PAGE, firstRun, settings, now }));
+    // Who hears of each reset, worked out once and before them: with many HR administrators that takes seconds.
+    if (page.admins.length) hr ??= await withTenant(tenantId, (tx) => usersWithPermission(tx, tenantId, 'users.write'), { timeoutMs: 120_000 });
+    for (const a of page.admins) {
+      try {
+        if (await withTenant(tenantId, (tx) => resetOne(tx, tenantId, a, { now, hr: hr ?? [], unlinking: o.unlinking }))) reset++;
+      } catch (e) {
+        failures.push(e);
+      }
+    }
+    if (!page.last) break;
+    after = page.last;
+  }
+  if (failures.length) {
+    // The caller reports the one thrown; the others are reported here.
+    for (const e of failures.slice(1)) captureError(e, { source: 'other', tenantId, tags: { job: 'sso-link-reset' } });
+    throw failures[0];
+  }
   return reset;
 }
 
 /**
- * The next accounts by id: stamps the links the rule allows, and returns the administrators who may
- * have, or have had, one from before it. The first run looks at every account (the audit log may show a
- * link that is gone), later ones only at links not checked yet.
+ * The next accounts by id: returns the administrators who may have, or have had, a link from before the
+ * rule. The first run looks at every account (the audit log may show a link that is gone) and stamps
+ * nothing; after it, only links not checked yet are looked at, and those the rule allows are stamped.
  */
 async function checkPage(tx: Tx, tenantId: string, o: { after: string | undefined; size: number; firstRun: boolean; settings: TenantSettings; now: Date }): Promise<{ admins: Array<{ id: string; why: Why }>; last: string | null }> {
   await lockResets(tx, tenantId);
@@ -95,7 +120,7 @@ async function checkPage(tx: Tx, tenantId: string, o: { after: string | undefine
     return why ? [{ id: p.id, why, unchecked: unchecked(p) }] : [];
   });
   const adminIds = new Set(admins.map((a) => a.id));
-  const keep = people.filter((p) => unchecked(p) && !adminIds.has(p.id)).map((p) => p.id);
+  const keep = o.firstRun ? [] : people.filter((p) => unchecked(p) && !adminIds.has(p.id)).map((p) => p.id);
   if (keep.length) await tx.user.updateMany({ where: { id: { in: keep }, ...NOT_CHECKED }, data: { ssoLinkCheckedAt: o.now } });
   const gone = admins.filter((a) => !a.unchecked).map((a) => a.id);
   const onRecord = o.firstRun && gone.length ? await peopleOnRecord(tx, gone) : new Set<string>();

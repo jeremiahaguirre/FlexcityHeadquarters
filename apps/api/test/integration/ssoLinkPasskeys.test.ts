@@ -28,6 +28,8 @@ const { resetLimits } = await import('../../src/auth/rateLimit.js');
 const { issueAuthToken } = await import('../../src/auth/authTokens.js');
 const { hashPassword, issueRefreshToken, lockSessions, signAccessToken } = await import('../../src/auth/tokens.js');
 const { db, withTenant } = await import('../../src/lib/db.js');
+const { errorsTotal } = await import('../../src/lib/metrics.js');
+const { lockResets } = await import('../../src/services/auth/ssoLinkPasskeys.js');
 const { applyRetention } = await import('../../src/services/privacy/retention.js');
 const { clearPreRuleSsoLinks } = await import('../../src/services/auth/ssoLinks.js');
 const { forgetActive, forgetCustomPermissions } = await import('../../src/services/people/customRoles.js');
@@ -155,9 +157,10 @@ async function inIdOrder(people: Array<readonly [name: string, linked: boolean]>
   }
   return made.sort((a, b) => (a.id < b.id ? -1 : 1));
 }
-/** While `fn` runs, this person's reset fails at its last step: the email that tells them. */
-async function failingFor(u: Person, fn: () => Promise<void>) {
-  await owner.$executeRawUnsafe(`CREATE FUNCTION test_stop() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW."toEmail" = '${email(u.name)}' THEN RAISE EXCEPTION 'stopped here'; END IF; RETURN NEW; END $$`);
+/** While `fn` runs, these people's resets fail at their last step: the email that tells them. */
+async function failingFor(people: Person | Person[], fn: () => Promise<void>) {
+  const emails = [people].flat().map((u) => `'${email(u.name)}'`).join(', ');
+  await owner.$executeRawUnsafe(`CREATE FUNCTION test_stop() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW."toEmail" IN (${emails}) THEN RAISE EXCEPTION 'stopped here'; END IF; RETURN NEW; END $$`);
   await owner.$executeRawUnsafe('CREATE TRIGGER test_stop BEFORE INSERT ON "EmailOutbox" FOR EACH ROW EXECUTE FUNCTION test_stop()');
   try {
     await fn();
@@ -412,16 +415,17 @@ describe('administrators whose link from before the rule is already gone', () =>
     expect(await releaseRuns()).toBe(1);
   });
 
-  it('a run that is cut short keeps the people it reset, leaves the next one whole, and the next run finishes', async () => {
+  it('a run in which one reset fails goes on with the others, leaves that person whole, and the next run finishes', async () => {
     await atRelease();
     const people = await inIdOrder([['cutone', true], ['cuttwo', false], ['cutthree', true]]);
     const [first, stuck, last] = people as [Person, Person, Person];
     for (const u of people) await storePasskey(u);
     await failingFor(stuck, async () => {
       await expect(run({ pageSize: 2 })).rejects.toThrow('stopped here');
-      expect([await passkeys(first), await resets(first)]).toEqual([0, 1]);
+      // Those after them don't wait (review of #193).
+      for (const u of [first, last]) expect([u.name, await passkeys(u), await resets(u)]).toEqual([u.name, 0, 1]);
       // Nothing half done for the one it failed on, and the organization isn't recorded as gone through.
-      for (const u of [stuck, last]) expect([u.name, await passkeys(u), await resets(u), await told(u)]).toEqual([u.name, 1, 0, []]);
+      expect([await passkeys(stuck), await resets(stuck), await told(stuck)]).toEqual([1, 0, []]);
       expect(await releaseRuns()).toBe(0);
       // The rest of the organization's retention doesn't wait for it.
       const old = await owner.notification.create({ data: { tenantId: t.tenant.id, userId: first.id, type: 'welcome', createdAt: new Date('2020-01-01T00:00:00Z') } });
@@ -432,10 +436,47 @@ describe('administrators whose link from before the rule is already gone', () =>
     await getsBackIn(first, true); // runs it
     for (const u of [stuck, last]) expect([u.name, await passkeys(u), await resets(u)]).toEqual([u.name, 0, 1]);
     expect(await resets(first)).toBe(1);
+    expect(await resets(last)).toBe(1);
     expect(await releaseRuns()).toBe(1);
     // The organization's row counts them all, not only the last run's.
     const counted = await owner.auditLog.count({ where: { tenantId: t.tenant.id, entity: 'User', action: RESET, actorId: null } });
     expect((await owner.auditLog.findFirstOrThrow({ where: { tenantId: t.tenant.id, entity: 'Tenant', action: RESET } })).after).toEqual({ people: counted });
+  });
+
+  it('when several resets fail, each is reported', async () => {
+    await atRelease();
+    const people = await inIdOrder([['failone', true], ['failtwo', true], ['failthree', true]]);
+    for (const u of people) await storePasskey(u);
+    const reported = errorsTotal.get({ source: 'other' });
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await failingFor(people, () => expect(run()).rejects.toThrow('stopped here'));
+    quiet.mockRestore();
+    // The first is thrown, for the caller to report.
+    expect(errorsTotal.get({ source: 'other' })).toBe(reported + 2);
+    await run();
+    for (const u of people) expect([u.name, await resets(u)]).toEqual([u.name, 1]);
+  });
+
+  it('someone made an administrator after a run that failed loses their old link too, and is told so (review of #193)', async () => {
+    await atRelease();
+    const [stuck] = (await inIdOrder([['promotestuck', true]])) as [Person];
+    await storePasskey(stuck);
+    const staff = [];
+    for (const name of ['promoteone', 'promotetwo']) staff.push(await person(name, ['STAFF']));
+    const [promoted, other] = staff as [Person, Person];
+    for (const u of staff) {
+      await storePasskey(u);
+      await signedOnBefore(u);
+    }
+    await failingFor(stuck, async () => {
+      await expect(run({ pageSize: 2 })).rejects.toThrow('stopped here');
+      await owner.user.update({ where: { id: promoted.id }, data: { roles: ['HR_ADMIN'] } });
+    });
+    await run({ pageSize: 2 });
+    expect([(await account(promoted)).ssoSubject, await passkeys(promoted), await resets(promoted)]).toEqual([null, 0, 1]);
+    expect(await told(promoted)).toEqual(['sso_link_cleared_passkeys', 'sso_passkeys_removed']);
+    // Who stayed ordinary staff keeps theirs, stamped now.
+    expect([await account(other), await passkeys(other)]).toEqual([expect.objectContaining({ ssoSubject: `${issuer}|${other.name}`, ssoLinkCheckedAt: expect.any(Date) }), 1]);
   });
 
   it('a change of provider that can’t finish the clearing first leaves the provider and the other links as they were', async () => {
@@ -446,12 +487,12 @@ describe('administrators whose link from before the rule is already gone', () =>
     const provider = () => owner.ssoConnection.findFirst({ where: { tenantId: t.tenant.id } });
     for (const [n, change, status] of [['put', () => put('stopped-client'), 200], ['del', remove, 204]] as const) {
       await atRelease();
-      const [first, stuck] = (await inIdOrder([[`${n}one`, true], [`${n}two`, true]])) as [Person, Person];
+      const [first, stuck, last] = (await inIdOrder([[`${n}one`, true], [`${n}two`, true], [`${n}three`, true]])) as [Person, Person, Person];
       // Linked again under the rule: told that link is gone too, so it goes with the reset, not after it.
       await owner.user.update({ where: { id: first.id }, data: { ssoLinkCheckedAt: new Date() } });
       await signedOnBefore(first);
       const staff = await person(`${n}staff`, ['STAFF']);
-      for (const u of [first, stuck]) await storePasskey(u);
+      for (const u of [first, stuck, last]) await storePasskey(u);
       const before = await provider();
       await failingFor(stuck, async () => {
         const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -460,12 +501,12 @@ describe('administrators whose link from before the rule is already gone', () =>
         expect(await provider()).toEqual(before);
         expect((await account(staff)).ssoSubject).not.toBeNull();
         expect([(await account(stuck)).ssoSubject, await passkeys(stuck), await resets(stuck)]).toEqual([`${issuer}|${stuck.name}`, 1, 0]);
-        expect([(await account(first)).ssoSubject, await passkeys(first), await resets(first)]).toEqual([null, 0, 1]);
+        for (const u of [first, last]) expect([(await account(u)).ssoSubject, await passkeys(u), await resets(u)]).toEqual([null, 0, 1]);
         expect(await told(first)).toEqual(['sso_link_cleared_passkeys', 'sso_passkeys_removed']);
       });
       // Tried again, it finishes in that request: everyone is reset once, then no link is left.
       expect((await change()).status).toBe(status);
-      for (const u of [first, stuck]) expect([(await account(u)).ssoSubject, await passkeys(u), await resets(u)]).toEqual([null, 0, 1]);
+      for (const u of [first, stuck, last]) expect([(await account(u)).ssoSubject, await passkeys(u), await resets(u)]).toEqual([null, 0, 1]);
       expect(await owner.user.count({ where: { tenantId: t.tenant.id, ssoSubject: { not: null } } })).toBe(0);
       expect(await releaseRuns()).toBe(1);
       expect((await put(CLIENT)).status).toBe(200);
@@ -505,6 +546,77 @@ describe('administrators whose link from before the rule is already gone', () =>
     } finally {
       await owner.user.updateMany({ where: { id: { in: others } }, data: { status: 'ACTIVE' } });
     }
+  });
+});
+
+describe('a change of provider that waits (review of #193)', () => {
+  const change = async (requester: Person) => {
+    const { sessionsVersion } = await account(requester);
+    const token = await signAccessToken({ sub: requester.id, tid: t.tenant.id, roles: ['HR_ADMIN'], aat: Math.floor(Date.now() / 1000), mfa: true, pk: true, sv: sessionsVersion });
+    return {
+      put: (oidcClientId: string) => request(server).put('/api/sso').set('x-tenant-subdomain', SUB).auth(token, { type: 'bearer' }).send({ protocol: 'OIDC', enabled: true, enforced: true, idpMfa: true, label: 'Entra', domains: [`${SUB}.test`], oidcIssuer: issuer, oidcClientId, oidcSecret: 'secret' }).then((r) => r),
+      remove: () => request(server).delete('/api/sso').set('x-tenant-subdomain', SUB).auth(token, { type: 'bearer' }).then((r) => r),
+    };
+  };
+  const provider = () => owner.ssoConnection.findFirst({ where: { tenantId: t.tenant.id } });
+  const waiting = (n: number) => vi.waitFor(async () => expect(await lockWaits()).toBeGreaterThanOrEqual(n), { timeout: 5000, interval: 50 });
+  /** Starts them while the resets are held up, until each waits for its turn. */
+  const together = async (...start: Array<() => Promise<request.Response>>) => {
+    let sent: Array<Promise<request.Response>> = [];
+    await owner.$transaction(async (tx) => {
+      await lockResets(tx as never, t.tenant.id);
+      sent = start.map((f) => f());
+      await waiting(start.length);
+    }, { timeout: 15_000 });
+    return (await Promise.all(sent)).map((r) => r.status);
+  };
+
+  it.each([['with nothing to clear', false], ['with old links to clear first', true]])('sent twice at once, it is made once, %s', async (_what, old) => {
+    const n = old ? 'old' : 'none';
+    const boss = await owner.user.findFirstOrThrow({ where: { email: email('boss') } });
+    const { put, remove } = await change({ id: boss.id, name: 'boss' });
+    const mails = () => owner.emailOutbox.count({ where: { toEmail: email('boss'), template: 'sso_changed' } });
+    if (old) await person(`twiceput${n}`, ['HR_ADMIN']);
+    const before = await mails();
+    expect(await together(() => put(`twice-${n}`), () => put(`twice-${n}`))).toEqual([200, 200]);
+    expect(await mails()).toBe(before + 1);
+    // Sent again later: a link made with the new provider in between stays.
+    const linked = await person(`twicelinked${n}`, ['STAFF']);
+    expect((await put(`twice-${n}`)).status).toBe(200);
+    expect((await account(linked)).ssoSubject).not.toBeNull();
+    if (old) await person(`twicedel${n}`, ['HR_ADMIN']);
+    const removals = () => owner.auditLog.count({ where: { tenantId: t.tenant.id, action: 'sso.remove' } });
+    const removed = await removals();
+    expect(await together(remove, remove)).toEqual([204, 204]);
+    expect([await provider(), await removals()]).toEqual([null, removed + 1]);
+    expect((await put(CLIENT)).status).toBe(200);
+  });
+
+  it('isn’t saved when who asked for it has lost the right to meanwhile, but is when the clearing reset them', async () => {
+    const lost = [
+      ['inactive', { status: 'INACTIVE' }, [401, 'ACCOUNT_INACTIVE']],
+      ['restricted', { processingRestrictedAt: new Date() }, [401, 'ACCOUNT_INACTIVE']],
+      ['demoted', { roles: ['STAFF'] }, [403, 'SSO_HR_ONLY']],
+    ] as const;
+    for (const [name, data, answer] of lost) {
+      for (const which of ['put', 'remove'] as const) {
+        const requester = await person(`${name}${which}`, ['HR_ADMIN'], { linked: false });
+        const old = await person(`${name}${which}old`, ['HR_ADMIN']);
+        const staff = await person(`${name}${which}staff`, ['STAFF']);
+        const c = await change(requester);
+        const before = await provider();
+        // Held up in the clearing, at the old link's holder; the requester loses the right there.
+        const r = await duringEnding(old, () => (which === 'put' ? c.put('too-late') : c.remove()), () => owner.user.update({ where: { id: requester.id }, data: data as never }));
+        expect([name, which, r]).toEqual([name, which, answer]);
+        expect(await provider()).toEqual(before);
+        expect([await resets(old), (await account(staff)).ssoSubject]).toEqual([1, `${issuer}|${staff.name}`]);
+      }
+    }
+    const reset = await person('askerreset', ['HR_ADMIN']);
+    const { put } = await change(reset);
+    expect((await put('asker-reset')).status).toBe(200);
+    expect([(await account(reset)).ssoSubject, await resets(reset)]).toEqual([null, 1]);
+    expect((await (await change({ id: (await owner.user.findFirstOrThrow({ where: { email: email('boss') } })).id, name: 'boss' })).put(CLIENT)).status).toBe(200);
   });
 });
 
