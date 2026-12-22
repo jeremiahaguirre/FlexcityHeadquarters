@@ -32,7 +32,8 @@ export default function LessonsPage() {
   const [waiting, setWaiting] = useState(0);
   const [, force] = useState(0);
   // Supervisors and planners also see every class's sessions (not only the ones they teach), any two weeks.
-  const { can } = useSession();
+  const { can, me } = useSession();
+  const userId = me!.id;
   const manager = can('schedule.write');
   const [view, setView] = useState<'mine' | 'all'>('mine');
   const [allFrom, setAllFrom] = useState(() => plusDays(todayIso(), -7));
@@ -45,7 +46,7 @@ export default function LessonsPage() {
       } catch {
         setSessions([]);
       }
-      setWaiting(await syncQueue());
+      setWaiting(await syncQueue(userId));
       return;
     }
     const from = plusDays(todayIso(), -1);
@@ -59,12 +60,12 @@ export default function LessonsPage() {
       setSessions(c?.sessions ?? []);
       setOfflineSince(c?.savedAt ?? new Date().toISOString());
     }
-    setWaiting(await syncQueue());
+    setWaiting(await syncQueue(userId));
   }, [view, allFrom]);
 
   useEffect(() => {
     void load();
-    const online = () => void syncQueue().then(setWaiting);
+    const online = () => void syncQueue(userId).then(setWaiting);
     window.addEventListener('online', online);
     const id = setInterval(online, 30_000);
     return () => {
@@ -74,14 +75,14 @@ export default function LessonsPage() {
   }, [load]);
 
   const mark = async (sessionDate: string, enrollmentId: string, status: Status) => {
-    enqueue({ enrollmentId, sessionDate, status });
+    enqueue(userId, { enrollmentId, sessionDate, status });
     force((n) => n + 1);
-    setWaiting(queued().length);
-    setWaiting(await syncQueue());
+    setWaiting(queued(userId).length);
+    setWaiting(await syncQueue(userId));
   };
 
   const statusFor = (s: Session, enrollmentId: string, server: Status | null) =>
-    queued().find((q) => q.enrollmentId === enrollmentId && q.sessionDate === s.sessionDate)?.status ?? server;
+    queued(userId).find((q) => q.enrollmentId === enrollmentId && q.sessionDate === s.sessionDate)?.status ?? server;
 
   return (
     <>

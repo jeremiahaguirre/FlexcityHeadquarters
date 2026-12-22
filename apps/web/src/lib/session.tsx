@@ -93,8 +93,10 @@ export function SessionProvider({ children, fallback }: { children: ReactNode; f
   // device keeps its notifications and quick punch: only signing out by hand gives those up.
   useEffect(() => {
     const over = (e: Event) => {
-      const why = (e as CustomEvent<string | null>).detail;
+      // Several requests can hear it at once; the first one carries the reason.
+      if (leaving.current) return;
       leaving.current = true;
+      const why = (e as CustomEvent<string | null>).detail;
       void clearCached();
       router.replace(`/login?next=${encodeURIComponent(pathname)}${why ? `&ended=${why}` : ''}`);
     };
@@ -124,7 +126,7 @@ export function SessionProvider({ children, fallback }: { children: ReactNode; f
   return (
     <Ctx.Provider value={value}>
       {me ? children : fallback}
-      {me && !me.support ? <SessionTimeout onSignOut={value.signOut} /> : null}
+      {me && !me.support ? <SessionTimeout /> : null}
     </Ctx.Provider>
   );
 }

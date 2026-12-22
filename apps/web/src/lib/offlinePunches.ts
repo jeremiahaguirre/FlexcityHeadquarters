@@ -80,6 +80,26 @@ export function clearPunches(userId: string) {
   write(userId, []);
 }
 
+/**
+ * A live tap: sent now, or kept on this phone to go later. Kept when there's no connection, when
+ * earlier punches wait (they go first), and when the API couldn't take it, which includes a sign-in
+ * that ended by itself in the meantime: the next quick punch or sign-in sends it, with its own time and
+ * id (if the first try did arrive, the re-send is recognized). A refusal is thrown, and nothing kept.
+ */
+export async function punchNow<T>(userId: string, p: { clientId: string; kind: PunchKind; occurredAt: string; body?: PunchInBody; place?: string }): Promise<{ sent: T } | { kept: 'later' | 'signedOut' }> {
+  if ((typeof navigator !== 'undefined' && navigator.onLine === false) || waitingCount(userId) > 0) {
+    enqueuePunch(userId, p);
+    return { kept: 'later' };
+  }
+  try {
+    return { sent: await api<T>(`/api/timeclock/${p.kind}`, { method: 'POST', body: { ...p.body, clientId: p.clientId, occurredAt: p.occurredAt, sentAt: new Date().toISOString() } }) };
+  } catch (e) {
+    if (!isTransient(e)) throw e;
+    enqueuePunch(userId, p);
+    return { kept: e instanceof ApiError && e.status === 401 ? 'signedOut' : 'later' };
+  }
+}
+
 /** No connection, or the server couldn't answer: worth trying again later. */
 export function isTransient(e: unknown): boolean {
   if (!(e instanceof ApiError)) return true;

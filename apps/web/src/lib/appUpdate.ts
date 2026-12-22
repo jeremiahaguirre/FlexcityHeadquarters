@@ -206,7 +206,7 @@ export function hasPendingQueue(storage: Storage | null = typeof localStorage ==
         const list = JSON.parse(storage.getItem(k) ?? '[]') as Array<{ state?: string }>;
         if (list.some((p) => p.state === 'waiting')) return true;
       }
-      if (k === 'fh-attendance-queue') {
+      if (k.startsWith('fh-attendance-queue')) {
         const q = JSON.parse(storage.getItem(k) ?? '[]') as unknown;
         if (Array.isArray(q) ? q.length > 0 : q && typeof q === 'object' && Object.keys(q).length > 0) return true;
       }

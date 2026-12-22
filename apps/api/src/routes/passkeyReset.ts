@@ -50,11 +50,11 @@ passkeyResetUseRouter.post(
       const removed = await usePasskeyReset(tx, a, token, sha256);
       const ended = await revokeOtherSessions(tx, a.userId, { raw, authenticatedAt: a.authenticatedAt });
       // Like a confirmed code: enough to set up a first passkey, never the factor itself.
-      await markReauthenticated(tx, a.userId, raw, new Date(), true);
+      const marked = await markReauthenticated(tx, a.userId, raw, new Date(), true);
       const sv = (await tx.user.findUniqueOrThrow({ where: { id: a.userId }, select: { sessionsVersion: true } })).sessionsVersion;
-      return { removed, ended, sv };
+      return { removed, ended, sv, marked };
     });
     await forgetSessions(a.userId);
-    res.json({ removed: out.removed, sessionsEnded: out.ended, accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: true, ...(a.ssoStrength ? { sso: a.ssoStrength } : {}), sid: a.session?.id, sv: out.sv }) });
+    res.json({ removed: out.removed, sessionsEnded: out.ended, accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: true, ...(a.ssoStrength ? { sso: a.ssoStrength } : {}), sid: a.session?.id ?? out.marked, sv: out.sv }) });
   }),
 );

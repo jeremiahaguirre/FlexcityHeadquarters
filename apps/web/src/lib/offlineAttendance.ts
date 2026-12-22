@@ -8,6 +8,8 @@ import { api } from './api';
  * - Each tap is queued locally with its own id and timestamp, then uploaded.
  *   The server treats a re-sent id as already saved and keeps the latest tap,
  *   so retries are always safe.
+ * - The queue is kept per person: someone else signing in on the same phone (after an automatic
+ *   sign-out, for example) never sends, or loses, another instructor's marks.
  */
 export type Status = 'PRESENT' | 'ABSENT' | 'EXCUSED';
 export interface QueuedMark {
@@ -28,7 +30,7 @@ export interface Session {
   roster: Array<{ enrollmentId: string; swimmerName: string; safetyNote: string | null; status: Status | null }>;
 }
 
-const QUEUE = 'fh-attendance-queue';
+const queueKey = (userId: string) => `fh-attendance-queue:${userId}`;
 const CACHE = 'fh-lessons-cache';
 
 function read<T>(key: string, fallback: T): T {
@@ -47,34 +49,35 @@ function write(key: string, value: unknown) {
   }
 }
 
-export const queued = (): QueuedMark[] => read<QueuedMark[]>(QUEUE, []);
+export const queued = (userId: string): QueuedMark[] => read<QueuedMark[]>(queueKey(userId), []);
 export const cachedSessions = (): { savedAt: string; sessions: Session[] } | null => read(CACHE, null);
 export const cacheSessions = (sessions: Session[]) => write(CACHE, { savedAt: new Date().toISOString(), sessions });
 
-export function enqueue(m: Omit<QueuedMark, 'clientId' | 'recordedAt'>): QueuedMark {
+export function enqueue(userId: string, m: Omit<QueuedMark, 'clientId' | 'recordedAt'>): QueuedMark {
   const mark: QueuedMark = { ...m, clientId: `${Date.now().toString(36)}-${crypto.randomUUID()}`, recordedAt: new Date().toISOString() };
   // Only the newest tap per swimmer/session needs to travel.
-  const rest = queued().filter((q) => !(q.enrollmentId === m.enrollmentId && q.sessionDate === m.sessionDate));
-  write(QUEUE, [...rest, mark]);
+  const rest = queued(userId).filter((q) => !(q.enrollmentId === m.enrollmentId && q.sessionDate === m.sessionDate));
+  write(queueKey(userId), [...rest, mark]);
   return mark;
 }
 
-let syncing: Promise<number> | null = null;
+const syncing = new Map<string, Promise<number>>();
 /** Upload the queue. Returns how many marks are still waiting (0 when all synced). */
-export function syncQueue(): Promise<number> {
-  syncing ??= (async () => {
-    const batch = queued();
+export function syncQueue(userId: string): Promise<number> {
+  const running = syncing.get(userId);
+  if (running) return running;
+  const run = (async () => {
+    const batch = queued(userId);
     if (!batch.length) return 0;
     try {
       const r = await api<{ results: Array<{ clientId: string; outcome: string }> }>('/api/lessons/attendance', { method: 'POST', body: batch });
       const done = new Set(r.results.map((x) => x.clientId));
-      write(QUEUE, queued().filter((q) => !done.has(q.clientId)));
+      write(queueKey(userId), queued(userId).filter((q) => !done.has(q.clientId)));
     } catch {
       /* offline or server unreachable: keep everything for the next try */
     }
-    return queued().length;
-  })().finally(() => {
-    syncing = null;
-  });
-  return syncing;
+    return queued(userId).length;
+  })().finally(() => syncing.delete(userId));
+  syncing.set(userId, run);
+  return run;
 }

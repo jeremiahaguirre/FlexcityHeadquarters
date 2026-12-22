@@ -7,21 +7,18 @@ import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { Field, Select } from '@/components/ui/Field';
 import { useToast } from '@/components/ui/Toast';
-import { api } from '@/lib/api';
-import { ApiError } from '@/lib/apiError';
 import { formatTime } from '@/lib/format';
 import {
-  type PunchInBody,
   type QueuedPunch,
   QUEUE_EVENT,
   deviceLocalIso,
   dismissPunch,
   effectiveOpen,
-  enqueuePunch,
   newPunchId,
   nextRetryAt,
   queuedPunches,
   syncPunches,
+  punchNow,
   waitingCount,
 } from '@/lib/offlinePunches';
 import { useSession } from '@/lib/session';
@@ -161,55 +158,42 @@ export function PunchProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(id);
   }, [userId, waiting, queue]);
 
-  /** Keep a tap on the phone; say so calmly. */
-  const keep = useCallback(
-    (p: { clientId: string; kind: 'in' | 'out'; occurredAt: string; body?: PunchInBody; place?: string }) => {
-      if (!userId) return;
-      enqueuePunch(userId, p);
-      toast(t(p.kind === 'in' ? 'timeclock.offline.savedIn' : 'timeclock.offline.savedOut'), 'info');
+  /** Send a tap, or keep it on the phone and say so calmly. Null when it was kept. */
+  const send = useCallback(
+    async <T,>(p: Parameters<typeof punchNow>[1]): Promise<{ sent: T } | null> => {
+      if (!userId) return null;
+      const r = await punchNow<T>(userId, p);
       setVersion((v) => v + 1);
+      if ('sent' in r) return r;
+      const saved = p.kind === 'in' ? 'savedIn' : 'savedOut';
+      toast(t(`timeclock.offline.${r.kept === 'signedOut' ? `${saved}SignedOut` : saved}`), 'info');
+      return null;
     },
     [userId, t, toast],
   );
-  /** Send live unless there's no connection or earlier punches are still waiting (they go first). */
-  const mustQueue = () => navigator.onLine === false || (!!userId && waitingCount(userId) > 0);
-  // CLIENT_OUTDATED: kept on the phone; the app refreshes and the new build sends it.
-  const unreachable = (e: unknown) => !(e instanceof ApiError) || e.status >= 500 || e.code === 'CLIENT_OUTDATED';
   // A punch on its way: no refresh for a new version until it's done (lib/appUpdate.ts).
   useEffect(() => setUpdateBusy('punch', busy !== null || sending), [busy, sending]);
 
   const clockInFor = useCallback(
     async (body: { facilityId: string; shiftId?: string; positionId?: string }) => {
       setBusy('in');
-      const occurredAt = new Date().toISOString();
-      const clientId = newPunchId();
+      const tap = { clientId: newPunchId(), kind: 'in' as const, occurredAt: new Date().toISOString() };
       const place = facilities.data?.find((f) => f.id === body.facilityId)?.name ?? shifts.data?.find((s) => s.id === body.shiftId)?.facility.name;
-      let full: PunchInBody = { ...body, location: null };
       try {
         // The location fix is taken now, at the tap, even when the punch is sent later.
-        full = { ...body, location: await locate() };
-        if (mustQueue()) {
-          keep({ clientId, kind: 'in', occurredAt, body: full, place });
-          setAsking(false);
-          return;
-        }
-        const r = await api<{ locationStatus: string }>('/api/timeclock/in', { method: 'POST', body: { ...full, clientId, occurredAt, sentAt: new Date().toISOString() } });
-        toast(t(`timeclock.location.${r.locationStatus}`), r.locationStatus === 'VERIFIED' ? 'ok' : 'info');
+        const r = await send<{ locationStatus: string }>({ ...tap, body: { ...body, location: await locate() }, place });
         setAsking(false);
-        setVersion((v) => v + 1);
+        if (!r) return;
+        toast(t(`timeclock.location.${r.sent.locationStatus}`), r.sent.locationStatus === 'VERIFIED' ? 'ok' : 'info');
         await open.reload();
       } catch (e) {
-        if (unreachable(e)) {
-          // Same id: if the first try did reach the server, the re-send is recognised.
-          keep({ clientId, kind: 'in', occurredAt, body: full, place });
-          setAsking(false);
-        } else toast(errorText(t, e), 'warn');
+        toast(errorText(t, e), 'warn');
       } finally {
         setBusy(null);
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [open, t, toast, keep, facilities.data, shifts.data, userId],
+    [open, t, toast, send, facilities.data, shifts.data],
   );
 
   const clockInNow = useCallback(async () => {
@@ -224,22 +208,17 @@ export function PunchProvider({ children }: { children: ReactNode }) {
 
   const clockOut = useCallback(async () => {
     setBusy('out');
-    const occurredAt = new Date().toISOString();
-    const clientId = newPunchId();
     try {
-      if (mustQueue()) return keep({ clientId, kind: 'out', occurredAt });
-      await api('/api/timeclock/out', { method: 'POST', body: { clientId, occurredAt, sentAt: new Date().toISOString() } });
+      if (!(await send({ clientId: newPunchId(), kind: 'out', occurredAt: new Date().toISOString() }))) return;
       toast(t('timeclock.clockedOut'), 'ok');
-      setVersion((v) => v + 1);
       await open.reload();
     } catch (e) {
-      if (unreachable(e)) keep({ clientId, kind: 'out', occurredAt });
-      else toast(errorText(t, e), 'warn');
+      toast(errorText(t, e), 'warn');
     } finally {
       setBusy(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, t, toast, keep, userId]);
+  }, [open, t, toast, send]);
 
   // On the clock once waiting punches count (a clock-in saved offline shows straight away).
   const eff = effectiveOpen(open.data ?? null, queue);
