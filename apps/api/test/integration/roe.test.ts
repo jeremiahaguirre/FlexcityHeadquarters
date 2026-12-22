@@ -24,18 +24,24 @@ const as = () => ({
     res.on('end', () => cb(null, s));
   }),
 });
-type Figures = { periods: Array<{ periodStart: string; periodEnd: string; insurableEarnings: number; hours: number }>; totalInsurableHours: number; totalInsurableEarnings: number; firstDay: string; lastPaidDay: string; problem: string | null; lengthChanged: boolean };
+type Figures = { periods: Array<{ periodStart: string; periodEnd: string; insurableEarnings: number; hours: number }>; totalInsurableHours: number; totalInsurableEarnings: number; firstDay: string; lastPaidDay: string; problem: string | null; lengthChanged: boolean; earlierUnknown: boolean };
 const plus = (d: string, n: number) => new Date(Date.parse(d) + n * 86_400_000).toISOString().slice(0, 10);
 const amounts = (xml: string) => [...xml.matchAll(/<PP nbr="(\d+)"><AMT>([\d.]+)<\/AMT><\/PP>/g)].map((m) => [Number(m[1]), Number(m[2])]);
 const tag = (xml: string, name: string) => new RegExp(`<${name}>([^<]*)</${name}>`).exec(xml)?.[1];
 
+/** Why the file is refused; null when it's made. */
+async function code(body: object = {}): Promise<string | null> {
+  const r = await as().file(body);
+  return r.status === 200 ? null : (JSON.parse(r.body as string) as { code: string }).code;
+}
+
 /** An approved run; `pay` is what the person got in it (null: the run didn't pay them). */
-async function run(periodStart: string, weeks: number, pay: { hours: number; insurable: number } | null, more: { kind?: string; departmentId?: string; status?: 'DRAFT' | 'APPROVED' } = {}) {
+async function run(periodStart: string, weeks: number, pay: { hours: number; insurable: number } | null, { code = 'REGULAR', ...more }: { kind?: string; departmentId?: string; status?: 'DRAFT' | 'APPROVED'; code?: string } = {}) {
   const payDate = new Date(plus(periodStart, weeks * 7 + 5));
   const r = await owner.payRun.create({ data: { tenantId: t.tenant.id, periodStart: new Date(periodStart), periodEnd: new Date(plus(periodStart, weeks * 7 - 1)), payDate, periodsPerYear: 26, status: 'APPROVED', preparedById: t.users[1]!.id, ...more } });
   if (!pay) return;
   const zero = { totalDeductions: 0, net: pay.insurable, employerCpp: 0, employerEi: 0, ytd: {} };
-  await owner.payStatement.create({ data: { tenantId: t.tenant.id, payRunId: r.id, userId: person, province: 'BC', year: payDate.getUTCFullYear(), payDate, hours: pay.hours, gross: pay.insurable, earnings: pay.hours ? [{ code: 'REGULAR', hours: pay.hours, rate: 25, amount: pay.insurable }] : [], deductions: { insurable: pay.insurable }, ...zero } });
+  await owner.payStatement.create({ data: { tenantId: t.tenant.id, payRunId: r.id, userId: person, province: 'BC', year: payDate.getUTCFullYear(), payDate, hours: pay.hours, gross: pay.insurable, earnings: pay.hours ? [{ code, hours: pay.hours, rate: 25, amount: pay.insurable }] : [], deductions: { insurable: pay.insurable }, ...zero } });
 }
 
 beforeAll(async () => {
@@ -207,6 +213,98 @@ describe('the pay periods on a Record of Employment', () => {
     await run(start, weeks, { hours: 8, insurable: 200 });
     const refused = await as().file();
     expect([refused.status, JSON.parse(refused.body as string).code]).toEqual([400, 'ROE_PERIODS_IRREGULAR']);
+  });
+
+  it.each([['blank', {}], ['typed', { lastDay: '2024-01-26' }]])('leave approved after someone left isn’t a return, and isn’t dropped: made by hand (last day %s)', async (_, body) => {
+    await run('2024-01-01', 2, { hours: 40, insurable: 1000 });
+    await run('2024-01-15', 2, { hours: 40, insurable: 1000 });
+    await owner.offboarding.create({ data: { tenantId: t.tenant.id, userId: person, lastDay: new Date('2024-01-26'), reason: 'END_OF_SEASON', checklist: [], createdById: t.users[1]!.id, completedAt: new Date('2024-01-27') } });
+    await owner.user.update({ where: { id: person }, data: { status: 'TERMINATED' } });
+    try {
+      expect(tag((await as().file(body)).body, 'B11')).toBe('2024-01-26');
+      await run('2024-01-29', 2, { hours: 8, insurable: 212 }, { code: 'LEAVE_PAY' });
+      expect(await as().figures()).toMatchObject({ lastPaidDay: '2024-01-28', problem: 'ROE_PAY_UNMATCHED' });
+      expect(await code(body)).toBe('ROE_PAY_UNMATCHED');
+    } finally {
+      await owner.user.update({ where: { id: person }, data: { status: 'ACTIVE' } });
+    }
+  });
+
+  it('a completed departure is dropped once the person is active again, before any new pay', async () => {
+    await run('2024-01-01', 2, { hours: 40, insurable: 1000 });
+    await run('2024-01-15', 2, { hours: 40, insurable: 1000 });
+    const off = await owner.offboarding.create({ data: { tenantId: t.tenant.id, userId: person, lastDay: new Date('2024-01-12'), reason: 'END_OF_SEASON', checklist: [], createdById: t.users[1]!.id } });
+    await owner.payStatement.deleteMany({ where: { tenantId: t.tenant.id, payRun: { periodStart: new Date('2024-01-15') } } });
+    expect(tag((await as().file()).body, 'B11')).toBe('2024-01-12');
+    await owner.offboarding.update({ where: { id: off.id }, data: { completedAt: new Date('2024-01-13') } });
+    expect(tag((await as().file()).body, 'B11')).toBe('2024-01-14');
+  });
+
+  it.each([['no hire date', null], ['a hire date', '2024-01-01']])('go back to a first payment made off-cycle, before the first regular run that paid them (%s)', async (_, hireDate) => {
+    await owner.user.update({ where: { id: person }, data: { hireDate: hireDate && new Date(hireDate) } });
+    await run('2024-01-01', 2, { hours: 32, insurable: 800 }, { kind: 'OFF_CYCLE' });
+    await run('2024-01-29', 2, { hours: 40, insurable: 1000 });
+    const file = await as().file();
+    expect([amounts(file.body), tag(file.body, 'B10'), tag(file.body, 'B15A')]).toEqual([[[1, 1000], [2, 0], [3, 800]], '2024-01-01', '72']);
+  });
+
+  it('aren’t filed while the oldest of them waits, or a payout after the last day does', async () => {
+    const first = { hours: 40, insurable: 1000 };
+    await run('2024-01-01', 2, first, { status: 'DRAFT' });
+    await run('2024-01-15', 2, first);
+    await run('2024-01-29', 2, first);
+    expect([await code(), await code({ lastDay: '2024-02-09' })]).toEqual(['ROE_PAY_WAITING', 'ROE_PAY_WAITING']);
+    await owner.payRun.updateMany({ where: { tenantId: t.tenant.id, status: 'DRAFT' }, data: { status: 'APPROVED' } });
+    expect(await code({ lastDay: '2024-02-09' })).toBeNull();
+    await run('2024-02-12', 2, { hours: 0, insurable: 600 }, { kind: 'OFF_CYCLE', status: 'DRAFT' });
+    expect(await code({ lastDay: '2024-02-09' })).toBe('ROE_PAY_WAITING');
+    await owner.payRun.updateMany({ where: { tenantId: t.tenant.id, status: 'DRAFT' }, data: { status: 'APPROVED' } });
+    expect(amounts((await as().file({ lastDay: '2024-02-09' })).body)).toEqual([[1, 1600], [2, 1000], [3, 1000]]);
+  });
+
+  it('a return whose first run still waits, or a later hire date, ends what counts as a payout', async () => {
+    await run('2024-01-01', 2, { hours: 40, insurable: 1000 });
+    await run('2024-06-03', 2, { hours: 40, insurable: 1000 }, { status: 'DRAFT' });
+    await run('2024-06-17', 2, { hours: 0, insurable: 900 }, { kind: 'OFF_CYCLE' });
+    expect(amounts((await as().file({ lastDay: '2024-01-12' })).body)).toEqual([[1, 1000]]);
+    await owner.payRun.updateMany({ where: { tenantId: t.tenant.id, status: 'DRAFT' }, data: { status: 'VOID' } });
+    expect(amounts((await as().file({ lastDay: '2024-01-12' })).body)).toEqual([[1, 1900]]);
+    await owner.user.update({ where: { id: person }, data: { hireDate: new Date('2024-06-03') } });
+    expect(amounts((await as().file({ lastDay: '2024-01-12' })).body)).toEqual([[1, 1000]]);
+  });
+
+  it('after a change of length: the empty ones of the new length are listed, block 10 is the oldest listed, and pay in between is never lost', async () => {
+    await run('2024-01-01', 2, { hours: 40, insurable: 1000 });
+    for (const d of ['2024-01-15', '2024-01-22']) await run(d, 1, null);
+    await run('2024-01-29', 1, { hours: 20, insurable: 500 });
+    let file = (await as().file()).body as string;
+    expect([amounts(file), tag(file, 'B10')]).toEqual([[[1, 500], [2, 0], [3, 0]], '2024-01-15']);
+    // Paid off-cycle in between: in this record, and never without a word in the one before it.
+    await run('2024-01-22', 1, { hours: 0, insurable: 111 }, { kind: 'OFF_CYCLE' });
+    file = (await as().file()).body as string;
+    expect(amounts(file)).toEqual([[1, 500], [2, 111], [3, 0]]);
+    expect(await code({ lastDay: '2024-01-12' })).toBe('ROE_PAY_UNMATCHED');
+    // No run of the new length until much later: the app can't say when the change was, so the record starts with the pay.
+    await owner.payStatement.deleteMany({ where: { tenantId: t.tenant.id, payRun: { periodStart: { gt: new Date('2024-01-14') } } } });
+    await run('2024-05-06', 1, { hours: 20, insurable: 520 });
+    file = (await as().file()).body as string;
+    expect([amounts(file), tag(file, 'B10')]).toEqual([[[1, 520]], '2024-05-06']);
+  });
+
+  it('that overlap are refused also when the last day is before the second one starts, and so are three weeks', async () => {
+    await run('2024-01-01', 2, { hours: 40, insurable: 1000 });
+    await run('2024-01-08', 2, { hours: 30, insurable: 700 });
+    expect(await code({ lastDay: '2024-01-06' })).toBe('ROE_PERIODS_IRREGULAR');
+    await owner.payRun.deleteMany({ where: { tenantId: t.tenant.id } });
+    await run('2024-01-01', 3, { hours: 40, insurable: 1000 });
+    expect(await code()).toBe('ROE_PERIODS_IRREGULAR');
+  });
+
+  it('the screen says when no run covers the time since the hire date', async () => {
+    await run('2024-01-15', 2, { hours: 40, insurable: 1000 });
+    expect((await as().figures()).earlierUnknown).toBe(true);
+    await owner.user.update({ where: { id: person }, data: { hireDate: new Date('2024-01-15') } });
+    expect((await as().figures()).earlierUnknown).toBe(false);
   });
 
   it('and someone never paid has none', async () => {

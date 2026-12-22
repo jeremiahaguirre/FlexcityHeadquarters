@@ -7,7 +7,7 @@
  */
 import type { Tx } from '../../lib/db.js';
 import { readSettings } from './payRuns.js';
-import { statementHours } from './statementHours.js';
+import { statementHours, workedHours } from './statementHours.js';
 import { type Deductions, hsfRate } from './tax.js';
 import { loadTaxTables } from './taxTables.js';
 
@@ -324,18 +324,19 @@ export async function workforceSkills(tx: Tx, year: number, payroll: number, wsd
 }
 
 /** Why no Record of Employment file can be made from the figures yet (error codes, `errors.<code>` in the app). */
-export type RoeProblem = 'ROE_NO_PAY' | 'ROE_FINAL_PAY_MISSING' | 'ROE_PAY_WAITING' | 'ROE_PERIODS_IRREGULAR';
+export type RoeProblem = 'ROE_NO_PAY' | 'ROE_FINAL_PAY_MISSING' | 'ROE_PERIODS_IRREGULAR' | 'ROE_PAY_WAITING' | 'ROE_PAY_UNMATCHED';
 
 /**
  * The last day of the person's latest departure, if it still stands: not when it was completed and they're
  * active again (as `leavingPeople` in payRuns.ts), nor when a regular run has paid them for work since.
+ * Leave approved late is paid after someone left: that isn't a return.
  */
 export async function lastDayOf(tx: Tx, userId: string): Promise<string | null> {
   const last = await tx.offboarding.findFirst({ where: { userId }, orderBy: [{ lastDay: 'desc' }, { createdAt: 'desc' }], select: { lastDay: true, completedAt: true } });
   if (!last) return null;
   if (last.completedAt && (await tx.user.findUnique({ where: { id: userId }, select: { status: true } }))?.status !== 'TERMINATED') return null;
   const since = await tx.payStatement.findMany({ where: { userId, payRun: { ...PAID, kind: { not: 'OFF_CYCLE' }, periodStart: { gt: last.lastDay } } }, select: { earnings: true, hours: true } });
-  return since.some((s) => statementHours(s.earnings, Number(s.hours)) > 0) ? null : last.lastDay.toISOString().slice(0, 10);
+  return since.some((s) => workedHours(s.earnings, Number(s.hours)) > 0) ? null : last.lastDay.toISOString().slice(0, 10);
 }
 
 /**
@@ -345,13 +346,15 @@ export async function lastDayOf(tx: Tx, userId: string): Promise<string | null> 
  *
  * - Each period is listed once, with everything paid for it. An off-cycle payment counts in the period it starts in.
  * - A period between two paid ones with no pay is listed with nothing. So is one before the first paid one, from the
- *   hire date on, when their payroll was run for it; without a run, what was paid then isn't known here.
+ *   hire date on, when their payroll was run for it; without a run, what was paid then isn't known here
+ *   (`earlierUnknown`).
  * - Pay without hours from after the final period (a vacation payout) counts in the final one, up to the person's
  *   next period of work.
  * - A record holds one type of pay period, so the list stops where the length changed.
  * - Pay from before the hire date is an earlier job's, unless the last day is before it too.
  *
- * `problem` says why the figures can't be filed as they are.
+ * Every payment since the oldest period the record can hold is either in a period or a `problem`, which says why the
+ * figures can't be filed as they are: nothing is left out without a word.
  */
 export async function roeFigures(tx: Tx, userId: string, opts: { lastDay?: string | null } = {}) {
   const lastDay = opts.lastDay ?? null;
@@ -365,24 +368,27 @@ export async function roeFigures(tx: Tx, userId: string, opts: { lastDay?: strin
   ).map((s) => ({
     start: iso(s.payRun.periodStart),
     end: iso(s.payRun.periodEnd),
+    days: between(iso(s.payRun.periodStart), iso(s.payRun.periodEnd)) + 1,
     waiting: s.payRun.status === 'DRAFT',
     regular: s.payRun.kind !== 'OFF_CYCLE',
     departmentId: s.payRun.departmentId,
     earnings: (s.deductions as unknown as Deductions).insurable ?? Number(s.gross),
     hours: statementHours(s.earnings, Number(s.hours)),
+    worked: workedHours(s.earnings, Number(s.hours)) > 0,
   }));
   const hired = hireDate && (lastDay ? lastDay >= iso(hireDate) : statements.some((s) => !s.waiting && s.end >= iso(hireDate))) ? iso(hireDate) : null;
   const mine = statements.filter((s) => !hired || s.end >= hired);
   const paid = mine.filter((s) => !s.waiting);
   // Someone only ever paid off-cycle has no regular periods: theirs are the runs' own.
-  const own = (paid.some((s) => s.regular) ? paid.filter((s) => s.regular) : paid).sort((a, b) => b.start.localeCompare(a.start));
-  const none = { userId, periods: [], totalInsurableEarnings: 0, totalInsurableHours: 0, firstDay: null, lastPaidDay: null, employedFrom: null, lengthChanged: false, problem: 'ROE_NO_PAY' as RoeProblem | null };
+  const regular = paid.some((s) => s.regular);
+  const own = (regular ? paid.filter((s) => s.regular) : paid).sort((a, b) => b.start.localeCompare(a.start));
+  const none = { userId, periods: [], totalInsurableEarnings: 0, totalInsurableHours: 0, firstDay: null, lastPaidDay: null, employedFrom: null, lengthChanged: false, earlierUnknown: false, problem: (mine.length ? 'ROE_PAY_WAITING' : 'ROE_NO_PAY') as RoeProblem | null };
   if (!own.length) return none;
   let problem: RoeProblem | null = null;
 
   // The final period, on the calendar of the latest one that paid them up to the last day.
   const latest = (lastDay ? own.find((s) => s.start <= lastDay) : undefined) ?? own[0]!;
-  const days = between(latest.start, latest.end) + 1;
+  const days = latest.days;
   // Their payroll: runs for everyone, or for a department that has paid them.
   const departments = [...new Set(own.flatMap((s) => s.departmentId ?? []))];
   const wasRun = async (start: string) =>
@@ -395,15 +401,16 @@ export async function roeFigures(tx: Tx, userId: string, opts: { lastDay?: strin
     else problem = 'ROE_FINAL_PAY_MISSING';
   }
   const finalEnd = plus(finalStart, days - 1);
+  // The file's types of pay period (block 6) are one, two or four weeks.
+  if (![7, 14, 28].includes(days)) problem ??= 'ROE_PERIODS_IRREGULAR';
 
   // How far back: 53 weeks, a change of the periods' length, or the first period known.
-  const max = Math.ceil((53 * 7) / days);
-  let oldest = plus(finalStart, -(max - 1) * days);
+  let oldest = plus(finalStart, -(Math.ceil((53 * 7) / days) - 1) * days);
   let lengthChanged = false;
   let first = finalStart;
-  for (const s of own.filter((x) => x.start <= finalStart && x.end >= oldest)) {
-    if (between(s.start, s.end) + 1 === days && between(s.start, finalStart) % days === 0) first = s.start;
-    else if (between(s.start, s.end) + 1 !== days && s.end < first) {
+  for (const s of own.filter((x) => x.start <= finalEnd && x.end >= oldest)) {
+    if (s.days === days && s.start <= finalStart && between(s.start, finalStart) % days === 0) first = s.start;
+    else if (regular && s.days !== days && s.end < first) {
       lengthChanged = true;
       oldest = plus(s.end, 1);
       break;
@@ -413,22 +420,36 @@ export async function roeFigures(tx: Tx, userId: string, opts: { lastDay?: strin
       break;
     }
   }
-  if (hired && !lengthChanged) {
-    for (let start = plus(first, -days); start >= oldest && plus(start, days - 1) >= hired && (await wasRun(start)); start = plus(start, -days)) first = start;
+  // An off-cycle payment from before the first regular one: back to the period it starts in.
+  for (const s of paid.filter((x) => x.start >= oldest && x.start < first)) {
+    const start = plus(finalStart, -Math.ceil(between(s.start, finalStart) / days) * days);
+    if (start >= oldest && start < first) first = start;
+  }
+  if (hired || lengthChanged) {
+    for (let start = plus(first, -days); start >= oldest && (!hired || plus(start, days - 1) >= hired) && (await wasRun(start)); start = plus(start, -days)) first = start;
   }
   const listed = Array.from({ length: between(first, finalStart) / days + 1 }, (_, i) => {
     const start = plus(finalStart, -i * days);
     return { start, end: plus(start, days - 1), earnings: 0, hours: 0 };
   });
 
-  const back = paid.filter((s) => s.start > finalEnd && s.hours > 0).map((s) => s.start).sort()[0];
-  for (const s of paid) {
-    const into = s.start > finalEnd ? (s.hours === 0 && (!back || s.start < back) ? listed[0] : undefined) : listed.find((p) => p.start <= s.start && p.end >= s.start);
-    if (!into) continue;
-    into.earnings += s.earnings;
-    into.hours += s.hours;
+  // Back at work after the last day: pay from then on is for another record.
+  const next = lastDay ? mine.filter((s) => s.start > finalEnd && s.regular && s.worked).sort((a, b) => a.start.localeCompare(b.start))[0] : undefined;
+  const rehired = lastDay && hireDate && iso(hireDate) > finalEnd ? iso(hireDate) : null;
+  const until = [next?.start, rehired].filter((d) => d != null).sort()[0];
+  const covered = mine.filter((x) => x.start >= oldest && (x.start <= finalEnd || !until || x.start < until));
+  if (covered.some((s) => s.waiting)) problem ??= 'ROE_PAY_WAITING';
+  for (const s of covered.filter((x) => !x.waiting)) {
+    // A payout has no hours. With hours (leave approved late), it belongs to days this can't tell; and when the
+    // periods' length changes next, a payment in between can be either record's.
+    const payout = s.start > finalEnd && s.hours === 0 && (!next || next.days === days);
+    const into = payout ? listed[0] : listed.find((p) => p.start <= s.start && p.end >= s.start);
+    if (!into) problem ??= 'ROE_PAY_UNMATCHED';
+    else {
+      into.earnings += s.earnings;
+      into.hours += s.hours;
+    }
   }
-  if (mine.some((s) => s.waiting && s.end >= first && (!lastDay || s.start <= finalEnd))) problem ??= 'ROE_PAY_WAITING';
   return {
     userId,
     periods: listed.map((p) => ({ periodStart: p.start, periodEnd: p.end, insurableEarnings: r2(p.earnings), hours: r2(p.hours) })),
@@ -436,9 +457,11 @@ export async function roeFigures(tx: Tx, userId: string, opts: { lastDay?: strin
     totalInsurableHours: r2(listed.reduce((a, p) => a + p.hours, 0)),
     firstDay: first as string | null,
     lastPaidDay: finalEnd as string | null,
-    /** Block 10: the hire date, or the first day after the periods' length changed. */
-    employedFrom: (lengthChanged ? oldest : (hired ?? first)) as string | null,
+    /** Block 10: the hire date, or the first period of the new length after a change. */
+    employedFrom: (lengthChanged ? first : (hired ?? first)) as string | null,
     lengthChanged,
+    /** Periods the record should hold, from the hire date on, that no pay run here covers. */
+    earlierUnknown: !lengthChanged && first > oldest && !!hired && hired < first,
     problem,
   };
 }

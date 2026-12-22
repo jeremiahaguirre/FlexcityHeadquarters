@@ -20,7 +20,7 @@ interface Rl1Slip { userId: string; name: string; sin: string | null; boxA: numb
 interface Rl1 { year: number; slips: Rl1Slip[]; summary: { slips: number; boxA: number; boxBA: number; boxE: number; boxH: number; employerQpp: number; employerQpip: number; missingSin: string[]; contributions?: ({ sector: string; payroll: number; hsfRate: number; hsf: number; cnt: number } & Skills) | null }; employer: { name: string; quebecNumber: string | null } }
 interface Slip { userId: string; name: string; sin: string | null; province: string; box14EmploymentIncome: number; box16Cpp: number; box16aCpp2: number; box17Qpp?: number; box55Ppip?: number; box18Ei: number; box22IncomeTax: number; box24EiInsurable: number; box26CppPensionable: number }
 interface T4 { year: number; slips: Slip[]; summary: { slips: number; box14: number; box16: number; box16a: number; box18: number; box19EmployerEi: number; box22: number; box27EmployerCpp: number; missingSin: string[] }; employer: { name: string; businessNumber: string | null } }
-interface Roe { periods: Array<{ periodStart: string; periodEnd: string; insurableEarnings: number; hours: number }>; totalInsurableEarnings: number; totalInsurableHours: number; firstDay: string | null; lastPaidDay: string | null; employedFrom?: string | null; lengthChanged?: boolean; problem?: string | null }
+interface Roe { periods: Array<{ periodStart: string; periodEnd: string; insurableEarnings: number; hours: number }>; totalInsurableEarnings: number; totalInsurableHours: number; firstDay: string | null; lastPaidDay: string | null; employedFrom?: string | null; lengthChanged?: boolean; earlierUnknown?: boolean; problem?: string | null }
 
 /** Remittances to CRA (and Revenu Québec), T4 and RL-1 slips, and Record of Employment figures. */
 export function PayDocuments() {
@@ -200,6 +200,7 @@ export function PayDocuments() {
               <ul className="divide-y divide-line">{roe.data.periods.map((p) => <li key={p.periodStart} className="flex justify-between py-1.5"><span>{formatDate(p.periodStart, lng)} – {formatDate(p.periodEnd, lng)}</span><span>{p.hours} h · {money(p.insurableEarnings)}</span></li>)}</ul>
               {roe.data.problem ? <p className="rounded-xl bg-warn/10 px-3 py-2" role="alert">{t(`errors.${roe.data.problem}`)}</p> : null}
               {roe.data.lengthChanged && roe.data.employedFrom ? <p className="rounded-xl bg-warn/10 px-3 py-2">{t('payroll.roeLengthChanged', { date: formatDate(roe.data.employedFrom, lng, 'dated') })}</p> : null}
+              {roe.data.earlierUnknown && roe.data.firstDay ? <p className="rounded-xl bg-warn/10 px-3 py-2">{t('payroll.roeEarlierUnknown', { date: formatDate(roe.data.firstDay, lng, 'dated') })}</p> : null}
               {roe.data.periods.length ? (
                 <form className="mt-2 grid gap-3 border-t border-line pt-4" onSubmit={roeFile}>
                   <p className="text-body-strong">{t('payroll.filing.roeTitle')}</p>

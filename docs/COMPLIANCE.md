@@ -53,9 +53,12 @@ How the app applies them:
   back from the one that holds the last day paid, each once, with 0.00 where nothing was paid. Pay without hours after
   the final period, up to the next period of work, is added to it. Periods before the first pay in the app are listed
   only from the hire date and only where their payroll was run. When the length of the periods changed, the record
-  starts after the change (block 10). No file is made while pay for these periods waits for approval, while no approved
-  regular run covers the last day, or when the person's periods overlap or don't follow one another.
-- **ROE, by hand in ROE Web:** the app doesn't know about an earlier ROE, so when one was made since the hire date, HR
+  starts after the change, at the first period of the new length (block 10). No file is made while pay it should hold
+  waits for approval, while no approved regular run covers the last day, when the person's periods overlap, don't
+  follow one another or aren't one, two or four weeks long, or when some approved pay belongs to no period for sure
+  (leave approved late and paid after the last day; a payout between two lengths of period).
+- **ROE, by hand in ROE Web:** when no run here covers the time from the hire date to the first period listed, the
+  screen says so and HR adds those periods. The app doesn't know about an earlier ROE, so when one was made since the hire date, HR
   takes out the periods and hours it covered and sets block 10 to the first day worked after it. A vacation payout
   added to the final period must also be entered in block 17A.
 - **Statement and ROE hours.** Shift-premium, change-premium, standby, vacation and holiday-pay lines add no hours (before this, shift-premium hours were added to statement hours, inflating ROE insurable hours; gross, deductions, T4/RL-1 amounts and exports were unaffected). ROEs read each statement's hours from its earnings lines, so statements made before the fix are read correctly. Call-in and call-back top-up hours are counted.

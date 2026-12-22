@@ -790,14 +790,15 @@ payrollRouter.get(
   }),
 );
 
-/** A Record of Employment as ROE Web XML, for uploading to ROE Web. Contains the full SIN: passkey and audit. */
 const ROE_PROBLEMS: Record<RoeProblem, string> = {
   ROE_NO_PAY: 'This person has no approved pay for a Record of Employment.',
   ROE_FINAL_PAY_MISSING: 'No approved regular pay run covers the last day paid. Approve that pay run first, or correct the day.',
   ROE_PAY_WAITING: 'Some of this person’s pay for these periods is in a pay run that isn’t approved yet. Approve or void it first.',
-  ROE_PERIODS_IRREGULAR: 'This person’s pay periods overlap or don’t follow one another, so their Record of Employment has to be made by hand in ROE Web.',
+  ROE_PERIODS_IRREGULAR: 'This person’s pay periods overlap, don’t follow one another, or aren’t one, two or four weeks long, so their Record of Employment has to be made by hand in ROE Web.',
+  ROE_PAY_UNMATCHED: 'Some approved pay, such as leave paid after the last day, can’t be matched to a pay period, so this Record of Employment has to be made by hand in ROE Web.',
 };
 
+/** A Record of Employment as ROE Web XML, for uploading to ROE Web. Contains the full SIN: passkey and audit. */
 payrollRouter.post(
   '/payroll/roe/:userId/xml',
   requirePermission('payroll.export'),
