@@ -1,7 +1,7 @@
 /** Changes to the whole organization that need a second person (services/approvals). */
-import { type RequestHandler, Router } from 'express';
+import { Router } from 'express';
 import { z } from 'zod';
-import { authOf, holdsForWholeOrganization, requirePermission, requireRecentAuth, requireWholeOrganization } from '../auth/middleware.js';
+import { type AuthContext, authOf, holdsForWholeOrganization, requirePermission, requireRecentAuth, requireWholeOrganization } from '../auth/middleware.js';
 import { withTenant } from '../lib/db.js';
 import { HttpError, forbidden, invalid } from '../lib/errors.js';
 import { approvalsFor, cancelApproval, decideApproval, requestApproval } from '../services/approvals/approvals.js';
@@ -11,12 +11,11 @@ import { h } from './context.js';
 export const approvalsRouter = Router();
 const uuid = z.string().uuid();
 
-/** Asking and deciding are done with a passkey, in person: never by an FH support visit. */
-const inPerson: RequestHandler = (req, _res, next) => {
-  const a = authOf(req);
-  if (a.support) return next(forbidden('Only the organization’s own people can do this.'));
-  next(a.mfa ? undefined : new HttpError(403, 'PASSKEY_REQUIRED', 'Sign in with your passkey to continue.'));
-};
+/** Asking and deciding are done with a passkey (or the city's single sign-on), in person: never with an email or text code, nor by an FH support visit. */
+function assertInPerson(a: AuthContext) {
+  if (a.support) throw forbidden('Only the organization’s own people can do this.');
+  if (!a.passkey) throw new HttpError(403, 'PASSKEY_REQUIRED', 'Sign in with your passkey to continue.');
+}
 
 approvalsRouter.get(
   '/second-approvals',
@@ -29,10 +28,10 @@ approvalsRouter.get(
 
 approvalsRouter.post(
   '/second-approvals/:id/decision',
-  inPerson,
   requireRecentAuth,
   h(async (req, res) => {
     const a = authOf(req);
+    assertInPerson(a);
     const b = z.object({ approve: z.boolean(), note: z.string().trim().max(300).nullable().optional() }).parse(req.body);
     const r = await withTenant(a.tenantId, (tx) => decideApproval(tx, a, uuid.parse(req.params.id), b.approve, b.note || null));
     res.json({ id: r.id, status: r.status });
@@ -54,10 +53,10 @@ approvalsRouter.put(
   '/second-approvals/approver',
   requirePermission('tenant.configure'),
   requireWholeOrganization('tenant.configure'),
-  inPerson,
   requireRecentAuth,
   h(async (req, res) => {
     const a = authOf(req);
+    assertInPerson(a);
     const { userId } = z.object({ userId: uuid.nullable() }).parse(req.body);
     if (userId === a.userId) throw invalid('APPROVER_IS_YOU', 'Choose someone other than yourself.');
     const r = await withTenant(a.tenantId, async (tx) => {

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { resetLimits } from '../../src/auth/rateLimit.js';
 import { epochSeconds, hashPassword, signAccessToken } from '../../src/auth/tokens.js';
+import { forgetFeatures } from '../../src/services/platform/features.js';
 import { forgetSessions } from '../../src/services/people/customRoles.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
@@ -13,10 +14,10 @@ const SUB = 'twopeople';
 let t: Awaited<ReturnType<typeof seedTenant>>;
 const id: Record<string, string> = {};
 
-type Opts = { mfa?: boolean; aat?: number };
+type Opts = { mfa?: boolean; pk?: boolean; aat?: number };
 async function as(name: string, o: Opts = {}) {
   const u = await owner.user.findUniqueOrThrow({ where: { id: id[name]! } });
-  const token = await signAccessToken({ sub: u.id, tid: t.tenant.id, roles: u.roles, aat: o.aat ?? epochSeconds(), mfa: o.mfa ?? true, sv: u.sessionsVersion });
+  const token = await signAccessToken({ sub: u.id, tid: t.tenant.id, roles: u.roles, aat: o.aat ?? epochSeconds(), mfa: o.mfa ?? true, pk: o.pk ?? o.mfa ?? true, sv: u.sessionsVersion });
   const call = (m: 'get' | 'post' | 'put' | 'delete', p: string) => request(server)[m](p).set('x-tenant-subdomain', SUB).auth(token, { type: 'bearer' });
   return { get: (p: string) => call('get', p), post: (p: string, b: object) => call('post', p).send(b), put: (p: string, b: object) => call('put', p).send(b), del: (p: string) => call('delete', p) };
 }
@@ -92,6 +93,17 @@ describe('switching off two-person approval of pay runs (D-7)', () => {
   it('the approver needs a passkey and a recent sign-in', async () => {
     const r = (await switchOff()).body.approval.id as string;
     expect((await decide('hr2', r, true, { mfa: false })).body.code).toBe('PASSKEY_REQUIRED');
+    // An email or text code isn't one, even where the organization doesn't require passkeys.
+    await owner.tenant.update({ where: { id: t.tenant.id }, data: { passkeysRequired: false, mfaRoles: [] } });
+    await forgetSessions(id.hr2!);
+    forgetFeatures(t.tenant.id);
+    try {
+      expect((await decide('hr2', r, true, { pk: false })).body.code).toBe('PASSKEY_REQUIRED');
+    } finally {
+      await owner.tenant.update({ where: { id: t.tenant.id }, data: { passkeysRequired: true } });
+      await forgetSessions(id.hr2!);
+      forgetFeatures(t.tenant.id);
+    }
     expect((await decide('hr2', r, true, { aat: epochSeconds() - 3600 })).body.code).toBe('STEP_UP_REQUIRED');
     expect((await twoPerson()).twoPersonApproval).toBeUndefined();
   });
@@ -102,7 +114,7 @@ describe('switching off two-person approval of pay runs (D-7)', () => {
     expect((await (await as('guard')).get('/api/second-approvals')).body).toMatchObject({ requests: [], canName: false });
     const other = await seedTenant(`${SUB}2`, 0);
     const hr = await owner.user.create({ data: { tenantId: other.tenant.id, roles: ['HR_ADMIN'], employmentStatus: 'FULL_TIME', firstName: 'Else', lastName: 'Where', email: `hr@${SUB}2.test` } });
-    const token = await signAccessToken({ sub: hr.id, tid: other.tenant.id, roles: ['HR_ADMIN'], aat: epochSeconds(), mfa: true });
+    const token = await signAccessToken({ sub: hr.id, tid: other.tenant.id, roles: ['HR_ADMIN'], aat: epochSeconds(), mfa: true, pk: true });
     expect((await request(server).post(`/api/second-approvals/${r}/decision`).set('x-tenant-subdomain', `${SUB}2`).auth(token, { type: 'bearer' }).send({ approve: true })).status).toBe(404);
   });
 
