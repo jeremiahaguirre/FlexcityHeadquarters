@@ -14,15 +14,15 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
 export interface KeyProvider {
   /** Returns the plaintext data key and its wrapped form. */
-  generateDataKey(kekId: string): Promise<{ plaintext: Buffer; wrapped: Buffer }>;
+  generateDataKey(kekId: string): Promise<{ plaintext: Buffer; wrapped: Buffer<ArrayBuffer> }>;
   unwrapDataKey(kekId: string, wrapped: Buffer): Promise<Buffer>;
 }
 
 export interface Sealed {
-  ciphertext: Buffer;
-  iv: Buffer;
-  authTag: Buffer;
-  wrappedDataKey: Buffer;
+  ciphertext: Buffer<ArrayBuffer>;
+  iv: Buffer<ArrayBuffer>;
+  authTag: Buffer<ArrayBuffer>;
+  wrappedDataKey: Buffer<ArrayBuffer>;
   kekId: string;
 }
 
@@ -40,7 +40,7 @@ export async function seal(keys: KeyProvider, kekId: string, plaintext: string, 
 }
 
 /** `aad` binds the ciphertext to its record (e.g. "incident:<tenantId>:<id>") so rows can't be swapped. */
-export async function open(keys: KeyProvider, sealed: Sealed, aad: string): Promise<string> {
+export async function open(keys: KeyProvider, sealed: Record<'ciphertext' | 'iv' | 'authTag' | 'wrappedDataKey', Buffer> & { kekId: string }, aad: string): Promise<string> {
   const dataKey = await keys.unwrapDataKey(sealed.kekId, sealed.wrappedDataKey);
   try {
     const decipher = createDecipheriv('aes-256-gcm', dataKey, sealed.iv);
@@ -76,7 +76,7 @@ export class LocalKeyProvider implements KeyProvider {
     return Buffer.concat([d.update(body), d.final()]);
   }
 
-  private wrap(kekId: string, key: Buffer): Buffer {
+  private wrap(kekId: string, key: Buffer): Buffer<ArrayBuffer> {
     const iv = randomBytes(12);
     const c = createCipheriv('aes-256-gcm', this.kek, iv);
     c.setAAD(Buffer.from(kekId));

@@ -39,7 +39,7 @@
     "openpgp": "6.3.3",
     "pdfkit": "0.21.0",
     "pg": "8.23.1",
-    "ssh2": "1.17.0",
+    "ssh2": "2.0.0",
     "web-push": "4.0.0",
     "zod": "4.6.7"
   },
@@ -56,10 +56,10 @@
     "@types/supertest": "7.2.1",
     "@types/web-push": "3.6.4",
     "prisma": "7.10.1",
-    "sax": "1.6.1",
+    "sax": "2.0.0",
     "supertest": "7.3.2",
     "tsx": "4.23.16",
-    "typescript": "5.7.2",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   },
   "prisma": {
