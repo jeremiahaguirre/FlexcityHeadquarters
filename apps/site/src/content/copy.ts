@@ -433,7 +433,7 @@ const en = {
     ],
     open: 'Open the demo',
     /** The 20-second video ad in the page's banner (beside the motto, home.motto, on wide screens). */
-    ad: {
+    film: {
       label: 'FlexcityHeadquarters in 20 seconds: video with sound and captions',
       captions: 'English',
       sound: 'Play with sound',
@@ -1034,7 +1034,7 @@ const fr: DeepString<Copy> = {
       { id: 'UNION_STEWARD', title: 'Délégué syndical', body: 'Discussions et liste d’ancienneté.' },
     ],
     open: 'Ouvrir la démo',
-    ad: {
+    film: {
       label: 'FlexcityHeadquarters en 20 secondes : vidéo avec son et sous-titres',
       captions: 'Français',
       sound: 'Lire avec le son',
