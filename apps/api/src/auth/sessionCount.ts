@@ -22,7 +22,7 @@ export async function admitSession(s: { tenantId: string; userId: string; id: st
     for (const o of over) await endSessions(tx, { userId: s.userId, id: o.id }, 'replaced');
     await tx.userSession.update({ where: { id: s.id }, data: { admittedAt: new Date(), device: s.device } });
     if (over.length) {
-      await notify(tx, s.tenantId, [{ userId: s.userId, type: 'session_replaced', params: { count: s.limits.sessions }, link: '/profile' }]);
+      await notify(tx, s.tenantId, [{ userId: s.userId, type: 'session_replaced', link: '/profile' }]);
       await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: 'session.replaced', entity: 'User', entityId: s.userId, after: { ended: over.length } });
     }
     return over.map((o) => o.id);
