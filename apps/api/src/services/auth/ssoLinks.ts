@@ -6,50 +6,66 @@
  * they link only from their own recent sign-in with a passkey.
  *
  * This removes, once, the links that rule would have refused, plus those of custom-role
- * administrators (admin-level powers from a custom role). The person links again on their next
- * single sign-on under the current rule. Each removal is audited, and the person and the HR
- * administrators are told. Links the rule allows are kept and stamped, so each runs once.
+ * administrators (admin-level powers from a custom role), and with each link every passkey the person
+ * has, every session and every unused sign-in link (ssoLinkPasskeys.ts). Its first time through an
+ * organization, right after the release, it also resets the administrators whose link from before the
+ * rule is already gone, which the audit log still shows. The person links again under the current rule.
+ * Links the rule allows are kept and stamped, so each runs once.
+ *
+ * It runs with the hourly retention job, whose first round is at the worker's start, and right before
+ * a change of provider empties every link (routes/sso.ts).
  *
  * A link counts as made before the rule when the person's first single sign-on (the audit log's first
  * `auth.sso`, which is when it was linked) came before the rule took effect here (sso_link_rule_since,
- * db/rls.sql), or isn't on record. Clearing a link also ends every session and unused sign-in link
- * the person has, as a password reset does: a session the link opened mustn't outlive it. Nor may a
- * passkey set up from such a session: those are removed too (ssoLinkPasskeys.ts).
+ * db/rls.sql), or isn't on record.
  */
 import type { AccessRole } from '../../generated/prisma/client.js';
-import { ADMIN_LEVEL, accessOf, isAdminLevel } from '../../auth/middleware.js';
+import { isAdminLevel } from '../../auth/middleware.js';
 import { permissionsFor } from '../../auth/permissions.js';
 import { lockSessions } from '../../auth/tokens.js';
 import type { Tx } from '../../lib/db.js';
+import { customAccess } from '../people/customRoles.js';
+import { tenantSettings, withoutDisabled } from '../platform/features.js';
+import { permissionsWithOverrides } from '../platform/roleOverrides.js';
 import { mustLinkFirst } from './sso.js';
-import { endLinkAccess, linkedBeforeRule } from './ssoLinkPasskeys.js';
+import { lockResets, peopleOnRecord, recordReleaseRun, releaseRunDone, resetDue, resetPasskeys } from './ssoLinkPasskeys.js';
 
+/** Returns how many administrators were reset. */
 export async function clearPreRuleSsoLinks(tx: Tx, tenantId: string, now = new Date()): Promise<number> {
-  const linked = await tx.user.findMany({ where: { ssoSubject: { not: null }, ssoLinkCheckedAt: null }, select: { id: true, roles: true, firstName: true, lastName: true, email: true, locale: true, status: true } });
-  let cleared = 0;
-  for (const u of linked) {
-    const why = mustLinkFirst(u.roles) ? 'keeps_password' : (await customAdmin(tenantId, u.id, u.roles)) ? 'custom_admin' : null;
-    // Linked at their first single sign-on: after the rule took effect, the rule made it.
-    if (!why || !(await linkedBeforeRule(tx, u.id))) {
-      await tx.user.updateMany({ where: { id: u.id, ssoLinkCheckedAt: null }, data: { ssoLinkCheckedAt: now } });
+  const notChecked = { ssoSubject: { not: null }, ssoLinkCheckedAt: null };
+  if ((await releaseRunDone(tx, tenantId)) && !(await tx.user.findFirst({ where: notChecked, select: { id: true } }))) return 0;
+  // One at a time per organization: a second run waits here, then finds each person already reset.
+  await lockResets(tx, tenantId);
+  const firstRun = !(await releaseRunDone(tx, tenantId));
+  const onRecord = firstRun ? await peopleOnRecord(tx) : [];
+  const people = await tx.user.findMany({ where: { OR: [notChecked, { id: { in: onRecord }, anonymizedAt: null }] }, select: { id: true, roles: true }, orderBy: { id: 'asc' } });
+  const keep: string[] = [];
+  let reset = 0;
+  for (const { id, roles } of people) {
+    const why = mustLinkFirst(roles) ? 'keeps_password' : (await customAdmin(tenantId, id, roles)) ? 'custom_admin' : null;
+    if (!why) {
+      keep.push(id);
       continue;
     }
-    await lockSessions(tx, u.id, 'end');
-    const done = await tx.user.updateMany({ where: { id: u.id, ssoLinkCheckedAt: null, ssoSubject: { not: null } }, data: { ssoSubject: null } });
-    if (!done.count) continue;
-    cleared++;
-    // The passkeys and sessions the link may have opened end with it, and unused sign-in links.
+    await lockSessions(tx, id, 'end');
+    const u = await tx.user.findUniqueOrThrow({ where: { id } });
+    // Reset already, or linked at a first single sign-on after the rule took effect: the link stays.
+    if (!(await resetDue(tx, u))) {
+      keep.push(id);
+      continue;
+    }
     // A custom-role administrator links again at their next single sign-on; the others from their own session.
-    await endLinkAccess(tx, tenantId, u, { actorId: null, reason: why, relinks: why === 'custom_admin', tell: true });
+    await resetPasskeys(tx, u, { actorId: null, reason: why, relinks: why === 'custom_admin' });
+    reset++;
   }
-  return cleared;
+  await tx.user.updateMany({ where: { id: { in: keep }, ...notChecked }, data: { ssoLinkCheckedAt: now } });
+  if (firstRun) await recordReleaseRun(tx, tenantId, reset);
+  return reset;
 }
 
-/** Admin-level powers that come from a custom role (or an override), not from the built-in roles. */
+/** Admin-level powers that come from a custom role (or an override), not from the built-in roles; also of people who aren't active now. */
 async function customAdmin(tenantId: string, userId: string, roles: AccessRole[]): Promise<boolean> {
-  const access = await accessOf(tenantId, userId, roles);
-  // Access that can't be read is treated as admin-level, as at sign-in (sso.ts): fail closed.
-  if (!access) return isAdminLevel(ADMIN_LEVEL);
+  const [{ features, overrides }, custom] = await Promise.all([tenantSettings(tenantId), customAccess(tenantId, userId)]);
   const builtIn = permissionsFor(roles);
-  return isAdminLevel([...access.permissions].filter((p) => !builtIn.has(p)));
+  return isAdminLevel([...withoutDisabled(new Set([...permissionsWithOverrides(roles, overrides), ...custom.perms]), features)].filter((p) => !builtIn.has(p)));
 }

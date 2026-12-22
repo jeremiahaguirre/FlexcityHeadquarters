@@ -1,69 +1,90 @@
 /**
- * What goes with a single sign-on link from before the linking rule when it is cleared, by the daily
- * run (ssoLinks.ts) or at the person's own sign-in (sso.ts): the passkeys set up through it, every
- * session and unused sign-in link, and a note to the person and the HR administrators.
+ * The passkey reset at release (the owner's decision, 2026-12-22): an administrator who has, or had, a
+ * single sign-on link from before the linking rule loses every passkey, however it was added, once, and
+ * sets up a new one. Whoever held such a link could have added a passkey, and a passkey is exactly what
+ * makes a new link. The hourly retention run does it (ssoLinks.ts), or the person's own linking
+ * sign-in when that comes first (sso.ts).
  *
- * An account may set up its first passkey from a single sign-on that didn't prove one, so whoever
- * held the old link could have. That passkey would outlive the link, and a passkey is exactly what
- * makes a new link. Such a first passkey is on record: `passkey.add` with `afterUnprovenSso`.
+ * `auth.sso.passkeys_reset` audit rows, written with the reset, make it happen once: one per person, so
+ * a passkey set up afterwards is never touched, and one for the organization when the run has been
+ * through it, so someone made an administrator later isn't reset then.
  */
 import { endAllSignIns } from '../../auth/endSignIns.js';
-import { audit, type Tx } from '../../lib/db.js';
+import { advisoryLock, audit, type Tx } from '../../lib/db.js';
 import { notify, usersWithPermission } from '../notifications/notifier.js';
 
-/** A passkey is stored moments before its audit row, in the same transaction (15 seconds at most, lib/db.ts). */
-const SAME_ENROLMENT_MS = 60_000;
+const RESET = 'auth.sso.passkeys_reset';
 
-/**
- * Whether the person's link was made before the linking rule took effect here (sso_link_rule_since,
- * db/rls.sql): their first single sign-on, which is when it was linked, came earlier or isn't on record.
- */
-export async function linkedBeforeRule(tx: Tx, userId: string): Promise<boolean> {
+/** Resets and linking sign-ins of one organization, one after the other. Take it before any person's lock. */
+export const lockResets = (tx: Tx, tenantId: string) => advisoryLock(tx, `sso-passkeys-reset:${tenantId}`);
+
+const resetOnRecord = async (tx: Tx, entity: 'Tenant' | 'User', entityId: string) =>
+  !!(await tx.auditLog.findFirst({ where: { entity, entityId, action: RESET }, select: { id: true } }));
+
+/** Whether the release's run has been through this organization. */
+export const releaseRunDone = (tx: Tx, tenantId: string) => resetOnRecord(tx, 'Tenant', tenantId);
+export const recordReleaseRun = (tx: Tx, tenantId: string, people: number) =>
+  audit(tx, { tenantId, actorId: null, action: RESET, entity: 'Tenant', entityId: tenantId, after: { people } });
+
+/** Single sign-ons from before the linking rule took effect here (sso_link_rule_since, db/rls.sql); all of them where that isn't known. */
+async function beforeRule(tx: Tx) {
   const since = (await tx.$queryRaw<Array<{ since: Date | null }>>`SELECT sso_link_rule_since() AS since`)[0]?.since ?? null;
-  if (!since) return true;
-  const first = await tx.auditLog.findFirst({ where: { actorId: userId, action: 'auth.sso' }, orderBy: { at: 'asc' }, select: { at: true } });
-  return !first || first.at < since;
+  return { action: 'auth.sso', ...(since ? { at: { lt: since } } : {}) };
 }
+/** Links the clean-up of old links removed. Not `linked_again`: that one may have been made under the rule. */
+const CLEANED_UP = { entity: 'User', action: 'auth.sso.link_cleared', OR: ['keeps_password', 'custom_admin'].map((reason) => ({ after: { path: ['reason'], equals: reason } })) };
 
 /**
- * Removes the passkeys added from the person's first enrolment through an unproven single sign-on
- * onwards: whoever held that one could have added the others. Null when there was no such enrolment.
+ * Everyone the audit log shows with a link from before the rule, whatever became of it since: the
+ * account was linked at its first single sign-on, and each one is on record.
  */
-async function removeLinkPasskeys(tx: Tx, userId: string): Promise<number | null> {
-  const first = await tx.auditLog.findFirst({
-    where: { entity: 'User', entityId: userId, actorId: userId, action: 'passkey.add', after: { path: ['afterUnprovenSso'], equals: true } },
-    orderBy: { at: 'asc' },
-    select: { at: true },
-  });
-  if (!first) return null;
-  const gone = await tx.passkey.deleteMany({ where: { userId, createdAt: { gte: new Date(first.at.getTime() - SAME_ENROLMENT_MS) } } });
-  return gone.count;
+export async function peopleOnRecord(tx: Tx): Promise<string[]> {
+  const signedIn = await tx.auditLog.groupBy({ by: ['actorId'], where: { ...(await beforeRule(tx)), actorId: { not: null } } });
+  const cleared = await tx.auditLog.findMany({ where: CLEANED_UP, select: { entityId: true } });
+  return [...new Set([...signedIn.map((r) => r.actorId), ...cleared.map((r) => r.entityId)])].filter((id): id is string => !!id);
 }
 
-type Person = { id: string; firstName: string; lastName: string; email: string; locale: string; status: string };
+interface Link { id: string; tenantId: string; ssoSubject: string | null; ssoLinkCheckedAt: Date | null }
+/** A link nobody has held to the rule yet: every link made under it is stamped. */
+const unchecked = (u: Link) => !!u.ssoSubject && !u.ssoLinkCheckedAt;
 
 /**
- * Call with the person's sessions locked (lockSessions 'end') and in the transaction that clears or
- * replaces the link. `relinks`: they link again at their next single sign-on (custom-role
- * administrators), not from their own session. `tell`: also when no passkey was removed. `passkeys`:
- * false when the link was made under the rule, from the person's own session, so its passkeys stay.
- * Returns whether a passkey had been set up through an unproven single sign-on.
+ * Whether this administrator's reset is still to come: they have, or had, a link from before the rule
+ * and weren't reset yet. An unchecked link counts too when no single sign-on is on record for it.
  */
-export async function endLinkAccess(tx: Tx, tenantId: string, u: Person, o: { actorId: string | null; reason: string; relinks: boolean; tell: boolean; passkeys?: boolean }): Promise<{ enrolledThroughLink: boolean }> {
-  const removed = o.passkeys === false ? null : await removeLinkPasskeys(tx, u.id);
-  await endAllSignIns(tx, u.id);
-  await audit(tx, { tenantId, actorId: o.actorId, action: 'auth.sso.link_cleared', entity: 'User', entityId: u.id, after: { reason: o.reason, passkeysRemoved: removed ?? 0 } });
-  if (removed || o.tell) {
-    const suffix = removed ? '_passkeys' : '';
-    const hr = await usersWithPermission(tx, tenantId, 'users.write', [u.id]);
-    await notify(tx, tenantId, [
-      { userId: u.id, type: `${o.relinks ? 'sso_link_cleared_relink' : 'sso_link_cleared'}${suffix}`, link: '/profile' },
-      ...hr.map((userId) => ({ userId, type: `staff_sso_link_cleared${suffix}`, params: { name: `${u.firstName} ${u.lastName}` }, link: `/manage/staff/person?id=${u.id}` })),
-    ]);
+export async function resetDue(tx: Tx, u: Link): Promise<boolean> {
+  if (await resetOnRecord(tx, 'User', u.id)) return false;
+  if (!unchecked(u) && (await releaseRunDone(tx, u.tenantId))) return false;
+  if (await tx.auditLog.findFirst({ where: { ...(await beforeRule(tx)), actorId: u.id }, select: { id: true } })) return true;
+  if (unchecked(u)) return !(await tx.auditLog.findFirst({ where: { action: 'auth.sso', actorId: u.id }, select: { id: true } }));
+  return !!(await tx.auditLog.findFirst({ where: { ...CLEANED_UP, entityId: u.id }, select: { id: true } }));
+}
+
+type Person = Link & { firstName: string; lastName: string; email: string; locale: string; status: string };
+
+/**
+ * Removes the person's passkeys and their link from before the rule, ends every session and unused
+ * sign-in link, records it, and tells the person and the HR administrators. Call with their sessions
+ * locked (lockSessions 'end') and `resetDue` read under that lock. `relinks`: they link again at their
+ * next single sign-on (custom-role administrators), not from their own session.
+ */
+export async function resetPasskeys(tx: Tx, u: Person, o: { actorId: string | null; reason: string; relinks: boolean }): Promise<void> {
+  const { tenantId } = u;
+  const { count: passkeysRemoved } = await tx.passkey.deleteMany({ where: { userId: u.id } });
+  if (unchecked(u)) {
+    await tx.user.update({ where: { id: u.id }, data: { ssoSubject: null } });
+    await audit(tx, { tenantId, actorId: o.actorId, action: 'auth.sso.link_cleared', entity: 'User', entityId: u.id, after: { reason: o.reason, passkeysRemoved } });
   }
+  await endAllSignIns(tx, u.id);
+  await audit(tx, { tenantId, actorId: o.actorId, action: RESET, entity: 'User', entityId: u.id, after: { reason: o.reason, passkeysRemoved } });
+  const suffix = passkeysRemoved ? '_passkeys' : '';
+  const hr = await usersWithPermission(tx, tenantId, 'users.write', [u.id]);
+  await notify(tx, tenantId, [
+    { userId: u.id, type: `${o.relinks ? 'sso_link_cleared_relink' : 'sso_link_cleared'}${suffix}`, link: '/profile' },
+    ...hr.map((userId) => ({ userId, type: `staff_sso_link_cleared${suffix}`, params: { name: `${u.firstName} ${u.lastName}` }, link: `/manage/staff/person?id=${u.id}` })),
+  ]);
   // They're signed out and have no passkey, so they can't read the note above: what to do goes by email too.
-  if (removed && u.status === 'ACTIVE') {
+  if (passkeysRemoved && u.status === 'ACTIVE') {
     await tx.emailOutbox.create({ data: { tenantId, toEmail: u.email, template: o.relinks ? 'sso_passkeys_removed_relink' : 'sso_passkeys_removed', locale: u.locale, params: {} } });
   }
-  return { enrolledThroughLink: removed !== null };
 }

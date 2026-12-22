@@ -27,7 +27,8 @@ import { safeNext } from '../../lib/safeNext.js';
 import { keys, tenantKekId } from '../../routes/context.js';
 import { open, seal } from '../crypto/envelope.js';
 import { ADMIN_LEVEL, accessOf, everyRoleNeedsPasskey, needsPasskey, ssoNeedsPasskey } from '../../auth/middleware.js';
-import { endLinkAccess, linkedBeforeRule } from './ssoLinkPasskeys.js';
+import { endAllSignIns } from '../../auth/endSignIns.js';
+import { lockResets, resetDue, resetPasskeys } from './ssoLinkPasskeys.js';
 import { type SsoStrength, lockSessions } from '../../auth/tokens.js';
 
 export const STATE_COOKIE = 'fc_sso';
@@ -79,6 +80,8 @@ interface State {
   lu?: string;
   /** That account's sessions version then: once its sessions end, this sign-in no longer links it. */
   ls?: number;
+  /** The session it was (its refresh-token family): signed out meanwhile, it no longer links either. */
+  lf?: string;
 }
 async function signState(s: State) {
   return new SignJWT({ ...s }).setProtectedHeader({ alg: 'HS256' }).setAudience('fh-sso-state').setIssuedAt().setExpirationTime(`${STATE_TTL_S}s`).sign(secret());
@@ -383,12 +386,18 @@ export async function startSso(tenantId: string, sub: string, loginHint?: string
  */
 export const mustLinkFirst = (roles: AccessRole[]) => roles.includes('HR_ADMIN') || permissionsFor(roles).has('tenant.configure');
 
-/** The account a sign-in started from, and its sessions version then. */
+/** The account and session a sign-in started from, and the account's sessions version then. */
 export interface Linking {
   userId: string;
   sessionsVersion: number;
+  familyId: string;
 }
-const linkState = (l?: Linking) => (l ? { lu: l.userId, ls: l.sessionsVersion } : {});
+const linkState = (l?: Linking) => (l ? { lu: l.userId, ls: l.sessionsVersion, lf: l.familyId } : {});
+/** Whether the session this sign-in started from still stands: not signed out, and no session of theirs ended since. */
+async function stillLinking(tx: Tx, st: State, user: { id: string; sessionsVersion: number }): Promise<boolean> {
+  if (st.lu !== user.id || st.ls !== user.sessionsVersion || !st.lf) return false;
+  return !!(await tx.refreshToken.findFirst({ where: { userId: user.id, familyId: st.lf, revokedAt: null, expiresAt: { gt: new Date() } }, select: { id: true } }));
+}
 
 /** Checks the provider's answer and returns the one-time code for /sso. */
 export async function finishSso(tenantId: string, sub: string, p: State['p'], rawState: string | undefined, input: Record<string, unknown>): Promise<{ code: string; next?: string }> {
@@ -407,27 +416,33 @@ export async function finishSso(tenantId: string, sub: string, p: State['p'], ra
   const factor = ssoSecondFactor(who, { idpMfa: c.idpMfa, permissions: access?.permissions ?? ADMIN_LEVEL, everyone: await everyRoleNeedsPasskey(tenantId) });
   const out: { code: string } | { refused: string; userId: string | null } = await withTenant(tenantId, async (tx) => {
     // Linking waits for anything ending this person's sessions, then reads the account as that left it.
-    if (pre && st.lu === pre.id) await lockSessions(tx, pre.id, 'end');
+    if (pre && st.lu === pre.id) {
+      await lockResets(tx, tenantId);
+      await lockSessions(tx, pre.id, 'end');
+    }
     const user = await tx.user.findUnique({ where: { tenantId_email: { tenantId, email } } });
     if (!user || user.status !== 'ACTIVE' || user.processingRestrictedAt) return { refused: 'SSO_NO_ACCOUNT', userId: user?.id ?? null };
     // A link made before the linking rule and not yet checked (services/auth/ssoLinks.ts) doesn't count
-    // for an account the rule protects: it links again under the rule, from now, not from the daily run.
+    // for an account the rule protects: it links again under the rule, from now, not from the hourly run.
     const linked = user.ssoSubject && (user.ssoLinkCheckedAt || !mustLinkFirst(user.roles)) ? user.ssoSubject : null;
     if (linked && linked !== who.subject) return { refused: 'SSO_SUBJECT_CHANGED', userId: user.id };
     // Whoever controls the provider can assert any email (SEC-06): an administrator's account is
     // linked only from their own recent sign-in with a passkey, never by the provider's word, and only
-    // while the sessions of then still stand: a passkey or session ended since doesn't link it.
-    if (!linked && mustLinkFirst(user.roles) && !(st.lu === user.id && st.ls === user.sessionsVersion)) return { refused: 'SSO_LINK_FIRST', userId: user.id };
-    // Replacing an unchecked link ends what it may have opened, as the daily run would have: once stamped, that run skips the account.
-    if (!linked && user.ssoSubject) {
-      const preRule = await linkedBeforeRule(tx, user.id);
-      const { enrolledThroughLink } = await endLinkAccess(tx, tenantId, user, { actorId: user.id, reason: 'linked_again', relinks: false, tell: false, passkeys: preRule });
-      // The passkey this sign-in rests on may be one of those just removed. Returned, not thrown, so the
-      // clearing is kept: they sign in again, set up a new passkey and link from that.
-      if (enrolledThroughLink) {
-        await tx.user.update({ where: { id: user.id }, data: { ssoSubject: null } });
+    // while that session still stands (stillLinking).
+    if (!linked && mustLinkFirst(user.roles)) {
+      if (!(await stillLinking(tx, st, user))) return { refused: 'SSO_LINK_FIRST', userId: user.id };
+      // They have, or had, a link from before the rule and the hourly run hasn't reset them yet: the passkey
+      // this sign-in rests on goes with the others. Returned, not thrown, so the reset is kept: they sign
+      // in again, set up a new passkey and link from that.
+      if (await resetDue(tx, user)) {
+        await resetPasskeys(tx, user, { actorId: user.id, reason: 'linked_again', relinks: false });
         return { refused: 'SSO_LINK_FIRST', userId: user.id };
       }
+    }
+    // Replacing a link made under the rule but never stamped still ends what it opened; its passkeys stay.
+    if (!linked && user.ssoSubject) {
+      await endAllSignIns(tx, user.id);
+      await audit(tx, { tenantId, actorId: user.id, action: 'auth.sso.link_cleared', entity: 'User', entityId: user.id, after: { reason: 'linked_again', passkeysRemoved: 0 } });
     }
     if (!linked) await tx.user.update({ where: { id: user.id }, data: { ssoSubject: who.subject, ssoLinkCheckedAt: new Date() } });
     await tx.ssoConnection.update({ where: { id: c.id }, data: { lastUsedAt: new Date() } });

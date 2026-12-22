@@ -53,7 +53,7 @@ const ago = (now: Date, days: number) => new Date(now.getTime() - days * 86_400_
 export async function applyRetention(tx: Tx, now = new Date()): Promise<number> {
   const t = await tx.tenant.findFirst({ select: { id: true, retentionSettings: true } });
   if (!t) return 0;
-  // Once per link: single sign-on links made before the linking rule (services/auth/ssoLinks.ts).
+  // Once per person: single sign-on links from before the linking rule, and their holders' passkeys (services/auth/ssoLinks.ts).
   await clearPreRuleSsoLinks(tx, t.id, now);
   const r = readRetention(t.retentionSettings);
   const n = await tx.notification.deleteMany({ where: { createdAt: { lt: ago(now, r.notificationsDays) } } });

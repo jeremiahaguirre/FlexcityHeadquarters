@@ -11,9 +11,10 @@ import { authOf, factorProvenRecently, requirePermission, requireRecentAuth, req
 import { allow } from '../auth/rateLimit.js';
 import { isWholeOrgHrAdmin } from '../auth/roles.js';
 import { asSsoStrength, epochSeconds, issueRefreshToken, liveSession, lockSessions, signAccessToken } from '../auth/tokens.js';
-import { audit, withTenant } from '../lib/db.js';
+import { audit, type Tx, withTenant } from '../lib/db.js';
 import { HttpError } from '../lib/errors.js';
 import { checkIssuerHost, checkIssuerUrl, connectionFor, finishSso, type Linking, samlMetadata, sealClientSecret, spUrls, SsoError, startSso, STATE_COOKIE, stateCookieOpts } from '../services/auth/sso.js';
+import { clearPreRuleSsoLinks } from '../services/auth/ssoLinks.js';
 import { COOKIE, cookieOpts } from './auth.js';
 import { h, subdomainOf } from './context.js';
 import { formBody } from '../lib/bodyParsers.js';
@@ -36,7 +37,7 @@ async function linkingUser(req: express.Request): Promise<Linking | undefined> {
     return live && { ...live, ...(await tx.user.findUniqueOrThrow({ where: { id: live.userId }, select: { sessionsVersion: true } })) };
   });
   if (!s || s.tenantId !== req.tenantId) return undefined;
-  return (await factorProvenRecently(s.tenantId, s)) ? { userId: s.userId, sessionsVersion: s.sessionsVersion } : undefined;
+  return (await factorProvenRecently(s.tenantId, s)) ? { userId: s.userId, sessionsVersion: s.sessionsVersion, familyId: s.familyId } : undefined;
 }
 
 ssoAuthRouter.get(
@@ -159,6 +160,15 @@ function assertStrongAdmin(a: ReturnType<typeof authOf>) {
   if (!a.mfa) throw new HttpError(403, 'PASSKEY_REQUIRED', 'Sign in with your passkey to change single sign-on.');
 }
 
+/**
+ * Links from before the linking rule go through their own clearing first, with their holders' passkeys
+ * and sessions (services/auth/ssoLinks.ts); then no account stays bound to the old provider.
+ */
+async function unlinkEveryone(tx: Tx, tenantId: string) {
+  await clearPreRuleSsoLinks(tx, tenantId);
+  await tx.user.updateMany({ where: { ssoSubject: { not: null } }, data: { ssoSubject: null } });
+}
+
 ssoRouter.put(
   '/sso',
   requirePermission('tenant.configure'),
@@ -197,11 +207,11 @@ ssoRouter.put(
         samlIdpIssuer: b.samlIdpIssuer ?? null,
         samlCert: b.samlCert ?? null,
       };
-      const c = before ? await tx.ssoConnection.update({ where: { id: before.id }, data }) : await tx.ssoConnection.create({ data: { tenantId: a.tenantId, ...data } });
       // A different identity provider: no account stays bound to the old one, and every HR administrator is told.
       const providerChanged = !before || before.protocol !== data.protocol || before.oidcIssuer !== data.oidcIssuer || before.oidcClientId !== data.oidcClientId || before.samlEntryPoint !== data.samlEntryPoint || before.samlCert !== data.samlCert || before.samlIdpIssuer !== data.samlIdpIssuer;
+      if (providerChanged) await unlinkEveryone(tx, a.tenantId);
+      const c = before ? await tx.ssoConnection.update({ where: { id: before.id }, data }) : await tx.ssoConnection.create({ data: { tenantId: a.tenantId, ...data } });
       if (providerChanged || (data.enabled && !before?.enabled)) {
-        if (providerChanged) await tx.user.updateMany({ where: { ssoSubject: { not: null } }, data: { ssoSubject: null } });
         const admins = await tx.user.findMany({ where: { status: 'ACTIVE', roles: { has: 'HR_ADMIN' } }, select: { email: true, locale: true } });
         for (const ad of admins) await tx.emailOutbox.create({ data: { tenantId: a.tenantId, toEmail: ad.email, template: 'sso_changed', locale: ad.locale, params: { protocol: data.protocol, enabled: String(data.enabled) } } });
       }
@@ -224,9 +234,9 @@ ssoRouter.delete(
     await withTenant(a.tenantId, async (tx) => {
       const c = await connectionFor(tx);
       if (!c) return;
-      await tx.ssoConnection.delete({ where: { id: c.id } });
       // Accounts can be bound to a new provider afterwards.
-      await tx.user.updateMany({ where: { ssoSubject: { not: null } }, data: { ssoSubject: null } });
+      await unlinkEveryone(tx, a.tenantId);
+      await tx.ssoConnection.delete({ where: { id: c.id } });
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'sso.remove', entity: 'SsoConnection', entityId: c.id });
     });
     res.status(204).end();

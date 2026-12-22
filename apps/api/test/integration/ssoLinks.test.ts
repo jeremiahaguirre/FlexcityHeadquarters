@@ -47,7 +47,7 @@ afterAll(async () => {
 describe('single sign-on links made before the linking rule (SEC-06 follow-up)', () => {
   const subject = async (name: string) => (await owner.user.findUniqueOrThrow({ where: { id: id[name]! }, select: { ssoSubject: true, ssoLinkCheckedAt: true } }));
 
-  it('clears the links the rule would have refused, and custom-role administrators’, in the daily run', async () => {
+  it('clears the links the rule would have refused, and custom-role administrators’, in the hourly run', async () => {
     await withTenant(t.tenant.id, (tx) => applyRetention(tx), { prisma: appDb });
     expect((await subject('hr')).ssoSubject).toBeNull();
     expect((await subject('admin')).ssoSubject).toBeNull();

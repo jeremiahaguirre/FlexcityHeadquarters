@@ -61,6 +61,9 @@ passkeyAuthRouter.post(
     const passkey = await withTenant(tenantId, (tx) => tx.passkey.findUnique({ where: { credentialId: String(response.id ?? '') } }));
     const { newCounter } = await verifyAuthentication(rp, body.challengeId, 'login', response, passkey ? stored(passkey) : null);
     const out = await withTenant(tenantId, async (tx) => {
+      // The person before the passkey, as whatever removes passkeys does (ssoLinkPasskeys.ts, a removal, a
+      // reset): the other way round, the two can deadlock.
+      await lockSessions(tx, passkey!.userId, 'rotate');
       const user = await tx.user.findUniqueOrThrow({ where: { id: passkey!.userId } });
       if (user.status !== 'ACTIVE' || user.processingRestrictedAt || user.anonymizedAt) throw new HttpError(401, 'INVALID_CREDENTIALS', 'This account can’t sign in.');
       // The same doors as password sign-in: closed organizations and single-sign-on-only ones.
@@ -69,7 +72,9 @@ passkeyAuthRouter.post(
       if (org.disabledAt && !canConfigure) throw new HttpError(403, 'ORG_DISABLED', 'This organization’s account is closed. Contact FlexcityHeadquarters.');
       const sso = await connectionFor(tx);
       if (ready(sso) && sso.enforced && !canConfigure) throw new HttpError(403, 'SSO_REQUIRED', 'Your organization signs in with single sign-on.');
-      await tx.passkey.update({ where: { id: passkey!.id }, data: { counter: newCounter, lastUsedAt: new Date() } });
+      // Removed while this sign-in waited: it no longer signs anyone in.
+      const used = await tx.passkey.updateMany({ where: { id: passkey!.id }, data: { counter: newCounter, lastUsedAt: new Date() } });
+      if (!used.count) throw new HttpError(401, 'PASSKEY_UNKNOWN', 'This passkey isn’t registered here. Sign in with your password.');
       // A passkey proves it's them: this network's failures are forgotten and it becomes a known network.
       const knownNetworks = await signedInFrom('org', `${tenantId}:${user.email.toLowerCase()}`, req.ip, user.knownNetworks);
       const stillLocked = !!user.lockedUntil && user.lockedUntil > new Date();
@@ -198,7 +203,7 @@ const addPasskey = h(async (req, res) => {
     const created = await tx.passkey.create({
       data: { tenantId: a.tenantId, userId: a.userId, credentialId: r.credentialId, publicKey: r.publicKey, counter: r.counter, transports: r.transports, name: body.name ?? deviceName(req.header('user-agent')) },
     });
-    // `afterUnprovenSso`: clearing a link from before the linking rule removes these (ssoLinkPasskeys.ts).
+    // `afterUnprovenSso`: on record for HR; nothing acts on it.
     await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'passkey.add', entity: 'User', entityId: a.userId, after: { name: created.name, ...(afterSso ? { afterUnprovenSso: true } : {}) } });
     await tellOwner(tx, a, 'passkey_added', created.name);
     // A first passkey added by a session single sign-on didn't prove (WP-38): until HR-issued
@@ -237,6 +242,7 @@ myPasskeysRouter.delete(
     const id = uuid.parse(req.params.id);
     if (a.mfaPending) throw new HttpError(403, 'MFA_REQUIRED', 'Confirm with your passkey to continue.');
     await withTenant(a.tenantId, async (tx) => {
+      await lockSessions(tx, a.userId, 'end'); // the person before the passkey, as at sign-in
       const p = await tx.passkey.findFirst({ where: { id, userId: a.userId }, select: { name: true } });
       if (!p) throw notFound('Passkey');
       await tx.passkey.deleteMany({ where: { id, userId: a.userId } });

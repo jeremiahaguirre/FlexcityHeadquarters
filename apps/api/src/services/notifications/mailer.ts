@@ -249,27 +249,27 @@ const TEMPLATES: Record<string, { 'en-CA': Template; 'fr-CA': Template }> = {
       text: `Une clé d’accès (« ${p.name} ») a été retirée de votre compte FlexcityHeadquarters et tous vos autres appareils ont été déconnectés. Si ce n’était pas vous, changez votre mot de passe et avisez vos RH sans tarder.`,
     }),
   },
-  // A single sign-on link from before the linking rule was cleared, with the passkeys set up through it
-  // (services/auth/ssoLinkPasskeys.ts). The person is signed out, so this says how to get back in.
+  // An administrator who has, or had, a single sign-on link from before the linking rule lost every passkey
+  // (services/auth/ssoLinkPasskeys.ts). They are signed out, so this says how to get back in.
   sso_passkeys_removed: {
     'en-CA': () => ({
       subject: 'Your passkeys were removed: set up a new one',
-      text: `Your FlexcityHeadquarters account was linked to your organization’s single sign-on before a safer rule. That link was removed, with the passkeys set up through it and any added since, and you were signed out everywhere.\n\nTo get back in, sign in with your email and password (if you don’t know your password, use “Forgot your password?” on the sign-in page). You’ll be asked to set up a new passkey. Then link your directory account again under Settings › Single sign-on.\n\nIf you never set up a passkey, tell your HR department right away.`,
+      text: `Your FlexcityHeadquarters account was linked to your organization’s single sign-on before a safer rule. That link no longer works. To be safe, all your passkeys were removed, however they were added, and you were signed out everywhere.\n\nTo get back in, sign in with your email and password (if you don’t know your password, use “Forgot your password?” on the sign-in page). You’ll be asked to set up a new passkey. If your organization still uses single sign-on, then link your directory account again under Settings › Single sign-on.\n\nIf you never set up a passkey, tell your HR department right away.`,
     }),
     'fr-CA': () => ({
       subject: 'Vos clés d’accès ont été retirées : configurez-en une nouvelle',
-      text: `Votre compte FlexcityHeadquarters avait été lié à l’authentification unique de votre organisation avant une règle plus sûre. Ce lien a été retiré, avec les clés d’accès configurées par son entremise et celles ajoutées depuis, et vous avez été déconnecté partout.\n\nPour revenir, connectez-vous avec votre courriel et votre mot de passe (si vous ne le connaissez pas, utilisez « Mot de passe oublié? » à la page de connexion). On vous demandera de configurer une nouvelle clé d’accès. Reliez ensuite votre compte d’annuaire dans Paramètres › Authentification unique.\n\nSi vous n’avez jamais configuré de clé d’accès, avisez vos RH sans tarder.`,
+      text: `Votre compte FlexcityHeadquarters avait été lié à l’authentification unique de votre organisation avant une règle plus sûre. Ce lien ne fonctionne plus. Par prudence, toutes vos clés d’accès ont été retirées, peu importe comment elles avaient été ajoutées, et vous avez été déconnecté partout.\n\nPour revenir, connectez-vous avec votre courriel et votre mot de passe (si vous ne le connaissez pas, utilisez « Mot de passe oublié? » à la page de connexion). On vous demandera de configurer une nouvelle clé d’accès. Si votre organisation utilise encore l’authentification unique, reliez ensuite votre compte d’annuaire dans Paramètres › Authentification unique.\n\nSi vous n’avez jamais configuré de clé d’accès, avisez vos RH sans tarder.`,
     }),
   },
   // The same for a custom-role administrator, whose next single sign-on links the account again.
   sso_passkeys_removed_relink: {
     'en-CA': () => ({
       subject: 'Your passkeys were removed: set up a new one',
-      text: `Your FlexcityHeadquarters account was linked to your organization’s single sign-on before a safer rule. That link was removed, with the passkeys set up through it and any added since, and you were signed out everywhere.\n\nTo get back in, use single sign-on as usual: it links your account again. Then set up a new passkey when you’re asked, or under Profile › Passkeys.\n\nIf you never set up a passkey, tell your HR department right away.`,
+      text: `Your FlexcityHeadquarters account was linked to your organization’s single sign-on before a safer rule. That link no longer works. To be safe, all your passkeys were removed, however they were added, and you were signed out everywhere.\n\nTo get back in, use single sign-on as usual: it links your account again. If single sign-on is turned off, sign in with your email and password instead (if you don’t know your password, use “Forgot your password?” on the sign-in page). Then set up a new passkey when you’re asked, or under Profile › Passkeys.\n\nIf you never set up a passkey, tell your HR department right away.`,
     }),
     'fr-CA': () => ({
       subject: 'Vos clés d’accès ont été retirées : configurez-en une nouvelle',
-      text: `Votre compte FlexcityHeadquarters avait été lié à l’authentification unique de votre organisation avant une règle plus sûre. Ce lien a été retiré, avec les clés d’accès configurées par son entremise et celles ajoutées depuis, et vous avez été déconnecté partout.\n\nPour revenir, utilisez l’authentification unique comme d’habitude : elle relie de nouveau votre compte. Configurez ensuite une nouvelle clé d’accès quand on vous le demande, ou dans Profil › Clés d’accès.\n\nSi vous n’avez jamais configuré de clé d’accès, avisez vos RH sans tarder.`,
+      text: `Votre compte FlexcityHeadquarters avait été lié à l’authentification unique de votre organisation avant une règle plus sûre. Ce lien ne fonctionne plus. Par prudence, toutes vos clés d’accès ont été retirées, peu importe comment elles avaient été ajoutées, et vous avez été déconnecté partout.\n\nPour revenir, utilisez l’authentification unique comme d’habitude : elle relie de nouveau votre compte. Si l’authentification unique est désactivée, connectez-vous plutôt avec votre courriel et votre mot de passe (si vous ne le connaissez pas, utilisez « Mot de passe oublié? » à la page de connexion). Configurez ensuite une nouvelle clé d’accès quand on vous le demande, ou dans Profil › Clés d’accès.\n\nSi vous n’avez jamais configuré de clé d’accès, avisez vos RH sans tarder.`,
     }),
   },
   data_exported: {

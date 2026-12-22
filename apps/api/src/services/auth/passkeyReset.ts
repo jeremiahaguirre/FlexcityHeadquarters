@@ -14,6 +14,7 @@
 import { appUrl, issueAuthToken } from '../../auth/authTokens.js';
 import type { AuthContext } from '../../auth/middleware.js';
 import { isHrAdmin } from '../../auth/roles.js';
+import { lockSessions } from '../../auth/tokens.js';
 import { audit, type Tx } from '../../lib/db.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { notify, usersWithPermission } from '../notifications/notifier.js';
@@ -58,6 +59,8 @@ export async function sendPasskeyReset(tx: Tx, tenantId: string, targetId: strin
  * removed (the lost one may be in someone else's hands) and the session may set up a new one.
  */
 export async function usePasskeyReset(tx: Tx, a: AuthContext, raw: string, tokenHash: (s: string) => string): Promise<number> {
+  // The person before their links and passkeys, as everything that ends sessions does: the other way round can deadlock.
+  await lockSessions(tx, a.userId, 'end');
   const used = await tx.authToken.updateMany({ where: { tokenHash: tokenHash(raw), userId: a.userId, purpose: 'PASSKEY_RESET', usedAt: null, expiresAt: { gt: new Date() } }, data: { usedAt: new Date() } });
   if (!used.count) throw new HttpError(404, 'RESET_LINK_INVALID', 'This link has been used, has expired, or is for another account.');
   // Any other link sent to them stops working: it could otherwise remove the passkey set up next.
