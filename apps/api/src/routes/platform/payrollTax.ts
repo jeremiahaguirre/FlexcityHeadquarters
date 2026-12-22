@@ -69,7 +69,7 @@ payrollTaxRouter.put(
     const p = platformOf(req);
     const y = year.parse(req.params.year);
     const j = z.enum(JURISDICTIONS).parse(req.params.jurisdiction);
-    const body = z.object({ data: z.unknown(), note: z.string().max(500).nullable().optional() }).parse(req.body);
+    const body = z.object({ data: z.unknown(), note: z.string().max(2000).nullable().optional() }).parse(req.body);
     const data = (j === 'CA' ? federal : j === 'QC' ? quebec : provincial).parse(body.data);
     // Any change needs a fresh check against CRA's tables.
     const row = await platformDb().payrollTaxTable.upsert({
