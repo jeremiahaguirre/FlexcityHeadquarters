@@ -13,6 +13,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
 import { type Request, Router } from 'express';
 import { z } from 'zod';
+import { deviceLabel } from '../auth/deviceLabel.js';
 import { authOf } from '../auth/middleware.js';
 import { allow } from '../auth/rateLimit.js';
 import { signAccessToken } from '../auth/tokens.js';
@@ -79,10 +80,11 @@ quickSignedInRouter.post(
     const expiresAt = new Date((a.authenticatedAt?.getTime() ?? Date.now()) + QUICK_DEVICE_DAYS * 86_400_000);
     // Someone who neither punches nor works alone has nothing to open here, but the device is no longer the last person's.
     const wanted = a.permissions.has('timeclock.punch') || a.permissions.has('lonework.self');
+    const seen = { sessionId: a.session?.id ?? null, device: deviceLabel(req.header('user-agent')) };
     const kept = await withTenant(a.tenantId, async (tx) => {
       const cur = await known(tx, raw, true);
       if (wanted && cur?.user.id === a.userId) {
-        await tx.trustedDevice.update({ where: { id: cur.device.id }, data: { expiresAt, failedPins: 0 } });
+        await tx.trustedDevice.update({ where: { id: cur.device.id }, data: { expiresAt, failedPins: 0, ...seen } });
         return true;
       }
       // One person per device: the last to sign in on it.
@@ -97,7 +99,7 @@ quickSignedInRouter.post(
       res.clearCookie(QUICK_COOKIE, cookieOpts());
       throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'Too many attempts. Wait a few minutes.');
     } else {
-      await withTenant(a.tenantId, (tx) => tx.trustedDevice.create({ data: { tenantId: a.tenantId, userId: a.userId, tokenHash: sha(fresh), sessionsVersion: a.sessionsVersion ?? 0, expiresAt } }));
+      await withTenant(a.tenantId, (tx) => tx.trustedDevice.create({ data: { tenantId: a.tenantId, userId: a.userId, tokenHash: sha(fresh), sessionsVersion: a.sessionsVersion ?? 0, expiresAt, ...seen } }));
       res.cookie(QUICK_COOKIE, fresh, cookie);
     }
     res.status(204).end();

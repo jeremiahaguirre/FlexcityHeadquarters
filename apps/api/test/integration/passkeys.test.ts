@@ -11,6 +11,8 @@ let t: Awaited<ReturnType<typeof seedTenant>>;
 let hrId: string;
 
 async function signIn() {
+  // An HR administrator has one sign-in at a time (sessionCount.test.ts): each test starts with none open.
+  await owner.userSession.updateMany({ where: { userId: hrId, endedAt: null }, data: { endedAt: new Date(), endedReason: 'signed_out' } });
   const r = await request(server).post('/api/auth/login').set('x-tenant-subdomain', SUB).send({ email: 'hr@tau.test', password: PASSWORD });
   return { token: r.body.accessToken as string, cookie: String(r.headers['set-cookie']).split(';')[0]! };
 }

@@ -44,7 +44,8 @@
     "backToSignIn": "Retour à la connexion",
     "ended": {
       "idle": "Votre session s’est fermée parce que l’application n’a pas été utilisée pendant un certain temps. Connectez-vous pour continuer.",
-      "limit": "Votre session avait atteint la durée maximale permise. Reconnectez-vous pour continuer."
+      "limit": "Votre session avait atteint la durée maximale permise. Reconnectez-vous pour continuer.",
+      "replaced": "Votre session s’est fermée ici parce que vous avez ouvert une session sur un autre appareil. Si ce n’était pas vous, connectez-vous, vérifiez vos connexions dans votre profil et avisez immédiatement les RH."
     },
     "ssoErrors": {
       "generic": "L’authentification unique n’a pas fonctionné. Réessayez ou communiquez avec les RH.",
@@ -323,6 +324,9 @@
     "passkey_first_added": "Une première clé d’accès a été ajoutée à votre compte. Chaque compte se connecte maintenant avec une clé d’accès. Si ce n’était pas vous, avisez immédiatement votre service des RH.",
     "staff_passkey_first_added": "{{name}} a configuré sa première clé d’accès. Vérifiez que c’était bien cette personne.",
     "passkey_reset_sent": "Un lien de réinitialisation de clé d’accès a été envoyé à votre courriel de connexion. Connectez-vous, puis ouvrez-le pour configurer une nouvelle clé d’accès. Si vous n’avez pas perdu votre clé, avisez votre service des RH.",
+    "session_replaced_one": "Une connexion sur un nouvel appareil a fermé la session de l’autre : votre compte peut être ouvert sur un seul appareil à la fois. Si ce n’était pas vous, avisez immédiatement les RH.",
+    "session_replaced_other": "Une connexion sur un nouvel appareil a fermé votre session la plus ancienne : votre compte peut être ouvert sur {{count}} appareils à la fois. Si ce n’était pas vous, avisez immédiatement les RH.",
+    "sessions_ended_by_hr": "Les RH ont fermé vos sessions sur tous vos appareils.",
     "staff_passkey_reset_sent": "Un lien de réinitialisation de clé d’accès a été envoyé à {{name}}.",
     "staff_passkey_reset_used": "{{name}} a utilisé un lien de réinitialisation : ses anciennes clés d’accès ont été supprimées.",
     "sso_link_cleared": "Votre compte avait été lié à l’authentification unique de votre organisation avant une règle plus sûre. Ce lien ne fonctionne plus, et vous avez été déconnecté partout. Connectez-vous avec votre mot de passe et configurez une clé d’accès si on vous le demande. Si votre organisation utilise encore l’authentification unique, liez de nouveau votre compte d’annuaire dans Paramètres › Authentification unique.",
@@ -555,7 +559,9 @@
     "MFA_CODE_FIRST": "Confirmez d’abord avec un code de connexion, puis ajoutez une clé d’accès.",
     "SESSION_IDLE": "Votre session s’est fermée parce que l’application n’a pas été utilisée pendant un certain temps. Reconnectez-vous.",
     "SESSION_EXPIRED": "Votre session a atteint la durée maximale permise. Reconnectez-vous.",
-    "SESSION_ENDED": "Cette session a été déconnectée parce que le mot de passe a changé ou qu’une clé d’accès a été retirée. Reconnectez-vous.",
+    "SESSION_REPLACED": "Votre session s’est fermée ici à cause d’une connexion sur un autre appareil. Reconnectez-vous.",
+    "OWN_SESSIONS": "Fermez vos propres sessions à partir de votre profil.",
+    "SESSION_ENDED": "Cette session a été fermée depuis un autre appareil, par les RH, ou parce que le mot de passe ou une clé d’accès a changé. Reconnectez-vous.",
     "WHOLE_ORGANIZATION_ONLY": "Ce réglage vaut pour toute l’organisation et revient à une personne dont l’accès n’est pas limité à un service.",
     "HR_ONLY": "Seul un administrateur RH peut faire ceci.",
     "SUPPORT_NOT_RECORDS": "Les dossiers individuels ne font pas partie de l’accès du soutien FH.",
@@ -1453,6 +1459,10 @@
   },
   "staff": {
     "passkeyReset": "Envoyer une réinitialisation de clé d’accès",
+    "endSessions": "Fermer toutes ses sessions",
+    "endSessionsTitle": "Fermer toutes les sessions de {{name}}?",
+    "endSessionsHelp": "Pour un téléphone perdu ou un ordinateur laissé ouvert. Tous les appareils sont déconnectés immédiatement et le pointage rapide est oublié sur ses téléphones. La personne est avisée et peut se reconnecter avec sa clé d’accès.",
+    "sessionsEnded": "Toutes ses sessions sont fermées",
     "passkeyResetSent": "Lien de réinitialisation envoyé à son courriel de connexion",
     "passkeyResetHelp": "Pour une personne qui a perdu sa seule clé d’accès : un lien à usage unique, valide 30 minutes, envoyé à son courriel de connexion. La personne et les RH sont avisées.",
     "title": "Employés",
@@ -2793,6 +2803,21 @@
     "invalid": "Le courriel ou le mot de passe est incorrect. Après quelques essais, la connexion est suspendue un moment.",
     "demoNoPasskey": "Démonstration : il n’y a pas d’étape de clé d’accès ici. La vraie console Dev demande toujours une clé d’accès après le mot de passe."
   },
+  "sessions": {
+    "title": "Vos appareils connectés",
+    "help_one": "Votre compte peut être ouvert sur un seul appareil à la fois. Une nouvelle connexion ferme l’autre session.",
+    "help_other": "Votre compte peut être ouvert sur {{count}} appareils au maximum. Une connexion de plus ferme la session la plus ancienne.",
+    "current": "Cet appareil",
+    "unknownDevice": "Appareil inconnu",
+    "since": "Connexion : {{start}} · dernière utilisation : {{last}}",
+    "quickOnly": "Session fermée; le pointage rapide fonctionne jusqu’au {{date}}",
+    "end": "Déconnecter",
+    "ended": "Session fermée sur cet appareil",
+    "forget": "Oublier",
+    "forgotten": "Le pointage rapide est désactivé sur cet appareil",
+    "endOthers": "Déconnecter tous les autres",
+    "endedOthers": "Sessions fermées sur tous les autres appareils"
+  },
   "passkeys": {
     "title": "Clés d’accès",
     "help": "Connectez-vous avec votre visage, votre empreinte ou le NIP de l’appareil au lieu d’un mot de passe : Face ID et Touch ID, empreinte ou déverrouillage facial Android, Windows Hello ou une clé de sécurité. Votre empreinte ou votre visage ne quittent jamais votre appareil.",
@@ -3959,6 +3984,8 @@
     "signOut": "Se déconnecter",
     "unsupported": "Ce navigateur ne prend pas en charge les clés d’accès. Connectez-vous à partir d’un téléphone ou d’un ordinateur avec Face ID, empreinte digitale ou Windows Hello, ou demandez de l’aide à votre équipe RH.",
     "titleWithCodes": "Confirmez votre identité",
+    "placesTaken_one": "Votre compte est déjà ouvert sur un autre appareil et ne peut l’être que sur un seul à la fois. Confirmez votre identité pour continuer ici; l’autre session sera fermée.",
+    "placesTaken_other": "Votre compte est déjà ouvert sur {{count}} appareils, le maximum permis. Confirmez votre identité pour continuer ici; la session la plus ancienne sera fermée.",
     "helpWithCodes": "Votre organisation exige une deuxième étape pour votre compte, en plus de votre mot de passe. Utilisez une clé d’accès (le verrouillage que vous utilisez déjà sur cet appareil) ou recevez un code à 6 chiffres.",
     "unsupportedUseCode": "Ce navigateur ne prend pas en charge les clés d’accès. Recevez plutôt un code par courriel ou par texto.",
     "sendCode": "M’envoyer un code",

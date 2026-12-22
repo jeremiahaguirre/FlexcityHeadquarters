@@ -7,6 +7,8 @@ import type { NextFunction, Request, Response } from 'express';
 import { HttpError, forbidden } from '../lib/errors.js';
 import type { Permission } from './permissions.js';
 import { type SsoStrength, verifyAccessToken } from './tokens.js';
+import { deviceLabel } from './deviceLabel.js';
+import { admitSession } from './sessionCount.js';
 import { ADMIN_LIMITS, type SessionLimits, STAFF_LIMITS, idleMsOf, useSession } from './sessions.js';
 import { CUSTOM_ROLE_PERMISSIONS, type Scope, customAccess, scopeOf, sessionState, stillActive, wholeOrganizationPermissions } from '../services/people/customRoles.js';
 import { managedScope } from '../services/people/departments.js';
@@ -188,7 +190,11 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     // A second factor follows the access, not just the role's name: when the city requires it for HR,
     // anyone holding HR-level powers through a custom role needs it too.
     const adminLike = mfaRoles.includes('HR_ADMIN') && [...granted].some((p) => ADMIN_LEVEL.has(p));
-    const mfaPending = !mfa && (passkeyRequired || claims.roles.some((r) => mfaRoles.includes(r)) || adminLike);
+    const factorOwed = !mfa && (passkeyRequired || claims.roles.some((r) => mfaRoles.includes(r)) || adminLike);
+    // A new sign-in takes one of the person's places once it owes nothing else; with none free, it
+    // owes a second factor whatever its role, and giving it ends the oldest one.
+    const noPlace = !!times && !times.admittedAt && !factorOwed && !(await admitSession({ tenantId: claims.tid, userId: claims.sub, id: claims.sid!, limits, proven: mfa, device: deviceLabel(req.header('user-agent')) }));
+    const mfaPending = factorOwed || noPlace;
     const scope = scopeOf(builtIn, custom, { roles: claims.roles, managed });
     req.auth = {
       userId: claims.sub,
@@ -203,7 +209,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       passkeyEveryone: everyone,
       codeConfirmed: claims.mfa === true && claims.pk !== true && !claims.sso,
       ...(claims.sso ? { ssoStrength: claims.sso } : {}),
-      ...(times ? { session: { id: claims.sid!, ...times, limits } } : {}),
+      ...(times ? { session: { id: claims.sid!, startedAt: times.startedAt, lastActiveAt: times.lastActiveAt, limits } } : {}),
       sessionsVersion: claims.sv ?? 0,
       scope,
       wholeOrg: wholeOrganizationPermissions(builtIn, custom, scope, claims.roles),
@@ -234,6 +240,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     if (billing.stage === 'suspended' && !allowedWhileSuspended(req.method, req.originalUrl)) {
       throw new HttpError(402, 'ACCOUNT_SUSPENDED', 'Your organization’s account is read-only until the overdue balance is paid.');
     }
+    if (noPlace && !mfaExempt(req.originalUrl)) throw new HttpError(403, 'MFA_REQUIRED', 'You’re already signed in on as many devices as allowed. Confirm it’s you to sign in here instead; the oldest one is signed out.', { sessions: limits.sessions });
     if (mfaPending && !claims.quick && !mfaExempt(req.originalUrl)) throw new HttpError(403, 'MFA_REQUIRED', 'Your organization requires a second factor for this account. Confirm with your passkey or a sign-in code to continue.');
     next();
   } catch (e) {

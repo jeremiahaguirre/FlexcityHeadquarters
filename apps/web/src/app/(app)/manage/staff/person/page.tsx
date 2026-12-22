@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, BadgeCheck, FileDown, KeyRound, MailPlus, Pencil, Plus, ShieldOff } from 'lucide-react';
+import { ArrowLeft, BadgeCheck, FileDown, KeyRound, LogOut, MailPlus, Pencil, Plus, ShieldOff } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { type FormEvent, type ReactNode, Suspense, useState } from 'react';
@@ -80,7 +80,7 @@ function Person() {
   const cityRoles = useQuery<{ roles: CustomRole[] }>('/api/roles');
   const records = useQuery<Record[]>(can('discipline.read') && id ? `/api/users/${id}/discipline` : null);
   const { run, busy } = useAction();
-  const [dialog, setDialog] = useState<'cert' | 'rate' | 'record' | 'erase' | null>(null);
+  const [dialog, setDialog] = useState<'cert' | 'rate' | 'record' | 'erase' | 'signOut' | null>(null);
   const [editingRate, setEditingRate] = useState<RateRow | null>(null);
   const p = person.data;
   if (person.error) return <ErrorNotice onRetry={person.reload} />;
@@ -138,6 +138,11 @@ function Person() {
           {!p.invited && p.status === 'ACTIVE' && me?.id !== id ? (
             <Button variant="secondary" size="sm" title={t('staff.passkeyResetHelp')} icon={<KeyRound className="h-4 w-4" aria-hidden="true" />} loading={busy === 'passkeyReset'} onClick={() => void run('passkeyReset', () => api(`/api/users/${id}/passkey-reset`, { method: 'POST' }), t('staff.passkeyResetSent'))}>
               {t('staff.passkeyReset')}
+            </Button>
+          ) : null}
+          {can('users.write') && !p.invited && me?.id !== id ? (
+            <Button variant="secondary" size="sm" icon={<LogOut className="h-4 w-4" aria-hidden="true" />} onClick={() => setDialog('signOut')}>
+              {t('staff.endSessions')}
             </Button>
           ) : null}
         </div>
@@ -464,6 +469,24 @@ function Person() {
           </Button>
         </form>
       </Dialog>
+
+      <Dialog
+        open={dialog === 'signOut'}
+        onClose={() => setDialog(null)}
+        title={t('staff.endSessionsTitle', { name })}
+        description={t('staff.endSessionsHelp')}
+        closeLabel={t('common.close')}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setDialog(null)}>
+              {t('common.cancel')}
+            </Button>
+            <Button loading={busy === 'signOut'} onClick={() => void run('signOut', () => api<{ ended: number }>(`/api/users/${id}/end-sessions`, { method: 'POST' }), t('staff.sessionsEnded')).then((r) => r && setDialog(null))}>
+              {t('staff.endSessions')}
+            </Button>
+          </>
+        }
+      />
 
       <Dialog
         open={dialog === 'erase'}

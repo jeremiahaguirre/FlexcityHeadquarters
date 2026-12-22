@@ -113,7 +113,7 @@ function LoginForm() {
     <>
       <h1 className="text-title">{t('login.title')}</h1>
       <p className="mt-2 text-body text-muted">{t('login.subtitle')}</p>
-      {ended === 'idle' || ended === 'limit' ? <p role="status" className="mt-4 rounded-xl bg-panel px-4 py-3 text-small">{t(`login.ended.${ended}`)}</p> : null}
+      {ended === 'idle' || ended === 'limit' || ended === 'replaced' ? <p role="status" className="mt-4 rounded-xl bg-panel px-4 py-3 text-small">{t(`login.ended.${ended}`)}</p> : null}
       {closed ? (
         <p className="mt-4 rounded-xl bg-warn-bg px-4 py-3 text-small text-warn">
           {closed.exportUntil ? t('login.closedExport', { date: new Date(closed.exportUntil).toLocaleDateString(i18n.language, { dateStyle: 'long' }) }) : t('login.closedNoAccess')}

@@ -712,8 +712,12 @@ model UserSession {
   /// When the person last used the app (a tap, a key, a scroll), to within half a minute.
   lastActiveAt DateTime  @db.Timestamptz(3)
   endedAt      DateTime? @db.Timestamptz(3)
-  /// 'idle', 'absolute', 'signed_out', 'ended' or 'reused' (EndReason, auth/sessions.ts).
+  /// 'idle', 'absolute', 'signed_out', 'ended', 'reused' or 'replaced' (EndReason, auth/sessions.ts).
   endedReason  String?
+  /// When it took one of the person's places (3, or 1 for HR-level powers); null while it still owes a second factor.
+  admittedAt   DateTime? @db.Timestamptz(3)
+  /// Browser and system names only ("Chrome, Windows"), for the person's own list.
+  device       String?
 
   user User @relation(fields: [userId], references: [id], onDelete: Restrict)
 
@@ -735,6 +739,9 @@ model TrustedDevice {
   createdAt       DateTime  @default(now()) @db.Timestamptz(3)
   expiresAt       DateTime  @db.Timestamptz(3)
   revokedAt       DateTime? @db.Timestamptz(3)
+  /// The sign-in that last remembered it, and its label (UserSession.device).
+  sessionId       String?   @db.Uuid
+  device          String?
 
   user User @relation(fields: [userId], references: [id], onDelete: Restrict)
 

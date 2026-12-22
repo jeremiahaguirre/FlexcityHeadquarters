@@ -38,9 +38,9 @@ export function tenantHeader(): Record<string, string> {
   return host.includes('.') && sub ? { 'x-tenant-subdomain': sub } : {};
 }
 
-/** This sign-in is over (`detail`: 'idle' or 'limit' when it ended by itself). lib/session.tsx goes to the sign-in page. */
+/** This sign-in is over (`detail`: 'idle', 'limit' or 'replaced' when it ended by itself). lib/session.tsx goes to the sign-in page. */
 export const SIGNED_OUT_EVENT = 'fh:signed-out';
-const OVER: Record<string, 'idle' | 'limit'> = { SESSION_IDLE: 'idle', SESSION_EXPIRED: 'limit' };
+const OVER: Record<string, 'idle' | 'limit' | 'replaced'> = { SESSION_IDLE: 'idle', SESSION_EXPIRED: 'limit', SESSION_REPLACED: 'replaced' };
 function signedOut(code: string | undefined) {
   accessToken = null;
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(SIGNED_OUT_EVENT, { detail: OVER[code ?? ''] ?? null }));
@@ -91,7 +91,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     // Sensitive action, sign-in not recent: confirm with a passkey or password, then try once more.
     if (body.code === 'STEP_UP_REQUIRED' && !steppedUp && stepUpHandler && (await stepUpHandler())) return api<T>(path, init, retry, true);
     // The organization needs a passkey for this account: give it (or set one up), then try once more.
-    if (body.code === 'MFA_REQUIRED' && !steppedUp && (await secondFactor())) return api<T>(path, init, retry, true);
+    if (body.code === 'MFA_REQUIRED' && !steppedUp && (await secondFactor(body.details))) return api<T>(path, init, retry, true);
     // Past its time limits: refreshing can't bring it back.
     if (res.status === 401 && OVER[body.code ?? '']) signedOut(body.code);
     else if (res.status === 401 && body.code !== 'STEP_UP_REQUIRED' && retry && !path.startsWith('/api/auth/')) {
@@ -113,7 +113,8 @@ let stepUpHandler: StepUpHandler | null = null;
 export function setStepUpHandler(fn: StepUpHandler | null) {
   stepUpHandler = fn;
 }
-type MfaHandler = () => Promise<boolean>;
+/** `most`: signed in on that many devices already; confirming signs the oldest one out. */
+type MfaHandler = (most?: number) => Promise<boolean>;
 let mfaHandler: MfaHandler | null = null;
 let mfaPending: Promise<boolean> | null = null;
 /** The app registers the "Confirm with your passkey" dialog here. */
@@ -121,9 +122,9 @@ export function setMfaHandler(fn: MfaHandler | null) {
   mfaHandler = fn;
 }
 /** Several screens can hit the requirement at once: they all wait on one prompt. */
-function secondFactor(): Promise<boolean> {
+function secondFactor(details?: unknown): Promise<boolean> {
   if (!mfaHandler) return Promise.resolve(false);
-  mfaPending ??= mfaHandler().finally(() => {
+  mfaPending ??= mfaHandler((details as { sessions?: number } | undefined)?.sessions).finally(() => {
     mfaPending = null;
   });
   return mfaPending;
@@ -149,7 +150,7 @@ export async function apiDownload(path: string, retry = true, body?: unknown): P
   if (!res.ok) {
     const error = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (error.code === 'STEP_UP_REQUIRED' && retry && stepUpHandler && (await stepUpHandler())) return apiDownload(path, false, body);
-    if (error.code === 'MFA_REQUIRED' && retry && (await secondFactor())) return apiDownload(path, false, body);
+    if (error.code === 'MFA_REQUIRED' && retry && (await secondFactor(error.details))) return apiDownload(path, false, body);
     if (res.status === 401 && OVER[String(error.code)]) signedOut(String(error.code));
     else if (res.status === 401 && error.code !== 'STEP_UP_REQUIRED' && retry && (await refresh())) return apiDownload(path, false, body);
     return { ok: false, status: res.status, error };

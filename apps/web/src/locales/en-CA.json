@@ -44,7 +44,8 @@
     "backToSignIn": "Back to sign-in",
     "ended": {
       "idle": "You were signed out because the app wasn’t used for a while. Sign in to carry on.",
-      "limit": "You’d been signed in for the longest time allowed. Sign in again to carry on."
+      "limit": "You’d been signed in for the longest time allowed. Sign in again to carry on.",
+      "replaced": "You were signed out here because you signed in on another device. If that wasn’t you, sign in, look at your sign-ins in your profile, and tell your HR department right away."
     },
     "ssoErrors": {
       "generic": "Single sign-on didn’t work. Try again, or ask HR.",
@@ -323,6 +324,9 @@
     "passkey_first_added": "A first passkey was added to your account. Every account now signs in with one. If it wasn’t you, tell your HR department right away.",
     "staff_passkey_first_added": "{{name}} set up their first passkey. Check that it was them.",
     "passkey_reset_sent": "A passkey reset link was sent to your sign-in email. Sign in, then open it to set up a new passkey. If you didn’t lose your passkey, tell your HR department.",
+    "session_replaced_one": "You signed in on a new device, so the other one was signed out: your account may be open on one at a time. If this wasn’t you, tell your HR department right away.",
+    "session_replaced_other": "You signed in on a new device, so your oldest sign-in was ended: your account may be open on {{count}} at a time. If this wasn’t you, tell your HR department right away.",
+    "sessions_ended_by_hr": "HR signed you out on every device.",
     "staff_passkey_reset_sent": "A passkey reset link was sent to {{name}}.",
     "staff_passkey_reset_used": "{{name}} used a passkey reset link: their old passkeys were removed.",
     "sso_link_cleared": "Your account was linked to your organization’s single sign-on before a safer rule. That link no longer works, and you were signed out everywhere. Sign in with your password, and set up a passkey if you’re asked to. If your organization still uses single sign-on, link your directory account again in Settings › Single sign-on.",
@@ -555,7 +559,9 @@
     "MFA_CODE_FIRST": "Confirm with a sign-in code first, then add a passkey.",
     "SESSION_IDLE": "You were signed out because the app wasn’t used for a while. Sign in again.",
     "SESSION_EXPIRED": "You’ve been signed in for the longest time allowed. Sign in again.",
-    "SESSION_ENDED": "This session was signed out because the password changed or a passkey was removed. Sign in again.",
+    "SESSION_REPLACED": "You were signed out here because you signed in on another device. Sign in again.",
+    "OWN_SESSIONS": "End your own sign-ins from your profile.",
+    "SESSION_ENDED": "This sign-in was ended from another device, by HR, or because the password or a passkey changed. Sign in again.",
     "WHOLE_ORGANIZATION_ONLY": "This is set for the whole organization, by someone whose access isn’t limited to a department.",
     "HR_ONLY": "Only an HR administrator can do this.",
     "SUPPORT_NOT_RECORDS": "Individual records aren’t part of support access.",
@@ -1453,6 +1459,10 @@
   },
   "staff": {
     "passkeyReset": "Send passkey reset",
+    "endSessions": "Sign out everywhere",
+    "endSessionsTitle": "Sign {{name}} out everywhere?",
+    "endSessionsHelp": "For a lost phone, or a computer left signed in. Every device is signed out at once and quick punch is forgotten on their phones. They’re told, and can sign in again with their passkey.",
+    "sessionsEnded": "Signed out everywhere",
     "passkeyResetSent": "Passkey reset link sent to their sign-in email",
     "passkeyResetHelp": "For someone who lost their only passkey: a one-time link, valid 30 minutes, sent to their sign-in email. They and HR are told.",
     "title": "Staff",
@@ -2793,6 +2803,21 @@
     "invalid": "Email or password is incorrect. After a few tries, signing in pauses for a while.",
     "demoNoPasskey": "Demo: there’s no passkey step here. The real Dev console always asks for a passkey after the password."
   },
+  "sessions": {
+    "title": "Where you’re signed in",
+    "help_one": "Your account can be open on one device at a time. A new sign-in ends the other one.",
+    "help_other": "Your account can be open on up to {{count}} devices at a time. One more ends the oldest.",
+    "current": "This device",
+    "unknownDevice": "Unknown device",
+    "since": "Signed in {{start}} · last used {{last}}",
+    "quickOnly": "Signed out; quick punch works until {{date}}",
+    "end": "Sign out",
+    "ended": "Signed out on that device",
+    "forget": "Forget",
+    "forgotten": "Quick punch is off on that device",
+    "endOthers": "Sign out everywhere else",
+    "endedOthers": "Signed out on every other device"
+  },
   "passkeys": {
     "title": "Passkeys",
     "help": "Sign in with your face, fingerprint or device PIN instead of a password: Face ID and Touch ID, Android fingerprint or face unlock, Windows Hello, or a security key. Your fingerprint or face never leaves your device.",
@@ -3959,6 +3984,8 @@
     "signOut": "Sign out",
     "unsupported": "This browser can’t use passkeys. Sign in from a phone or computer with Face ID, fingerprint or Windows Hello, or ask your HR team for help.",
     "titleWithCodes": "Confirm it’s you",
+    "placesTaken_one": "You’re already signed in on another device, and your account may be open on one at a time. Confirm it’s you to continue here; the other one is signed out.",
+    "placesTaken_other": "You’re already signed in on {{count}} devices, the most your account may have open. Confirm it’s you to continue here; the oldest one is signed out.",
     "helpWithCodes": "Your organization requires a second step for your account, on top of your password. Use a passkey (the lock you already use on this device), or get a 6-digit code.",
     "unsupportedUseCode": "This browser can’t use passkeys. Get a code by email or text message instead.",
     "sendCode": "Send me a code",

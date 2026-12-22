@@ -8,7 +8,9 @@ import type { AccessRole } from '../generated/prisma/client.js';
 import { SignJWT, jwtVerify } from 'jose';
 import { config } from '../config.js';
 import type { Tx } from '../lib/db.js';
-import { STAFF_LIMITS, endSessions, ensureSession, pastLimit } from './sessions.js';
+import { STAFF_LIMITS, endSessions, ensureSession, lockSessions, pastLimit } from './sessions.js';
+
+export { lockSessions };
 
 const scryptAsync = promisify(scrypt) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
 
@@ -149,16 +151,6 @@ export async function revokeOtherSessions(tx: Tx, userId: string, current: { raw
   const sec = (d: Date | null | undefined) => (d ? Math.floor(d.getTime() / 1000) : null);
   const keep = new Set(byCookie ? [byCookie.familyId] : live.filter((t) => current.authenticatedAt && sec(t.authenticatedAt) === sec(current.authenticatedAt)).map((t) => t.familyId));
   return endSessions(tx, { userId, id: { notIn: [...keep] } }, 'ended');
-}
-
-/**
- * One person's session changes in order. Ending sessions (`end`) waits for refreshes already
- * running and holds new ones off until it commits; refreshes (`rotate`) don't wait for each other
- * (FOR KEY SHARE doesn't conflict with itself, or with ordinary updates of the person's row).
- */
-export async function lockSessions(tx: Tx, userId: string, mode: 'rotate' | 'end'): Promise<void> {
-  if (mode === 'end') await tx.$queryRaw`SELECT 1 FROM "User" WHERE id = ${userId}::uuid FOR UPDATE`;
-  else await tx.$queryRaw`SELECT 1 FROM "User" WHERE id = ${userId}::uuid FOR KEY SHARE`;
 }
 
 /** Signs out the session behind this refresh token, and returns its id. */

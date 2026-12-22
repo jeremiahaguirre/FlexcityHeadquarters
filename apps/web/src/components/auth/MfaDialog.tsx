@@ -33,6 +33,8 @@ export function MfaDialog() {
   const [busy, setBusy] = useState<'passkey' | CodeChannel | 'verify' | 'resend' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** Every place is taken: how many devices they may be signed in on. */
+  const [most, setMost] = useState<number | null>(null);
   const resolver = useRef<((ok: boolean) => void) | null>(null);
   const codeInput = useRef<HTMLInputElement>(null);
   const firstChannel = useRef<HTMLButtonElement>(null);
@@ -43,9 +45,10 @@ export function MfaDialog() {
 
   useEffect(() => {
     setMfaHandler(
-      () =>
+      (places) =>
         new Promise<boolean>((resolve) => {
           resolver.current = resolve;
+          setMost(places ?? null);
           setError(null);
           setNotice(null);
           setHasPasskey(null);
@@ -181,7 +184,7 @@ export function MfaDialog() {
   const loading = hasPasskey === null || options === null;
 
   return (
-    <Dialog open={open} onClose={() => finish(false)} title={t(channels.length ? 'mfa.titleWithCodes' : 'mfa.title')} description={t(channels.length ? 'mfa.helpWithCodes' : 'mfa.help')} closeLabel={t('common.cancel')}>
+    <Dialog open={open} onClose={() => finish(false)} title={t(most || channels.length ? 'mfa.titleWithCodes' : 'mfa.title')} description={most ? t('mfa.placesTaken', { count: most }) : t(channels.length ? 'mfa.helpWithCodes' : 'mfa.help')} closeLabel={t('common.cancel')}>
       <div className="grid gap-4">
         {loading ? null : step === 'start' ? (
           <>

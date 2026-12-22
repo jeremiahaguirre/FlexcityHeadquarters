@@ -169,6 +169,19 @@ async function answer<T>(path: string, init: { method?: string; body?: unknown }
 
   if (!state.signedIn || !state.account) throw new ApiError(401, 'UNAUTHENTICATED', 'Not signed in');
   const data = await fixtures(roleOf(state.account));
+  // Where they're signed in: this device, and one more.
+  if (path === '/api/me/sessions' && method === 'GET') {
+    const { deviceLabel } = await import('../../../api/src/auth/deviceLabel');
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    return {
+      most: 3,
+      sessions: [
+        { id: 'demo-here', device: deviceLabel(navigator.userAgent), startedAt: ago(20), lastActiveAt: ago(0), current: true },
+        { id: 'demo-other', device: 'Safari, iPhone', startedAt: ago(200), lastActiveAt: ago(12), current: false },
+      ],
+      devices: [],
+    } as T;
+  }
   // What's new: a sample note (lib/demoUpdates.ts), not part of the recordings.
   const updates = demoWhatsNew(path, method);
   if (updates !== undefined) return updates as T;

@@ -23,6 +23,7 @@ import { LOCALE_COOKIE } from '@/lib/i18n';
 import { useSession } from '@/lib/session';
 import { useAction, useQuery } from '@/lib/useQuery';
 import { PasskeysCard } from '@/components/auth/PasskeysCard';
+import { SessionsCard } from '@/components/auth/SessionsCard';
 import { addPasskey } from '@/lib/passkeys';
 import { AppearanceCard } from '@/components/shell/AppearanceCard';
 import { PushCard } from '@/components/device/PushCard';
@@ -152,6 +153,7 @@ export default function ProfilePage() {
           add={addPasskey}
           remove={(id) => api(`/api/me/passkeys/${id}`, { method: 'DELETE' })}
         />
+        {me.support ? null : <SessionsCard />}
         <Card>
           <CardHeader title={t('profile.certifications')} action={<Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" aria-hidden="true" />} onClick={() => setAdding('new')}>{t('profile.addCert')}</Button>} />
           <CardBody className="pt-3">

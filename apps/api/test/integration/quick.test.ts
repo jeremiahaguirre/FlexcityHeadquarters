@@ -30,6 +30,8 @@ const call = (method: 'get' | 'post' | 'patch' | 'delete', path: string, o: { to
 const deviceCookie = (r: { headers: Record<string, unknown> }) => String(r.headers['set-cookie']).split(';')[0]!;
 /** Signs in with a password, remembers the device, and returns its cookie. */
 async function remember(email?: string, device?: string) {
+  // More devices than sign-ins allowed at once (sessionCount.test.ts): the earlier ones are over, as after 30 minutes.
+  await owner.userSession.updateMany({ where: { tenantId: t.tenant.id, endedAt: null }, data: { endedAt: new Date(), endedReason: 'idle' } });
   const r = await call('post', '/api/quick/device', { token: await signIn(email), device });
   expect(r.status).toBe(204);
   return deviceCookie(r);
