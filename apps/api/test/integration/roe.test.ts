@@ -349,6 +349,17 @@ describe('the pay periods on a Record of Employment', () => {
     expect(amounts((await as().file({ lastDay: '2024-01-12' })).body)).toEqual([[1, 1000]]);
   });
 
+  it('put a payout made just before a rehire on the earlier job’s record, though the first new pay period had begun', async () => {
+    await owner.offboarding.create({ data: { tenantId: t.tenant.id, userId: person, lastDay: new Date('2024-01-12'), reason: 'END_OF_SEASON', checklist: [], createdById: t.users[1]!.id, completedAt: new Date('2024-01-13') } });
+    await owner.user.update({ where: { id: person }, data: { hireDate: new Date('2024-02-08') } });
+    await run('2024-01-01', 2, { hours: 40, insurable: 1000 });
+    await run('2024-01-29', 1, { hours: 0, insurable: 100 }, { kind: 'OFF_CYCLE' });
+    await run('2024-01-29', 2, { hours: 10, insurable: 500 });
+    await run('2024-02-12', 2, { hours: 40, insurable: 900 });
+    expect(amounts((await as().file({ lastDay: '2024-01-12' })).body)).toEqual([[1, 1100]]);
+    expect(amounts((await as().file()).body)).toEqual([[1, 900], [2, 500]]);
+  });
+
   it('take a recorded departure into account when only a payout made after it is still inside the 53 weeks', async () => {
     const leftOn = (d: string) => owner.offboarding.create({ data: { tenantId: t.tenant.id, userId: person, lastDay: new Date(d), reason: 'END_OF_SEASON', checklist: [], createdById: t.users[1]!.id, completedAt: new Date(d) } });
     await owner.user.update({ where: { id: person }, data: { hireDate: new Date('2024-05-20') } });
@@ -413,7 +424,10 @@ describe('the pay periods on a Record of Employment', () => {
     await owner.payRun.deleteMany({ where: { tenantId: t.tenant.id, periodStart: new Date('2024-01-15') } });
     await run('2024-01-15', 2, { hours: 40, insurable: 900 }, { paidIn: a! });
     expect(amounts((await as().file({ lastDay: '2024-02-08' })).body)).toEqual([[1, 0], [2, 900], [3, 1000]]);
-    await owner.payRun.deleteMany({ where: { tenantId: t.tenant.id, departmentId: a! } });
+    // Without one there (a one-time payment larger than their wages), it's the department that paid them before.
+    await owner.payStatement.updateMany({ where: { tenantId: t.tenant.id, departmentId: a! }, data: { departmentId: null } });
+    expect(await code({ lastDay: '2024-02-08' })).toBeNull();
+    await owner.payRun.deleteMany({ where: { tenantId: t.tenant.id, periodStart: new Date('2024-01-29'), departmentId: b! } });
     expect(await code({ lastDay: '2024-02-08' })).toBe('ROE_FINAL_PAY_MISSING');
   });
 

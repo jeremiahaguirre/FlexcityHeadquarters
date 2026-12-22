@@ -394,6 +394,8 @@ export async function roeFigures(tx: Tx, userId: string, opts: { lastDay?: strin
   const days = latest.days;
   // Their payroll: runs for everyone, or for a department that has paid them.
   const departments = [...new Set(own.flatMap((s) => s.departmentId ?? []))];
+  // Theirs in the latest period; a run for everyone leaves it empty when a one-time payment was the largest line.
+  const theirs = latest.paidIn ?? own.find((s) => s.start < latest.start && s.paidIn)?.paidIn ?? null;
   const wasRun = async (start: string, by: Array<string | null> = departments) =>
     (await tx.payRun.count({ where: { ...PAID, kind: { not: 'OFF_CYCLE' }, periodStart: new Date(start), periodEnd: new Date(plus(start, days - 1)), OR: [{ departmentId: null }, ...by.map((departmentId) => ({ departmentId }))] } })) > 0;
   let finalStart = latest.start;
@@ -401,9 +403,9 @@ export async function roeFigures(tx: Tx, userId: string, opts: { lastDay?: strin
   else if (lastDay && lastDay > latest.end) {
     const start = plus(latest.start, Math.floor(between(latest.start, lastDay) / days) * days);
     // A run of the same payroll, on other dates or of another length, covers that day: approving one wouldn't help.
-    const other = { ...PAID, kind: { not: 'OFF_CYCLE' as const }, periodStart: { lte: new Date(lastDay) }, periodEnd: { gte: new Date(lastDay) }, OR: [{ departmentId: null }, { departmentId: latest.paidIn }] };
+    const other = { ...PAID, kind: { not: 'OFF_CYCLE' as const }, periodStart: { lte: new Date(lastDay) }, periodEnd: { gte: new Date(lastDay) }, OR: [{ departmentId: null }, { departmentId: theirs }] };
     // Only their latest department's run (or one for everyone) shows what they were paid for the last days.
-    if (await wasRun(start, [latest.paidIn])) finalStart = start;
+    if (await wasRun(start, [theirs])) finalStart = start;
     else problem = (await tx.payRun.count({ where: other })) ? 'ROE_PERIODS_IRREGULAR' : 'ROE_FINAL_PAY_MISSING';
   }
   const finalEnd = plus(finalStart, days - 1);
@@ -456,7 +458,8 @@ export async function roeFigures(tx: Tx, userId: string, opts: { lastDay?: strin
   // Back at work after the last day: pay from then on is for another record.
   const next = lastDay ? mine.filter((s) => s.start > finalEnd && s.regular && s.worked).sort((a, b) => a.start.localeCompare(b.start))[0] : undefined;
   const rehired = lastDay && hireDate && iso(hireDate) > finalEnd ? iso(hireDate) : null;
-  const until = [next?.start, rehired].filter((d) => d != null).sort()[0];
+  // When the hire date is inside that next period, the earlier job's record goes up to the hire date.
+  const until = rehired && (!next || next.end >= rehired) ? rehired : next?.start;
   // A payment dated across that hire date is on the next record, which counts it from the hire date.
   const nextRecords = (x: (typeof mine)[number]) => rehired != null && x.start < rehired && x.end >= rehired;
   const covered = mine.filter((x) => x.at >= oldest && !nextRecords(x) && (x.start <= finalEnd || !until || x.start < until));
