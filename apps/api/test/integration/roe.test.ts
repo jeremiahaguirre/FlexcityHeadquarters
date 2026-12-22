@@ -300,6 +300,35 @@ describe('the pay periods on a Record of Employment', () => {
     expect(await code()).toBe('ROE_PERIODS_IRREGULAR');
   });
 
+  it('and leave out pay from before the hire date only when a departure is recorded in between', async () => {
+    for (const d of ['2024-01-01', '2024-01-15', '2024-01-29', '2024-02-12']) await run(d, 2, { hours: 40, insurable: 1000 });
+    await owner.user.update({ where: { id: person }, data: { hireDate: new Date('2024-01-29') } });
+    expect([await code(), await code({ lastDay: '2024-02-23' }), (await as().figures()).problem]).toEqual(['ROE_HIRE_DATE', 'ROE_HIRE_DATE', 'ROE_HIRE_DATE']);
+    const off = await owner.offboarding.create({ data: { tenantId: t.tenant.id, userId: person, lastDay: new Date('2024-01-12'), reason: 'END_OF_SEASON', checklist: [], createdById: t.users[1]!.id, completedAt: new Date('2024-01-13') } });
+    expect(await code()).toBe('ROE_HIRE_DATE'); // paid for work after that departure
+    await owner.offboarding.update({ where: { id: off.id }, data: { lastDay: new Date('2024-01-26') } });
+    expect(amounts((await as().file()).body)).toEqual([[1, 1000], [2, 1000]]);
+  });
+
+  it('count an off-cycle payment dated across the hire date in the period that holds it', async () => {
+    await owner.user.update({ where: { id: person }, data: { hireDate: new Date('2024-01-15') } });
+    await run('2024-01-11', 1, { hours: 5, insurable: 100 }, { kind: 'OFF_CYCLE' });
+    await run('2024-01-15', 2, { hours: 40, insurable: 1000 });
+    const file = (await as().file()).body as string;
+    expect([amounts(file), tag(file, 'B10')]).toEqual([[[1, 1100]], '2024-01-15']);
+  });
+
+  it('that no approval can fix say so: a department’s period across a change of length, or a last day in a run of another length', async () => {
+    await run('2024-01-01', 4, { hours: 30, insurable: 777 });
+    await run('2024-01-08', 1, { hours: 20, insurable: 500 });
+    await run('2024-01-15', 2, { hours: 40, insurable: 1000 });
+    expect(await code()).toBe('ROE_PERIODS_IRREGULAR');
+    await owner.payRun.deleteMany({ where: { tenantId: t.tenant.id } });
+    await run('2024-01-01', 2, { hours: 40, insurable: 1000 });
+    await run('2024-01-15', 1, null);
+    expect(await code({ lastDay: '2024-01-17' })).toBe('ROE_PERIODS_IRREGULAR');
+  });
+
   it('the screen says when no run covers the time since the hire date', async () => {
     await run('2024-01-15', 2, { hours: 40, insurable: 1000 });
     expect((await as().figures()).earlierUnknown).toBe(true);

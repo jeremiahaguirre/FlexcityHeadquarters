@@ -56,7 +56,9 @@ How the app applies them:
   starts after the change, at the first period of the new length (block 10). No file is made while pay it should hold
   waits for approval, while no approved regular run covers the last day, when the person's periods overlap, don't
   follow one another or aren't one, two or four weeks long, or when some approved pay belongs to no period for sure
-  (leave approved late and paid after the last day; a payout between two lengths of period).
+  (leave approved late and paid after the last day; a payout between two lengths of period). Pay from before the hire
+  date is left out as an earlier job's when a departure is recorded in between; without one, no file is made, since the
+  hire date may be wrong.
 - **ROE, by hand in ROE Web:** when no run here covers the time from the hire date to the first period listed, the
   screen says so and HR adds those periods. The app doesn't know about an earlier ROE, so when one was made since the hire date, HR
   takes out the periods and hours it covered and sets block 10 to the first day worked after it. A vacation payout

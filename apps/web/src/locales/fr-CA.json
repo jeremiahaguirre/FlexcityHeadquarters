@@ -780,6 +780,7 @@
     "ROE_FINAL_PAY_MISSING": "Aucune paie régulière approuvée ne couvre le dernier jour payé. Approuvez d’abord cette paie ou corrigez la date.",
     "ROE_PAY_WAITING": "Une partie de la paie de cette personne pour ces périodes est dans une paie qui n’est pas encore approuvée. Approuvez-la ou annulez-la d’abord.",
     "ROE_PERIODS_IRREGULAR": "Les périodes de paie de cette personne se chevauchent, ne se suivent pas ou ne durent pas une, deux ou quatre semaines : son relevé d’emploi doit être fait à la main dans RE Web.",
+    "ROE_HIRE_DATE": "Il y a de la paie antérieure à la date d’embauche de cette personne, sans départ inscrit entre les deux. Corrigez la date d’embauche ou faites ce relevé d’emploi à la main dans RE Web.",
     "ROE_PAY_UNMATCHED": "Une partie de la paie approuvée, comme un congé payé après le dernier jour, ne peut être rattachée à aucune période de paie : ce relevé d’emploi doit être fait à la main dans RE Web.",
     "HOST_UNKNOWN": "Ce nom de serveur est introuvable.",
     "INVALID_CREDENTIALS": "Le courriel ou le mot de passe est incorrect.",
