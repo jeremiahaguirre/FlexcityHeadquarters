@@ -137,7 +137,7 @@ describe('certifications', () => {
     });
     await owner.userPosition.create({ data: { tenantId: t.tenant.id, userId: guard.id, positionId: t.position.id } });
     const leeToken = await signAccessToken({ sub: guard.id, tid: t.tenant.id, roles: ['STAFF'] });
-    const added = await call(leeToken).post('/api/me/certifications', { certificationId: t.nls.id, issueDate: '2026-01-10', expiryDate: '2028-01-10' });
+    const added = await call(leeToken).post('/api/me/certifications', { certificationId: t.nls.id, issueDate: '2026-01-10', expiryDate: '2038-01-10' });
     expect(added.body.verified).toBe(false);
 
     const { offer } = await seedOpenOffer(t, 8);
@@ -171,10 +171,10 @@ describe('certifications', () => {
     const other = await signAccessToken({ sub: t.users[0]!.id, tid: t.tenant.id, roles: ['STAFF'] });
     const added = await call(tok).post('/api/me/certifications', { certificationId: t.nls.id, issueDate: '2026-02-01', expiryDate: '2026-02-02' });
     // Someone else's entry: not theirs to change.
-    expect((await call(other).patch(`/api/me/certifications/${added.body.id}`, { certificationId: t.nls.id, issueDate: '2026-02-01', expiryDate: '2028-02-01' })).status).toBe(404);
-    const fixed = await call(tok).patch(`/api/me/certifications/${added.body.id}`, { certificationId: t.nls.id, issueDate: '2026-02-01', expiryDate: '2028-02-01' });
+    expect((await call(other).patch(`/api/me/certifications/${added.body.id}`, { certificationId: t.nls.id, issueDate: '2026-02-01', expiryDate: '2038-02-01' })).status).toBe(404);
+    const fixed = await call(tok).patch(`/api/me/certifications/${added.body.id}`, { certificationId: t.nls.id, issueDate: '2026-02-01', expiryDate: '2038-02-01' });
     expect(fixed.status).toBe(200);
-    expect(fixed.body.expiryDate).toBe('2028-02-01');
+    expect(fixed.body.expiryDate).toBe('2038-02-01');
 
     const gone = await call(tok).delete(`/api/me/certifications/${added.body.id}`);
     expect(gone.status).toBe(200);

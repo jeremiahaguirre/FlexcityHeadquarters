@@ -774,6 +774,7 @@
     "EMPLOYEE_NUMBER_TAKEN": "Une personne de votre organisation a déjà ce numéro d’employé.",
     "EXTERNAL_ID_TAKEN": "Cet identifiant externe est déjà utilisé.",
     "FEATURE_OFF": "Cette fonction est désactivée pour votre organisation.",
+    "QUEBEC_EMPLOYER_RATES_MISSING": "Ajoutez les cotisations de l’employeur (Fonds des services de santé, normes du travail, développement des compétences) avant de marquer la table du Québec comme vérifiée.",
     "FILING_INCOMPLETE": "Il manque des renseignements pour produire ce fichier.",
     "ROE_NO_PAY": "Cette personne n’a aucune paie approuvée pour un relevé d’emploi.",
     "ROE_FINAL_PAY_MISSING": "Aucune paie régulière approuvée ne couvre le dernier jour payé. Approuvez d’abord cette paie ou corrigez la date.",
