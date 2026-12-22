@@ -19,8 +19,8 @@ names what it was checked against.
   Québec's *Parameters of the Personal Income Tax System for 2027*. `apps/api/test/unit/taxTables2027.test.ts`
   checks the rate tables, basic amounts and contributions against the constants, credits and yearly maximums that
   CRA prints, and holds the other figures (Ontario's surtax, reduction and health premium, the Canada employment
-  amount, Quebec's income tax) to what the publications say. FH still compares every number before verifying,
-  and again if CRA publishes a July edition.
+  amount, Quebec's thresholds, basic amount and maximum deduction) to what the publications say. FH still
+  compares every number before verifying, and again if CRA publishes a July edition.
 - **Quebec 2027, still open:** compare the four tax rates and the 6% employment deduction with TP-1015.F, and add
   the employer's contributions (health services fund, labour standards, workforce skills) from TPZ-1015.R.
   Until they are added, the Dev console refuses to verify the table, so no Quebec pay run dated 2027 can be approved.
@@ -28,11 +28,12 @@ names what it was checked against.
   personal amount is wrong: $13,094 from January 1, 2026, not $11,288. British Columbia's lowest rate (5.06%),
   Newfoundland and Labrador's and Nova Scotia's brackets, Prince Edward Island's missing $200,000 bracket, and
   the basic amounts of Nova Scotia, Prince Edward Island and Saskatchewan differ from the 2026 figures in the
-  124th edition (tables 8.22 and 8.23): check these first.
+  124th edition (tables 8.22 and 8.23). Quebec's QPP rate is 6.40% (base 5.40%); tables 8.24 and 8.25 give 6.30%
+  (base 5.30%). Check these first.
 - **Not modelled:** Manitoba's and Yukon's phase-out of the basic personal amount for high earners, Alberta's
   extra credit on large claims (K5P), Yukon's employment credit (K4P), provincial credits for dependants
-  beyond the TD1 claim amount, and the flat 15% (10% in Quebec) on a bonus when the year's pay with it is $5,000 or
-  less. TD1 amounts typed on a pay profile are used as they are: without a new TD1, CRA asks the employer to index
+  beyond the TD1 claim amount, and the flat 15% (10% in Quebec) on a bonus when the year's taxable income with it is
+  $5,000 or less. TD1 amounts typed on a pay profile are used as they are: without a new TD1, CRA asks the employer to index
   them each January, so payroll staff update them by hand.
 
 Method follows T4127 option 1 (annualize, compute, divide by pay periods). Bonuses, retroactive pay

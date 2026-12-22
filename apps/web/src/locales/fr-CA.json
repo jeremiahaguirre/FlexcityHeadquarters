@@ -774,7 +774,7 @@
     "EMPLOYEE_NUMBER_TAKEN": "Une personne de votre organisation a déjà ce numéro d’employé.",
     "EXTERNAL_ID_TAKEN": "Cet identifiant externe est déjà utilisé.",
     "FEATURE_OFF": "Cette fonction est désactivée pour votre organisation.",
-    "QUEBEC_EMPLOYER_RATES_MISSING": "Ajoutez les cotisations de l’employeur (Fonds des services de santé, normes du travail, développement des compétences) avant de valider la table du Québec.",
+    "QUEBEC_EMPLOYER_RATES_MISSING": "Ajoutez les cotisations de l’employeur (Fonds des services de santé, normes du travail, développement des compétences) avant de marquer la table du Québec comme vérifiée.",
     "FILING_INCOMPLETE": "Il manque des renseignements pour produire ce fichier.",
     "HOST_UNKNOWN": "Ce nom de serveur est introuvable.",
     "INVALID_CREDENTIALS": "Le courriel ou le mot de passe est incorrect.",
