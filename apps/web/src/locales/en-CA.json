@@ -783,7 +783,7 @@
     "ROE_FINAL_PAY_MISSING": "No approved regular pay run covers the last day paid. Approve that pay run first, or correct the day.",
     "ROE_PAY_WAITING": "Some of this person’s pay for these periods is in a pay run that isn’t approved yet. Approve or void it first.",
     "ROE_PERIODS_IRREGULAR": "This person’s pay periods overlap, don’t follow one another, or aren’t one, two or four weeks long, so their Record of Employment has to be made by hand in ROE Web.",
-    "ROE_HIRE_DATE": "There is pay from before this person’s hire date, and no departure recorded in between. Correct the hire date, or make this Record of Employment by hand in ROE Web.",
+    "ROE_HIRE_DATE": "There is pay that this person’s recorded jobs don’t explain. Record a departure that is missing or correct the hire date, or make this Record of Employment by hand in ROE Web.",
     "ROE_PAY_UNMATCHED": "Some approved pay, such as leave paid after the last day, can’t be matched to a pay period, so this Record of Employment has to be made by hand in ROE Web.",
     "HOST_UNKNOWN": "That server name can’t be found.",
     "INVALID_CREDENTIALS": "Email or password is incorrect.",

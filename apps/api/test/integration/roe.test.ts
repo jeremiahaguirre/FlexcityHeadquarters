@@ -373,6 +373,27 @@ describe('the pay periods on a Record of Employment', () => {
     await leftOn('2024-01-26');
     expect(amounts((await as().file({ lastDay: '2024-01-12' })).body)).toEqual([[1, 1000]]);
     expect(amounts((await as().file({ lastDay: '2024-01-26' })).body)[0]).toEqual([1, 225]);
+    // The later departure alone doesn’t: they may never have left on January 12.
+    await owner.offboarding.deleteMany({ where: { tenantId: t.tenant.id, lastDay: new Date('2024-01-12') } });
+    expect(await code({ lastDay: '2024-01-12' })).toBe('ROE_HIRE_DATE');
+    // Nor does a departure from another job, months after that pay.
+    await owner.offboarding.deleteMany({ where: { tenantId: t.tenant.id } });
+    await leftOn('2024-01-12');
+    await run('2024-04-08', 2, { hours: 40, insurable: 900 });
+    await run('2024-04-22', 2, { hours: 40, insurable: 900 });
+    await leftOn('2024-05-03');
+    expect(await code({ lastDay: '2024-01-12' })).toBe('ROE_HIRE_DATE');
+  });
+
+  it('don’t leave out hours paid after a departure when the hire date doesn’t say they came back', async () => {
+    await run('2024-01-01', 2, { hours: 40, insurable: 1000 });
+    await run('2024-01-15', 2, { hours: 5, insurable: 125 });
+    // No departure on file: a break, and the work after it is after it.
+    expect(amounts((await as().file({ lastDay: '2024-01-12' })).body)).toEqual([[1, 1000]]);
+    await owner.offboarding.create({ data: { tenantId: t.tenant.id, userId: person, lastDay: new Date('2024-01-12'), reason: 'END_OF_SEASON', checklist: [], createdById: t.users[1]!.id, completedAt: new Date('2024-01-13') } });
+    expect(await code({ lastDay: '2024-01-12' })).toBe('ROE_HIRE_DATE');
+    await owner.user.update({ where: { id: person }, data: { hireDate: new Date('2024-01-15') } });
+    expect(amounts((await as().file({ lastDay: '2024-01-12' })).body)).toEqual([[1, 1000]]);
   });
 
   it('take a recorded departure into account when only a payout made after it is still inside the 53 weeks', async () => {

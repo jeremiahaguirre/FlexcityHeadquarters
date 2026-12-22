@@ -354,8 +354,9 @@ export async function lastDayOf(tx: Tx, userId: string): Promise<string | null> 
  * - Pay from before the hire date is an earlier job's when a departure is recorded in between, or when the last day
  *   is before the hire date too. Without a departure, the hire date may be wrong: that's a problem.
  *
- * Every payment since the oldest period the record can hold is either in a period or a `problem`, which says why the
- * figures can't be filed as they are: nothing is left out without a word.
+ * Every payment since the oldest period the record can hold is in a period, is another record's, or is a `problem`,
+ * which says why the figures can't be filed as they are. One case can't be told apart: with a last day typed and no
+ * departure on file, work paid after it is taken for a return to work, not for hours approved late.
  */
 export async function roeFigures(tx: Tx, userId: string, opts: { lastDay?: string | null } = {}) {
   const lastDay = opts.lastDay ?? null;
@@ -454,11 +455,20 @@ export async function roeFigures(tx: Tx, userId: string, opts: { lastDay?: strin
   });
 
   // Back at work after the last day: pay from then on is for another record.
-  const next = lastDay ? mine.filter((s) => s.start > finalEnd && s.regular && s.worked).sort((a, b) => a.start.localeCompare(b.start))[0] : undefined;
+  const later = lastDay ? mine.filter((s) => s.start > finalEnd && s.regular && s.worked).sort((a, b) => a.start.localeCompare(b.start)) : [];
+  const next = later[0];
   const rehired = lastDay && hireDate && iso(hireDate) > finalEnd ? iso(hireDate) : null;
-  // Work in regular pay between the last day and the hire date is another job's only if they left that one too. If not,
-  // it is late pay of this job, or the hire date is wrong: leaving it out would give a record that is short.
-  if (rehired && next && next.end < rehired && !(await tx.offboarding.count({ where: { userId, lastDay: { gte: new Date(next.start), lt: new Date(rehired) } } }))) problem ??= 'ROE_HIRE_DATE';
+  // Work paid in regular periods after the last day is another job's only if they left this one, came back and left
+  // again by the end of that work. Otherwise it may be hours of this job approved late, which would be left out. The
+  // same when they left and the hire date doesn't say they came back. Without a departure on file, the record is for a
+  // break (a layoff, a leave), and later work is simply after it.
+  if (next && (!rehired || next.end < rehired)) {
+    let through = next.end;
+    for (const s of later) if (s.start <= plus(through, 1) && s.end > through) through = s.end;
+    const departures = (await tx.offboarding.findMany({ where: { userId, lastDay: { gte: new Date(finalStart), lte: new Date(through) } }, select: { lastDay: true } })).map((o) => iso(o.lastDay));
+    const left = departures.some((d) => d < next.start);
+    if (rehired ? !left || !departures.some((d) => d >= next.start) : left) problem ??= 'ROE_HIRE_DATE';
+  }
   // When the hire date is inside that next period, the earlier job's record goes up to the hire date.
   const until = rehired && (!next || next.end >= rehired) ? rehired : next?.start;
   // A payment dated across that hire date is on the next record, which counts it from the hire date.
