@@ -54,6 +54,8 @@ const ALLOWED: Array<{ route: string; why: string }> = [
   { route: 'POST /api/kiosk/unpair', why: 'clears the calling browser’s own kiosk cookie; touches no data' },
   { route: 'POST /api/auth/support/end', why: 'clears the calling browser’s own support-visit cookie' },
   { route: 'POST /api/auth/logout', why: 'signs the caller out' },
+  { route: 'POST /api/quick/device', why: 'remembers the calling device for the caller’s own quick punch' },
+  { route: 'DELETE /api/quick/device', why: 'forgets the calling device (its own cookie)' },
   { route: 'POST /api/auth/passkey/options', why: 'a sign-in challenge for the caller; stores only the challenge' },
   { route: 'POST /api/auth/step-up/options', why: 'a step-up challenge for the caller' },
   { route: 'POST /api/auth/refresh', why: 'the caller’s own session' },
