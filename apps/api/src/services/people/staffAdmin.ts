@@ -175,6 +175,8 @@ export async function updatePerson(tx: Tx, a: AuthContext, id: string, change: P
   if (newEmail && emailPending) await requestEmailChange(tx, a.tenantId, before, newEmail, a.userId);
   else if (newEmail) await applyEmail(tx, a.tenantId, before, newEmail);
   if (body.status && body.status !== 'ACTIVE') {
+    // Quick punch too: reactivating someone never brings an old device back.
+    await tx.trustedDevice.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
     await tx.refreshToken.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
     forgetActive(id);
     // They can no longer sign in to end a working-alone session or stop sharing: it ends here.

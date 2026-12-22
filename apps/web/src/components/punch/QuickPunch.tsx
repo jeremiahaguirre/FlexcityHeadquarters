@@ -69,8 +69,9 @@ export function QuickPunch() {
   }
 
   async function show(tok: string) {
-    const { state: next, sent, waiting: left } = await openQuick(tok);
+    const { state: next, sent, waiting: left, rejected } = await openQuick(tok);
     if (sent) setSaid(t('timeclock.offline.sentToast', { count: sent }));
+    if (rejected) setError(t('quick.refused', { count: rejected }));
     setWaiting(left);
     setState(next);
     setFacilityId(next.facilities.length === 1 ? next.facilities[0]!.id : '');
@@ -93,13 +94,15 @@ export function QuickPunch() {
       const r = await quickApi<{ locationStatus: string }>(`/api/timeclock/${kind}`, { method: 'POST', token: tok, body: { ...body, clientId: tap.clientId, occurredAt: tap.occurredAt, sentAt: new Date().toISOString() } });
       setSaid(kind === 'in' ? t(`timeclock.location.${r.locationStatus}`) : t('timeclock.clockedOut'));
     } catch (e) {
-      if (!unreachable(e)) throw e;
+      // A token that ran out while the phone slept keeps the tap too.
+      if (!unreachable(e) && !(e instanceof ApiError && e.status === 401)) throw e;
       // The same tap, sent again at the next unlock or sign-in: the API recognizes its id.
       enqueuePunch(s.userId, { ...tap, ...(body ? { body, place: s.shift?.facility ?? s.facilities.find((f) => f.id === facilityId)?.name } : {}) });
       setSaid(t(kind === 'in' ? 'timeclock.offline.savedIn' : 'timeclock.offline.savedOut'));
       return lock();
     }
-    setState(await quickState(tok));
+    // Recorded; without its new state the panel closes rather than offer the old button again.
+    await quickState(tok).then(setState, lock);
   }
   async function alone(action: 'check-in' | 'help', tok: string, s: QuickState) {
     await quickApi(`/api/me/lone-work/${action}`, { method: 'POST', token: tok, body: (s.loneWork?.shareLocation && (await currentPosition())) || {} });

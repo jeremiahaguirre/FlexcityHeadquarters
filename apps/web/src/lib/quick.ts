@@ -65,10 +65,10 @@ export const quickState = (token: string) => quickApi<QuickState>('/api/quick/st
  * the API's picture of the clock is behind and a new punch would close or open the wrong one, so
  * none is offered (`waiting`).
  */
-export async function openQuick(token: string): Promise<{ state: QuickState; sent: number; waiting: number }> {
+export async function openQuick(token: string): Promise<{ state: QuickState; sent: number; waiting: number; rejected: number }> {
   const state = await quickState(token);
-  const { sent } = await syncPunches(state.userId, { force: true, send: (path, body) => quickApi(path, { method: 'POST', body, token }) });
-  return { state: sent ? await quickState(token) : state, sent, waiting: waitingCount(state.userId) };
+  const { sent, rejected } = await syncPunches(state.userId, { force: true, send: (path, body) => quickApi(path, { method: 'POST', body, token }) });
+  return { state: sent ? await quickState(token) : state, sent, waiting: waitingCount(state.userId), rejected };
 }
 
 /** The phone itself has no answer from the API (no signal, or the API is down): a punch is kept to send later. */

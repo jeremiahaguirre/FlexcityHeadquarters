@@ -45,5 +45,9 @@ describe('quick punch client', () => {
     fetchMock.mockResolvedValueOnce(answer(200, { userId: 'u1' })).mockResolvedValueOnce(answer(200, {})).mockResolvedValueOnce(answer(200, { userId: 'u1', open: null }));
     expect(await q.openQuick('short')).toMatchObject({ sent: 1, waiting: 0, state: { open: null } });
     expect(waitingCount('u1')).toBe(0);
+    // One the API refuses is reported, and no longer holds up the next.
+    enqueuePunch('u1', { clientId: 'in-2', kind: 'in', occurredAt: '2026-12-22T19:00:00.000Z' });
+    fetchMock.mockResolvedValueOnce(answer(200, { userId: 'u1' })).mockResolvedValueOnce(answer(409, { code: 'ALREADY_CLOCKED_IN', message: 'x' }));
+    expect(await q.openQuick('short')).toMatchObject({ sent: 0, waiting: 0, rejected: 1 });
   });
 });
