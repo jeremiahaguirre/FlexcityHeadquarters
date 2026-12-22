@@ -355,8 +355,9 @@ export async function lastDayOf(tx: Tx, userId: string): Promise<string | null> 
  *   is before the hire date too. Without a departure, the hire date may be wrong: that's a problem.
  *
  * Every payment since the oldest period the record can hold is in a period, is another record's, or is a `problem`,
- * which says why the figures can't be filed as they are. One case can't be told apart: with a last day typed and no
- * departure on file up to the work paid after it, that work is taken for a return, not for hours approved late.
+ * which says why the figures can't be filed as they are. Some cases can't be told apart: with a last day typed, work
+ * paid after it is taken for a return, not for hours approved late, when no departure is on file before that work, when
+ * it starts more than 60 days later, or when a second departure is recorded for it.
  */
 export async function roeFigures(tx: Tx, userId: string, opts: { lastDay?: string | null } = {}) {
   const lastDay = opts.lastDay ?? null;
