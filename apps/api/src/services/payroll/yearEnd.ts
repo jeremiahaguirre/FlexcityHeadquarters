@@ -399,8 +399,8 @@ export async function roeFigures(tx: Tx, userId: string, opts: { lastDay?: strin
   if (lastDay && lastDay < latest.start) problem = 'ROE_FINAL_PAY_MISSING';
   else if (lastDay && lastDay > latest.end) {
     const start = plus(latest.start, Math.floor(between(latest.start, lastDay) / days) * days);
-    // A run on other dates or of another length covers that day: approving one wouldn't help.
-    const other = { ...PAID, kind: { not: 'OFF_CYCLE' as const }, periodStart: { lte: new Date(lastDay) }, periodEnd: { gte: new Date(lastDay) }, OR: [{ departmentId: null }, { departmentId: { in: departments } }] };
+    // A run of the same payroll, on other dates or of another length, covers that day: approving one wouldn't help.
+    const other = { ...PAID, kind: { not: 'OFF_CYCLE' as const }, periodStart: { lte: new Date(lastDay) }, periodEnd: { gte: new Date(lastDay) }, OR: [{ departmentId: null }, { departmentId: latest.departmentId }] };
     if (await wasRun(start)) finalStart = start;
     else problem = (await tx.payRun.count({ where: other })) ? 'ROE_PERIODS_IRREGULAR' : 'ROE_FINAL_PAY_MISSING';
   }
@@ -411,9 +411,11 @@ export async function roeFigures(tx: Tx, userId: string, opts: { lastDay?: strin
   // How far back: 53 weeks, a change of the periods' length, or the first period known.
   let oldest = plus(finalStart, -(Math.ceil((53 * 7) / days) - 1) * days);
   if (hired) {
-    const earlier = statements.filter((s) => s.end < hired && s.start >= oldest);
-    const lastWorked = earlier.filter((s) => s.worked).map((s) => s.start).sort().at(-1) ?? earlier.map((s) => s.start).sort()[0];
-    if (lastWorked && !(await tx.offboarding.count({ where: { userId, lastDay: { gte: new Date(lastWorked), lt: new Date(hired) } } }))) problem ??= 'ROE_HIRE_DATE';
+    // The departure comes after the last work of the earlier job, which may be from before the 53 weeks.
+    const earlier = statements.filter((s) => s.end < hired);
+    const lastWorked = earlier.filter((s) => s.worked).map((s) => s.start).sort().at(-1);
+    const left = { ...(lastWorked && { gte: new Date(lastWorked) }), lt: new Date(hired) };
+    if (earlier.some((s) => s.start >= oldest && (s.earnings || s.hours)) && !(await tx.offboarding.count({ where: { userId, lastDay: left } }))) problem ??= 'ROE_HIRE_DATE';
   }
   let lengthChanged = false;
   let first = finalStart;
@@ -430,7 +432,8 @@ export async function roeFigures(tx: Tx, userId: string, opts: { lastDay?: strin
     }
   }
   // A department's period that runs across the change would be in neither record.
-  if (own.some((s) => s.start < oldest && s.end >= oldest)) problem ??= 'ROE_PERIODS_IRREGULAR';
+  const across = mine.filter((s) => s.regular === regular && s.start < oldest && s.end >= oldest);
+  if (across.length) problem ??= across.every((s) => s.waiting) ? 'ROE_PAY_WAITING' : 'ROE_PERIODS_IRREGULAR';
   // An off-cycle payment from before the first regular one: back to the period it starts in.
   for (const s of paid.filter((x) => x.at >= oldest && x.at < first)) {
     const start = plus(finalStart, -Math.ceil(between(s.at, finalStart) / days) * days);

@@ -310,6 +310,28 @@ describe('the pay periods on a Record of Employment', () => {
     expect(amounts((await as().file()).body)).toEqual([[1, 1000], [2, 1000]]);
   });
 
+  it('take a recorded departure into account when only a payout made after it is still inside the 53 weeks', async () => {
+    const leftOn = (d: string) => owner.offboarding.create({ data: { tenantId: t.tenant.id, userId: person, lastDay: new Date(d), reason: 'END_OF_SEASON', checklist: [], createdById: t.users[1]!.id, completedAt: new Date(d) } });
+    await owner.user.update({ where: { id: person }, data: { hireDate: new Date('2024-05-20') } });
+    await run('2023-08-14', 2, { hours: 40, insurable: 900 });
+    await run('2023-08-28', 2, { hours: 0, insurable: 300 }, { kind: 'OFF_CYCLE' });
+    for (let i = 0; i < 8; i++) await run(plus('2024-05-20', i * 14), 2, { hours: 40, insurable: 1000 });
+    const thisSeason = Array.from({ length: 8 }, (_, i) => [i + 1, 1000]);
+    expect(await code()).toBe('ROE_HIRE_DATE');
+    await leftOn('2023-08-11');
+    expect(await code()).toBe('ROE_HIRE_DATE'); // paid for work after that departure
+    await leftOn('2023-08-25');
+    expect(amounts((await as().file()).body)).toEqual(thisSeason);
+    // The app holds the payout but not the work before it: any departure before the hire date will do.
+    await owner.payRun.deleteMany({ where: { tenantId: t.tenant.id, periodStart: new Date('2023-08-14') } });
+    expect(amounts((await as().file()).body)).toEqual(thisSeason);
+    // With no departure, a run that paid nothing insurable (an expense claim) has nothing to lose.
+    await owner.offboarding.deleteMany({ where: { tenantId: t.tenant.id } });
+    expect(await code()).toBe('ROE_HIRE_DATE');
+    await owner.payStatement.updateMany({ where: { tenantId: t.tenant.id, payRun: { periodStart: new Date('2023-08-28') } }, data: { gross: 0, deductions: { insurable: 0 } } });
+    expect(amounts((await as().file()).body)).toEqual(thisSeason);
+  });
+
   it('count an off-cycle payment dated across the hire date in the period that holds it', async () => {
     await owner.user.update({ where: { id: person }, data: { hireDate: new Date('2024-01-15') } });
     await run('2024-01-11', 1, { hours: 5, insurable: 100 }, { kind: 'OFF_CYCLE' });
@@ -327,6 +349,25 @@ describe('the pay periods on a Record of Employment', () => {
     await run('2024-01-01', 2, { hours: 40, insurable: 1000 });
     await run('2024-01-15', 1, null);
     expect(await code({ lastDay: '2024-01-17' })).toBe('ROE_PERIODS_IRREGULAR');
+  });
+
+  it('that a draft on the person’s own calendar can fix say so, whatever another department’s runs cover', async () => {
+    const [a, b] = await Promise.all(['North pools', 'South pools'].map(async (name) => (await owner.department.create({ data: { tenantId: t.tenant.id, name } })).id));
+    await run('2023-12-18', 1, { hours: 20, insurable: 500 }, { departmentId: b! });
+    for (const d of ['2023-12-25', '2024-01-08']) await run(d, 2, { hours: 40, insurable: 1000 }, { departmentId: a! });
+    await run('2024-01-22', 2, { hours: 30, insurable: 750 }, { departmentId: a!, status: 'DRAFT' });
+    await run('2024-01-29', 1, null, { departmentId: b! });
+    expect(await code({ lastDay: '2024-01-30' })).toBe('ROE_FINAL_PAY_MISSING');
+    await owner.payRun.updateMany({ where: { tenantId: t.tenant.id }, data: { status: 'APPROVED' } });
+    expect(amounts((await as().file({ lastDay: '2024-01-30' })).body)).toEqual([[1, 750], [2, 1000], [3, 1000]]);
+  });
+
+  it('that a draft across a change of length can fix say so', async () => {
+    const [a, b] = await Promise.all(['East pools', 'West pools'].map(async (name) => (await owner.department.create({ data: { tenantId: t.tenant.id, name } })).id));
+    await run('2024-01-24', 4, { hours: 30, insurable: 777 }, { departmentId: a!, status: 'DRAFT' });
+    await run('2024-01-31', 2, { hours: 40, insurable: 1000 }, { departmentId: b! });
+    for (const d of ['2024-02-14', '2024-02-21']) await run(d, 1, { hours: 20, insurable: 500 }, { departmentId: b! });
+    expect(await code()).toBe('ROE_PAY_WAITING');
   });
 
   it('the screen says when no run covers the time since the hire date', async () => {
