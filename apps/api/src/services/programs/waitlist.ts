@@ -1,9 +1,14 @@
 /**
- * Who gets a program's spot when one frees. A request to add a guardian (SEC-27) that would have
- * been waitlisted as a new sign-up stands in the same line: skipping it would put the spot back on
- * the public page, which only happens when the named child was already enrolled.
+ * Who has a program's spots, and who gets one when it frees. Everything that gives, frees or counts
+ * a spot (online sign-up, the desk, class lists, cancelling, deciding a request, a set's size) takes
+ * lockSpots first and counts with spotsTaken, so while anyone waits in line no spot is free.
+ *
+ * A request to add a guardian (SEC-27) that would have been waitlisted as a new sign-up stands in
+ * the same line: skipping it would put the spot back on the public page, which only happens when
+ * the named child was already enrolled.
  */
 import { type Tx, audit } from '../../lib/db.js';
+import { notify, usersWithPermission } from '../notifications/notifier.js';
 
 export interface NextInLine {
   /** A registration that now has the spot: member services call the family and take payment. */
@@ -13,17 +18,60 @@ export interface NextInLine {
 }
 export const NOBODY: NextInLine = { promoted: null, heldByRequest: null };
 
-/** One change at a time to who has a program's spots. Taken before any registration or request row. */
+/** One change at a time to who has a program's spots. Taken before reading the set, or any registration or request row. */
 export async function lockSpots(tx: Tx, classId: string): Promise<void> {
   await tx.$queryRaw`SELECT "id" FROM "LessonClass" WHERE "id" = ${classId}::uuid FOR NO KEY UPDATE`;
 }
 
+/** Spots held by requests to add a guardian, for as long as a registration would keep one (holdEnd). */
+export async function heldSpots(tx: Tx, classIds: string[]): Promise<Map<string, number>> {
+  const held = await tx.guardianRequest.groupBy({ by: ['classId'], where: { classId: { in: classIds }, holdsSpot: true, holdUntil: { gt: new Date() } }, _count: true });
+  return new Map(held.map((r) => [r.classId, r._count]));
+}
+
 /**
- * Gives a freed spot to the first in line, by when they signed up. A request keeps its place until
- * it's approved or member services reject it (its hold then ends): the family's own "no" doesn't
- * take it out of the line, as nothing would take out a stranger's registration. Call lockSpots first.
+ * Spots taken in a program: confirmed registrations, plus requests to add a guardian that would
+ * have taken a spot, held as long as a registration keeps one: until the program ends (when the
+ * page stops listing it, see ended in signup.ts), or it's approved, or member services reject it,
+ * as cancelling would free it. The sign-up page then moves exactly as it would for a new
+ * registration, so it never shows whether a named child was already there.
+ */
+export async function spotsTaken(tx: Tx, classIds: string[]): Promise<Map<string, number>> {
+  const [enrolled, out] = await Promise.all([
+    tx.lessonEnrollment.groupBy({ by: ['classId'], where: { classId: { in: classIds }, status: 'ENROLLED' }, _count: true }),
+    heldSpots(tx, classIds),
+  ]);
+  for (const r of enrolled) out.set(r.classId, (out.get(r.classId) ?? 0) + r._count);
+  return out;
+}
+
+/** Whether a newcomer waits in line. Call lockSpots first. */
+export async function isFull(tx: Tx, set: { id: string; maxSwimmers: number }): Promise<boolean> {
+  return ((await spotsTaken(tx, [set.id])).get(set.id) ?? 0) >= set.maxSwimmers;
+}
+
+/** When a request's hold ends on its own: the day after the program's last day. */
+export const holdEnd = (endsOn: Date) => new Date(endsOn.getTime() + 86_400_000);
+
+/**
+ * A child's registrations in a set, cancelled ones included, oldest first: the same name AND birth
+ * date, however they were made (online or at the desk). Another child who shares a name isn't one.
+ */
+export async function registrationsOf(tx: Tx, classId: string, swimmerName: string, dateOfBirth: string) {
+  const sameName = await tx.lessonEnrollment.findMany({ where: { classId, swimmerName: { equals: swimmerName, mode: 'insensitive' }, memberId: { not: null }, householdId: { not: null } }, orderBy: { createdAt: 'asc' } });
+  const born = await tx.member.findMany({ where: { id: { in: sameName.map((d) => d.memberId!) }, dateOfBirth: new Date(dateOfBirth) }, select: { id: true } });
+  return sameName.filter((d) => born.some((m) => m.id === d.memberId)).map((d) => ({ id: d.id, status: d.status, householdId: d.householdId! }));
+}
+
+/**
+ * Gives a free spot, if there is one, to the first in line, by when they signed up. A request keeps
+ * its place until it's approved or member services reject it (its hold then ends): the family's own
+ * "no" doesn't take it out of the line, as nothing would take out a stranger's registration. Call
+ * lockSpots first.
  */
 export async function promoteNext(tx: Tx, tenantId: string, classId: string, actorId: string | null): Promise<NextInLine> {
+  const set = await tx.lessonClass.findUnique({ where: { id: classId }, select: { id: true, maxSwimmers: true } });
+  if (!set || (await isFull(tx, set))) return NOBODY;
   const [reg, ask] = await Promise.all([
     tx.lessonEnrollment.findFirst({ where: { classId, status: 'WAITLISTED' }, orderBy: { createdAt: 'asc' } }),
     tx.guardianRequest.findFirst({ where: { classId, holdsSpot: false, holdUntil: { gt: new Date() } }, orderBy: { createdAt: 'asc' } }),
@@ -38,4 +86,11 @@ export async function promoteNext(tx: Tx, tenantId: string, classId: string, act
   await tx.lessonEnrollment.update({ where: { id: reg.id }, data: { status: 'ENROLLED', active: true } });
   await audit(tx, { tenantId, actorId, action: 'registration.promote', entity: 'LessonEnrollment', entityId: reg.id });
   return { promoted: { id: reg.id, swimmerName: reg.swimmerName, householdId: reg.householdId }, heldByRequest: null };
+}
+
+/** Tells member services who to call for payment, when nobody there moved them in. */
+export async function tellPromoted(tx: Tx, tenantId: string, classId: string, promoted: NonNullable<NextInLine['promoted']>): Promise<void> {
+  const set = await tx.lessonClass.findUniqueOrThrow({ where: { id: classId }, select: { name: true } });
+  const staff = await usersWithPermission(tx, tenantId, 'members.manage');
+  await notify(tx, tenantId, staff.map((userId) => ({ userId, type: 'waitlist_promoted', params: { name: promoted.swimmerName, set: set.name }, link: promoted.householdId ? `/members?id=${promoted.householdId}` : '/members' })));
 }

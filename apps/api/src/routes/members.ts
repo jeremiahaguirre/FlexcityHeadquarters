@@ -12,7 +12,7 @@ import { audit, withTenant } from '../lib/db.js';
 import { HttpError, conflict, notFound } from '../lib/errors.js';
 import { assertMayTake, assertNotOwnSale } from '../services/programs/sales.js';
 import { ageInMonths, fitsAge } from '../services/programs/levels.js';
-import { NOBODY, lockSpots, promoteNext } from '../services/programs/waitlist.js';
+import { NOBODY, heldSpots, isFull, lockSpots, promoteNext, registrationsOf } from '../services/programs/waitlist.js';
 import { setView } from './programs.js';
 import { h } from './context.js';
 import { shiftInScope } from '../services/people/scope.js';
@@ -213,6 +213,7 @@ membersRouter.get(
       const sets = await tx.lessonClass.findMany({ where: { campaignId: { in: campaigns.map((c) => c.id) } }, orderBy: [{ startsOn: 'asc' }, { startMinute: 'asc' }] });
       const counts = await tx.lessonEnrollment.groupBy({ by: ['classId', 'status'], where: { classId: { in: sets.map((s) => s.id) } }, _count: true });
       const n = (classId: string, status: string) => counts.find((x) => x.classId === classId && x.status === status)?._count ?? 0;
+      const held = await heldSpots(tx, sets.map((s) => s.id));
       const facilities = await tx.facility.findMany({ select: { id: true, name: true } });
       const now = new Date();
       return campaigns.map((c) => ({
@@ -225,7 +226,7 @@ membersRouter.get(
         sets: sets
           .filter((s) => s.campaignId === c.id)
           .map((s) => {
-            const v = setView(s, n(s.id, 'ENROLLED'), n(s.id, 'WAITLISTED'), c.skipDates.map((d) => iso(d)!));
+            const v = setView(s, n(s.id, 'ENROLLED'), n(s.id, 'WAITLISTED'), held.get(s.id) ?? 0, c.skipDates.map((d) => iso(d)!));
             const age = member?.dateOfBirth ? ageInMonths(iso(member.dateOfBirth)!, iso(s.startsOn)!) : null;
             return { ...v, facility: facilities.find((f) => f.id === s.facilityId)?.name ?? '', ageFits: age === null ? null : fitsAge(age, s.minAgeMonths, s.maxAgeMonths), ageAtStartMonths: age };
           }),
@@ -253,6 +254,7 @@ membersRouter.post(
       .parse(req.body);
     assertMayTake(a, b.paymentMethod);
     const out = await withTenant(a.tenantId, async (tx) => {
+      await lockSpots(tx, b.setId);
       const [set, member] = await Promise.all([tx.lessonClass.findUnique({ where: { id: b.setId } }), tx.member.findUnique({ where: { id: b.memberId } })]);
       if (!set || !set.campaignId) throw notFound('Set');
       if (!member) throw notFound('Member');
@@ -262,6 +264,9 @@ membersRouter.post(
       if (c.registrationClosesAt && c.registrationClosesAt <= now) throw conflict('REGISTRATION_CLOSED', 'Registration for this program has closed.');
       if (c.registrationOpensAt && c.registrationOpensAt > now && !b.early) throw conflict('NOT_OPEN_YET', 'Registration hasn’t opened yet.');
       if (await tx.lessonEnrollment.findFirst({ where: { classId: set.id, memberId: member.id, status: { not: 'CANCELLED' } } })) throw conflict('ALREADY_REGISTERED', 'Already registered in this set.');
+      // Nor from another family's file: a child is never registered twice, as for online sign-ups.
+      const swimmerName = `${member.firstName} ${member.lastName}`;
+      if (member.dateOfBirth && (await registrationsOf(tx, set.id, swimmerName, iso(member.dateOfBirth)!)).some((d) => d.status !== 'CANCELLED')) throw conflict('ALREADY_REGISTERED', 'Already registered in this set.');
       // Age at the first lesson.
       if (set.minAgeMonths !== null || set.maxAgeMonths !== null) {
         if (!member.dateOfBirth && !b.ageOverride) throw new HttpError(400, 'NEEDS_BIRTH_DATE', 'Add a birth date to check the age for this level.');
@@ -270,8 +275,8 @@ membersRouter.post(
           throw new HttpError(409, 'AGE_OUTSIDE_LEVEL', 'This participant’s age is outside this level.', { ageMonths: age, minAgeMonths: set.minAgeMonths, maxAgeMonths: set.maxAgeMonths });
         }
       }
-      const enrolled = await tx.lessonEnrollment.count({ where: { classId: set.id, status: 'ENROLLED' } });
-      const full = enrolled >= set.maxSwimmers;
+      // Counting spots held by requests to add a guardian: taking one would pass whoever waits in line.
+      const full = await isFull(tx, set);
       const isMember = await tx.sale.count({ where: { householdId: member.householdId, refundedAt: null, validTo: { gte: new Date(today()) }, description: { startsWith: 'M:' } } });
       const price = isMember && set.memberPriceCents !== null ? set.memberPriceCents : set.priceCents ?? 0;
       const e = await tx.lessonEnrollment.create({
@@ -280,7 +285,7 @@ membersRouter.post(
           classId: set.id,
           memberId: member.id,
           householdId: member.householdId,
-          swimmerName: `${member.firstName} ${member.lastName}`,
+          swimmerName,
           safetyNote: member.safetyNote,
           status: full ? 'WAITLISTED' : 'ENROLLED',
           active: !full,

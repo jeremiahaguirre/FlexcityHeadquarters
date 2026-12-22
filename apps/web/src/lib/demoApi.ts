@@ -171,7 +171,7 @@ async function answer<T>(path: string, init: { method?: string; body?: unknown }
 
   // Member services' requests to add a guardian (SEC-27): one sample; deciding goes through the generic write below.
   if (path === '/api/guardian-requests' && method === 'GET') {
-    return [{ id: 'demo-guardian-request', reference: 'R-DEMO77', requester: 'Alex Martin', email: 'alex.martin@example.ca', phone: '250-555-0142', participant: 'Léa Tremblay', set: 'Preschool 2', householdId: 'demo-household', familyRefused: false, createdAt: new Date(Date.now() - 86_400_000).toISOString(), expiresAt: new Date(Date.now() + 13 * 86_400_000).toISOString() }] as T;
+    return [{ id: 'demo-guardian-request', reference: 'R-DEMO77', requester: 'Alex Martin', email: 'alex.martin@example.ca', phone: '250-555-0142', participant: 'Léa Tremblay', set: 'Preschool 2', householdId: 'demo-household', familyRefused: false, registrationCancelled: false, createdAt: new Date(Date.now() - 86_400_000).toISOString(), expiresAt: new Date(Date.now() + 13 * 86_400_000).toISOString() }] as T;
   }
   if (path === '/api/shiftboard/offers') {
     return SHIFTS.filter((s) => !state.claimed.includes(s.offerId)).map((s) => toOffer(s, state)) as T;

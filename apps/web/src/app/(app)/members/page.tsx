@@ -195,7 +195,7 @@ function useTellNext() {
  */
 function GuardianRequests() {
   const { t, i18n } = useTranslation();
-  const q = useQuery<Array<{ id: string; reference: string; requester: string; email: string; phone: string; participant: string; set: string; householdId: string; familyRefused: boolean; createdAt: string }>>('/api/guardian-requests');
+  const q = useQuery<Array<{ id: string; reference: string; requester: string; email: string; phone: string; participant: string; set: string; householdId: string; familyRefused: boolean; registrationCancelled: boolean; createdAt: string }>>('/api/guardian-requests');
   const { run, busy } = useAction();
   const tellNext = useTellNext();
   if (!q.data || !q.data.length) return null;
@@ -215,9 +215,10 @@ function GuardianRequests() {
                 <span className="font-semibold">{t('members.guardianFor', { name: r.requester, participant: r.participant })}</span>
                 <span className="block text-caption text-muted">{r.set} · {r.reference} · {r.email} · {r.phone} · {dateFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(r.createdAt))}</span>
                 {r.familyRefused ? <span className="block text-caption text-warn">{t('members.guardianFamilyRefused')}</span> : null}
+                {r.registrationCancelled ? <span className="block text-caption text-warn">{t('members.guardianRegistrationCancelled')}</span> : null}
               </Link>
               <span className="flex gap-2">
-                {r.familyRefused ? null : <Button size="sm" loading={busy === `approve-${r.id}`} onClick={() => decide(r.id, 'approve')}>{t('members.guardianApprove')}</Button>}
+                {r.familyRefused || r.registrationCancelled ? null : <Button size="sm" loading={busy === `approve-${r.id}`} onClick={() => decide(r.id, 'approve')}>{t('members.guardianApprove')}</Button>}
                 <Button size="sm" variant="ghost" loading={busy === `reject-${r.id}`} onClick={() => decide(r.id, 'reject')}>{t(r.familyRefused ? 'members.guardianFreeSpot' : 'members.guardianReject')}</Button>
               </span>
             </li>
@@ -439,7 +440,7 @@ function FamilyView({ id }: { id: string }) {
                 <button key={s.id} type="button" disabled={!c.registrationOpen && !earlyOnly(c)} onClick={() => (c.registrationOpen ? void register(s) : setEarly({ set: s, opensAt: c.registrationOpensAt! }))} className={`grid gap-0.5 rounded-xl border p-3 text-left text-small transition-colors disabled:opacity-50 ${s.ageFits ? 'border-brand/50 hover:bg-brand/5' : 'border-line opacity-70 hover:bg-surface'}`}>
                   <span className="flex flex-wrap items-center justify-between gap-2"><span className="font-semibold">{s.name}</span><span className="tabular-nums">{money(h.memberUntil && s.memberPriceCents != null ? s.memberPriceCents : s.priceCents, lng)}</span></span>
                   <span className="text-caption text-muted">{s.daysOfWeek.map(dow).join(' ')} {hhmm(s.startMinute)}–{hhmm(s.endMinute)} · {date(s.startsOn)} – {date(s.endsOn)} · {s.facility} · {ageRange(s.minAgeMonths, s.maxAgeMonths, t)}</span>
-                  <span className="text-caption">{s.ageFits === false ? <span className="text-warn">{t('members.ageNoFit')}</span> : null} {s.spotsLeft ? t('members.spots', { count: s.spotsLeft }) : <span className="text-warn">{t('members.fullWaitlist')}</span>}</span>
+                  <span className="text-caption">{s.ageFits === false ? <span className="text-warn">{t('members.ageNoFit')}</span> : null} {s.spotsLeft ? t('members.spots', { count: s.spotsLeft }) : <span className="text-warn">{t('members.fullWaitlist')}</span>}{s.held ? <span className="block text-muted">{t('members.spotsHeld', { count: s.held })}</span> : null}</span>
                 </button>
               ))}
             </div>
