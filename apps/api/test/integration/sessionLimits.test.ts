@@ -166,7 +166,7 @@ describe('the session row', () => {
     const raw = await issueRefreshToken(owner as never, t.tenant.id, userId);
     const { familyId } = await owner.refreshToken.findFirstOrThrow({ where: { userId }, orderBy: { createdAt: 'desc' } });
     await owner.userSession.delete({ where: { id: familyId } });
-    const old = await signAccessToken({ sub: userId, tid: t.tenant.id, roles: ['LIFEGUARD'] });
+    const old = await signAccessToken({ sub: userId, tid: t.tenant.id, roles: ['STAFF'] });
     const r = await request(server).post('/api/auth/step-up').set('x-tenant-subdomain', SUB).set('Cookie', `fc_refresh=${raw}`).auth(old, { type: 'bearer' }).send({ password: PASSWORD });
     const token = r.body.accessToken as string;
     expect((await verifyAccessToken(token)).sid).toBe(familyId);
