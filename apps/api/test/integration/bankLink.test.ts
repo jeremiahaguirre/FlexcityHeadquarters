@@ -66,7 +66,8 @@ beforeAll(async () => {
               handles.get(h.toString('hex'))!.chunks.push(Buffer.from(data));
               sftp.status(id, STATUS_CODE.OK);
             };
-            if (gate) void gate.then(write);
+            // Held uploads: by then the app may have hung up, and ssh2 throws on a reply to a closed connection.
+            if (gate) void gate.then(write).catch((e: Error) => { if (e.message !== 'Not connected') throw e; });
             else write();
           });
           sftp.on('CLOSE', (id, h) => {

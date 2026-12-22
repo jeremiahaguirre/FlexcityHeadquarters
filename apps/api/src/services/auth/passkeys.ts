@@ -108,7 +108,7 @@ export async function verifyAuthentication(rp: RelyingParty, challengeId: string
     expectedOrigin: rp.origin,
     expectedRPID: rp.rpID,
     requireUserVerification: true,
-    credential: { id: passkey.credentialId, publicKey: passkey.publicKey, counter: passkey.counter, transports: passkey.transports },
+    credential: { id: passkey.credentialId, publicKey: new Uint8Array(passkey.publicKey), counter: passkey.counter, transports: passkey.transports },
   }).catch(() => null);
   if (!v?.verified) throw new HttpError(401, 'PASSKEY_FAILED', 'That passkey didn’t work. Try again or use your password.');
   return { challenge: ch, newCounter: v.authenticationInfo.newCounter };

@@ -14,9 +14,9 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { keys, tenantKekId } from '../../routes/context.js';
 
-export interface SealedText { ciphertext: Buffer; iv: Buffer; authTag: Buffer }
+export interface SealedText { ciphertext: Buffer<ArrayBuffer>; iv: Buffer<ArrayBuffer>; authTag: Buffer<ArrayBuffer> }
 
-export async function newConversationKey(tenantId: string): Promise<{ wrappedKey: Buffer; kekId: string }> {
+export async function newConversationKey(tenantId: string): Promise<{ wrappedKey: Buffer<ArrayBuffer>; kekId: string }> {
   const kekId = tenantKekId(tenantId);
   const { plaintext, wrapped } = await keys().generateDataKey(kekId);
   plaintext.fill(0);
