@@ -299,3 +299,13 @@ export async function accessOf(tenantId: string, userId: string, roles: AccessRo
   const scope = scopeOf(builtIn, custom, { roles, managed });
   return { userId, tenantId, roles, permissions: withoutDisabled(new Set([...builtIn, ...custom.perms]), features), authenticatedAt: null, mfa: false, mfaPending: false, passkeyRequired: false, scope, wholeOrg: wholeOrganizationPermissions(builtIn, custom, scope, roles) };
 }
+
+/**
+ * Whether this session proved its second factor itself within the last few minutes, not only signed in
+ * (a password step-up doesn't renew it). Where every role needs a passkey (D-38) that is a passkey: an
+ * emailed or texted code is never the factor.
+ */
+export async function factorProvenRecently(tenantId: string, s: { mfaAt: Date | null; passkeyAt: Date | null }): Promise<boolean> {
+  const at = (await tenantSettings(tenantId)).passkeysRequired ? s.passkeyAt : s.mfaAt;
+  return !!at && Date.now() - at.getTime() <= RECENT_AUTH_MS;
+}

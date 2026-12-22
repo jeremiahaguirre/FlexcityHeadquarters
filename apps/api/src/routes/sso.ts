@@ -7,13 +7,12 @@ import { addressKey } from '../lib/address.js';
 import express, { Router } from 'express';
 import { z } from 'zod';
 import { appUrl, consumeAuthToken } from '../auth/authTokens.js';
-import { authOf, RECENT_AUTH_MS, requirePermission, requireRecentAuth, requireModule, requireWholeOrganization } from '../auth/middleware.js';
+import { authOf, factorProvenRecently, requirePermission, requireRecentAuth, requireModule, requireWholeOrganization } from '../auth/middleware.js';
 import { allow } from '../auth/rateLimit.js';
 import { isWholeOrgHrAdmin } from '../auth/roles.js';
 import { asSsoStrength, epochSeconds, issueRefreshToken, liveSession, signAccessToken } from '../auth/tokens.js';
 import { audit, withTenant } from '../lib/db.js';
 import { HttpError } from '../lib/errors.js';
-import { tenantSettings } from '../services/platform/features.js';
 import { checkIssuerHost, checkIssuerUrl, connectionFor, finishSso, samlMetadata, sealClientSecret, spUrls, SsoError, startSso, STATE_COOKIE, stateCookieOpts } from '../services/auth/sso.js';
 import { COOKIE, cookieOpts } from './auth.js';
 import { h, subdomainOf } from './context.js';
@@ -30,10 +29,7 @@ async function linkingUser(req: express.Request): Promise<string | undefined> {
   if (!raw) return undefined;
   const s = await withTenant(req.tenantId!, (tx) => liveSession(tx, raw));
   if (!s || s.tenantId !== req.tenantId) return undefined;
-  // The factor itself must be recent, not only the sign-in (a password step-up doesn't renew it).
-  const provenAt = (await tenantSettings(s.tenantId)).passkeysRequired ? s.passkeyAt : s.mfaAt;
-  if (!provenAt || Date.now() - provenAt.getTime() > RECENT_AUTH_MS) return undefined;
-  return s.userId;
+  return (await factorProvenRecently(s.tenantId, s)) ? s.userId : undefined;
 }
 
 ssoAuthRouter.get(
