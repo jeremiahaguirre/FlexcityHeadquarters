@@ -304,7 +304,7 @@ describe('requests to add a guardian and the waitlist (second review of #171)', 
         const e = await owner.lessonEnrollment.findFirstOrThrow({ where: { classId: id, swimmerName: `${child} Tremblay`, status: { not: 'CANCELLED' } } });
         return staffPost(`/api/registrations/${e.id}/cancel`, { refund, reason: 'Family moved away' });
       },
-      requests: async () => (await call(request(server).get('/api/guardian-requests')).auth(token, { type: 'bearer' })).body as Array<{ id: string; email: string; familyRefused: boolean; familyChecked: boolean; familyAsked: boolean; registrationCancelled: boolean; differentChild: boolean; birthDate: string; typedName: string; onFile: { name: string; birthDate: string | null } | null; participant: string; householdId: string }>,
+      requests: async () => (await call(request(server).get('/api/guardian-requests')).auth(token, { type: 'bearer' })).body as Array<{ id: string; email: string; familyRefused: boolean; familyChecked: boolean; familyAsked: boolean; registrationCancelled: boolean; differentChild: boolean; birthDate: string; typedName: string; onFile: { name: string; birthDate: string | null } | null; participant: string; nameDiffers: boolean; householdId: string }>,
       staffPatch: (p: string, b: object) => call(request(server).patch(p)).auth(token, { type: 'bearer' }).send(b),
       /** The family's link: what it shows, and what approving by it answers. */
       openLink: async (link: string) => [(await call(request(server).get(`/api/public/guardian-requests/${link}`))).status, (await call(request(server).post(`/api/public/guardian-requests/${link}`)).send({ approve: true })).status],
@@ -785,7 +785,7 @@ describe('requests to add a guardian and the waitlist (second review of #171)', 
     await c.signUp(none, 'Noé', 'parent2@example.net');
     expect(await owner.lessonEnrollment.count({ where: { classId: none } })).toBe(1);
     expect(await c.mail('noe-family@example.ca')).toEqual([]);
-    expect((await c.requests()).find((r) => r.email === 'parent2@example.net')).toMatchObject({ familyChecked: true, familyAsked: false, birthDateMissing: true });
+    expect((await c.requests()).find((r) => r.email === 'parent2@example.net')).toMatchObject({ familyChecked: true, familyAsked: false, birthDateMissing: true, nameDiffers: false });
     // With a birth date that shows another child, both are registered.
     const noe = await owner.member.findUniqueOrThrow({ where: { id: first } });
     await c.staffPatch(`/api/households/${noe.householdId}/members/${first}`, { dateOfBirth: yearsAgo(7) });
@@ -930,7 +930,7 @@ describe('requests to add a guardian and the waitlist (second review of #171)', 
     // The date on file was the wrong one: corrected, the request is for the child on file again.
     await c.staffPatch(`/api/households/${householdId}/members/${child}`, { dateOfBirth: yearsAgo(4.5) });
     const [r] = await c.requests();
-    expect(r).toMatchObject({ differentChild: false, onFile: { name: 'Léa Tremblay', birthDate: yearsAgo(4.5) } });
+    expect(r).toMatchObject({ differentChild: false, nameDiffers: true, onFile: { name: 'Léa Tremblay', birthDate: yearsAgo(4.5) } });
     expect((await c.staffPost(`/api/guardian-requests/${r!.id}/approve`)).body).toMatchObject({ registered: null });
     expect(await owner.lessonEnrollment.count({ where: { classId: id } })).toBe(1);
   });
@@ -971,6 +971,46 @@ describe('requests to add a guardian and the waitlist (second review of #171)', 
     expect(await owner.guardianRequest.count({ where: { classId: id } })).toBe(0);
   });
 
+  it('a namesake approved by mistake and taken off the file asks again, and is registered as another child', async () => {
+    const c = await city('namesake');
+    const id = await c.set('Five', 5);
+    await owner.lessonClass.update({ where: { id }, data: { minAgeMonths: null, maxAgeMonths: null } });
+    const child = await c.onFile('Léa', 'family@example.ca', null);
+    await c.atDesk(id, child);
+    await c.signUp(id, 'Léa', 'namesake@example.net');
+    await c.staffPost(`/api/guardian-requests/${(await c.requests())[0]!.id}/approve`);
+    const { householdId } = await owner.member.findUniqueOrThrow({ where: { id: child } });
+    await c.staffPatch(`/api/households/${householdId}/members/${child}`, { dateOfBirth: yearsAgo(5) });
+    const joined = await owner.member.findFirstOrThrow({ where: { householdId, email: 'namesake@example.net' } });
+    await c.staffPatch(`/api/households/${householdId}/members/${joined.id}`, { email: null });
+    await c.signUp(id, 'Léa', 'namesake@example.net');
+    expect(await c.mail('namesake@example.net')).toEqual(['signup_confirmation', 'signup_guardian_approved', 'signup_confirmation']);
+    // The first family isn't asked: nothing shows it is their child.
+    expect(await c.mail('family@example.ca')).toEqual([]);
+    const [r] = await c.requests();
+    expect(r).toMatchObject({ differentChild: true, familyAsked: false, registrationCancelled: false });
+    expect((await c.staffPost(`/api/guardian-requests/${r!.id}/approve`)).body.registered).toMatchObject({ status: 'ENROLLED' });
+    expect(await owner.lessonEnrollment.count({ where: { classId: id, status: 'ENROLLED' } })).toBe(2);
+    await c.signUp(id, 'Léa', 'namesake@example.net');
+    expect(await owner.lessonEnrollment.count({ where: { classId: id, status: 'ENROLLED' } })).toBe(2);
+  });
+
+  it('staff are told when the first registration is cancelled, though the birth dates differ: approving gives the child the held place', async () => {
+    const c = await city('cancelleddates');
+    const id = await c.set('Two', 2);
+    const child = await c.onFile('Léa', 'family@example.ca');
+    await c.atDesk(id, child);
+    await c.signUp(id, 'Léa', 'parent2@example.net');
+    await c.signUp(id, 'Later', 'later@example.org');
+    const { householdId } = await owner.member.findUniqueOrThrow({ where: { id: child } });
+    await c.staffPatch(`/api/households/${householdId}/members/${child}`, { dateOfBirth: yearsAgo(5) });
+    expect((await c.requests())[0]).toMatchObject({ differentChild: true, registrationCancelled: false });
+    await c.cancel(id, 'Léa', false);
+    const [r] = await c.requests();
+    expect(r).toMatchObject({ differentChild: true, registrationCancelled: true });
+    expect((await c.staffPost(`/api/guardian-requests/${r!.id}/approve`)).body.registered).toMatchObject({ swimmerName: 'Léa Tremblay', status: 'ENROLLED' });
+  });
+
   it('two parents’ requests for one child under two spellings, on a file that turns out to be another child’s, make one registration', async () => {
     const c = await city('twospellings');
     const id = await c.set('Six', 6);
@@ -990,7 +1030,7 @@ describe('requests to add a guardian and the waitlist (second review of #171)', 
     const approve = async (email: string) => (await c.staffPost(`/api/guardian-requests/${(await c.requests()).find((r) => r.email === email)!.id}/approve`)).body;
     expect(await approve('parent1@example.net')).toMatchObject({ registered: { swimmerName: 'Lia Tremblay' } });
     // Staff see it is the child just registered, under the other spelling, before adding the second parent.
-    expect(await second()).toMatchObject({ differentChild: false, participant: 'Lia Tremblay', typedName: 'Léa Tremblay' });
+    expect(await second()).toMatchObject({ differentChild: false, participant: 'Lia Tremblay', typedName: 'Léa Tremblay', nameDiffers: true });
     expect(await approve('parent2@example.net')).toMatchObject({ registered: null });
     const all = await owner.lessonEnrollment.findMany({ where: { classId: id, status: { not: 'CANCELLED' } }, orderBy: { createdAt: 'asc' } });
     expect(all).toHaveLength(2);

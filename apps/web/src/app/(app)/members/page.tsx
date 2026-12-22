@@ -198,7 +198,7 @@ function useTellNext() {
  */
 function GuardianRequests() {
   const { t, i18n } = useTranslation();
-  const q = useQuery<Array<{ id: string; reference: string; requester: string; email: string; phone: string; participant: string; typedName: string | null; birthDate: string | null; onFile: { name: string; birthDate: string | null } | null; set: string; householdId: string; family: string[]; familyChecked: boolean; familyAsked: boolean; familyRefused: boolean; registrationCancelled: boolean; differentChild: boolean; birthDateMissing: boolean; holdsSpot: boolean; createdAt: string }>>('/api/guardian-requests');
+  const q = useQuery<Array<{ id: string; reference: string; requester: string; email: string; phone: string; participant: string; typedName: string | null; birthDate: string | null; onFile: { name: string; birthDate: string | null } | null; nameDiffers: boolean; set: string; householdId: string; family: string[]; familyChecked: boolean; familyAsked: boolean; familyRefused: boolean; registrationCancelled: boolean; differentChild: boolean; birthDateMissing: boolean; holdsSpot: boolean; createdAt: string }>>('/api/guardian-requests');
   const { run, busy } = useAction();
   const tellNext = useTellNext();
   const born = (d: string) => dateFormat(i18n.language, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(d));
@@ -223,7 +223,10 @@ function GuardianRequests() {
                 {r.familyRefused ? <span className="block text-caption text-warn">{t('members.guardianFamilyRefused')}</span> : null}
                 {!r.familyChecked && !r.registrationCancelled && !r.differentChild ? <span className="block text-caption text-warn">{t('members.guardianUnchecked', { family: r.family.join(', ') })}</span> : null}
                 {r.birthDateMissing ? <span className="block text-caption text-warn">{t('members.guardianNoBirthDate', { participant: r.participant })}</span> : null}
-                {r.differentChild ? (
+                {r.nameDiffers ? <span className="block text-caption text-warn">{t('members.guardianNameDiffers')}</span> : null}
+                {r.differentChild && r.registrationCancelled && !r.familyRefused ? <span className="block text-caption text-warn">{t('members.guardianDatesDifferCancelled')}</span> : null}
+                {r.registrationCancelled && r.familyRefused ? <span className="block text-caption text-warn">{t('members.guardianCancelledRefused')}</span> : null}
+                {r.differentChild && !r.registrationCancelled ? (
                   <>
                     <span className="block text-caption text-warn">{t('members.guardianDatesDiffer')}</span>
                     <span className="block text-caption text-warn">{t(r.familyRefused ? 'members.guardianOtherChildRefused' : r.holdsSpot ? 'members.guardianOtherChild' : 'members.guardianOtherChildWaiting')}</span>
@@ -234,7 +237,7 @@ function GuardianRequests() {
                 {r.familyAsked && !r.familyRefused ? <span className="block text-caption text-muted">{t('members.guardianFamilyAsked')}</span> : null}
               </Link>
               <span className="flex gap-2">
-                {r.familyRefused ? null : <Button size="sm" loading={busy === `approve-${r.id}`} onClick={() => decide(r.id, 'approve')}>{t(r.differentChild ? 'members.guardianRegisterOther' : r.registrationCancelled ? 'members.guardianApproveRegister' : 'members.guardianApprove')}</Button>}
+                {r.familyRefused ? null : <Button size="sm" loading={busy === `approve-${r.id}`} onClick={() => decide(r.id, 'approve')}>{t(r.registrationCancelled ? 'members.guardianApproveRegister' : r.differentChild ? 'members.guardianRegisterOther' : 'members.guardianApprove')}</Button>}
                 <Button size="sm" variant="ghost" loading={busy === `reject-${r.id}`} onClick={() => decide(r.id, 'reject')}>{t(r.familyRefused ? 'members.guardianFreeSpot' : 'members.guardianReject')}</Button>
               </span>
             </li>

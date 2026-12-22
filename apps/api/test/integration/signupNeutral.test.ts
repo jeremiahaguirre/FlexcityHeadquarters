@@ -128,6 +128,12 @@ async function world(enrolled: boolean, onFile: OnFile, capacity: number) {
     staffCorrect: async (email: string, who: 'CHILD' | 'GUARDIAN', change: object) => {
       for (const f of await made(email)) for (const m of f.members.filter((x) => x.role === who)) await staff('patch', `/api/households/${f.id}/members/${m.id}`, change);
     },
+    /** Staff take an address off every file it is on: a separated parent, or an approval made by mistake. */
+    takeOff: async (email: string) => {
+      const on = await owner.member.findMany({ where: { tenantId, email } });
+      for (const m of on) await staff('patch', `/api/households/${m.householdId}/members/${m.id}`, { email: null });
+      return on.length;
+    },
     /** Staff add or correct the birth date of the child the family registered. */
     familyBorn: async (dateOfBirth: string) => {
       const m = await owner.member.findUniqueOrThrow({ where: { id: memberId! } });
@@ -155,6 +161,10 @@ async function world(enrolled: boolean, onFile: OnFile, capacity: number) {
     },
     familyCancels: async () => {
       if ((await owner.lessonEnrollment.findUniqueOrThrow({ where: { id: theirs } })).status !== 'CANCELLED') await cancel(theirs);
+    },
+    /** Every registration in the set is cancelled. */
+    cancelAll: async () => {
+      for (const e of await owner.lessonEnrollment.findMany({ where: { classId: setId, status: { not: 'CANCELLED' } } })) await cancel(e.id);
     },
     familyRegistersAgain: () => staff('post', '/api/registrations', { setId, memberId, paymentMethod: 'DEBIT' }),
     addSpot: async () => {
@@ -211,6 +221,7 @@ const tries = (email: string, name = 'Léa', born?: string): Step => [`${email} 
 const someoneElse = (name: string): Step => [`another family signs up ${name}`, (w) => w.signUp(`${name.toLowerCase()}@example.org`, name)];
 const parentTries: Step = ['the second parent signs up Léa', (w) => w.signUp(PARENT, 'Léa')];
 const removes = (email: string): Step => [`staff remove ${email}’s entry`, (w) => w.staffRemove(email)];
+const takesOffParent: Step = ['staff take the second parent off the file', (w) => w.takeOff(PARENT)];
 const approvesParent: Step = ['staff approve the second parent', (w) => w.staffApprove(PARENT)];
 const refuses: Step = ['the family says no', (w) => w.familyRefuses()];
 const cancels: Step = ['the family cancels', (w) => w.familyCancels()];
@@ -274,6 +285,8 @@ const SCENARIOS: Array<[name: string, capacity: number, steps: Step[]]> = [
   ['the birth date shows another child, who gets the spot the request held', 4, [parentTries, familyBorn(THIRD_BIRTH_DATE), approvesParent, tries(a), tries(b), tries(a), removes(a), tries(a)]],
   ['the same, with the stranger’s own entry there first and removed as usual', 4, [tries(a), parentTries, familyBorn(THIRD_BIRTH_DATE), removes(a), approvesParent, tries(a), tries(b), tries(a), removes(b), tries(b)]],
   ['an approved parent sends the form again after the child’s birth date is corrected', 5, [tries(a), parentTries, approvesParent, familyBorn(THIRD_BIRTH_DATE), parentTries, parentTries, tries(b), tries(a), tries(b), removes(b), tries(b)]],
+  ['an approved parent is taken off the file, and sends the form again', 6, [tries(a), parentTries, approvesParent, takesOffParent, parentTries, parentTries, tries(b), removes(a), tries(a)]],
+  ['the same, after the child’s birth date is corrected', 6, [tries(a), parentTries, approvesParent, familyBorn(THIRD_BIRTH_DATE), takesOffParent, parentTries, parentTries, tries(b), tries(a), removes(b), tries(b)]],
   ['staff correct small things on the stranger’s file', 6, [tries(a), corrects(a, 'GUARDIAN', { phone: '250-555-0111', lastName: 'Roi' }), corrects(a, 'CHILD', { firstName: 'Lea', safetyNote: 'None' }), tries(a), tries(b), tries(b), removes(a), tries(a)]],
   ['staff correct the child on the stranger’s file', 6, [tries(a), corrects(a, 'CHILD', { firstName: 'Mia', dateOfBirth: THIRD_BIRTH_DATE }), tries(a), tries(b), tries(b), tries(a, 'lea'), removes(a), tries(a), removes(b), tries(b)]],
   ['staff correct the address on the stranger’s file', 6, [tries(a), corrects(a, 'GUARDIAN', { email: 'corrected@example.net' }), tries(a), tries(b), removes(a), tries(a), tries(b)]],
@@ -362,6 +375,30 @@ describe('a stranger sees the same whether or not the child is enrolled, after e
     await known.signUp('later@example.org', 'Later');
     expect(await known.seen()).not.toEqual(await unknown.seen());
   });
+
+  // The same steps in two cities where the child was enrolled and the person approved, then taken off
+  // the file. In one, the child is not registered any more: the form sent again must not tell which.
+  it.each([
+    ['as approved', []],
+    ['after the birth date is corrected', [familyBorn(THIRD_BIRTH_DATE)]],
+    ['after the family had cancelled, and approving registered the child', [cancels]],
+  ] as Array<[string, Step[]]>)('someone approved, then taken off the file, can’t find out whether the child is still registered: %s', async (_name, between) => {
+    const [still, gone] = [await world(true, 'desk', 6), await world(true, 'desk', 6)];
+    const approvesA: Step = ['staff approve the stranger', (w) => w.staffApprove(a)];
+    for (const w of [still, gone]) {
+      for (const [, run] of between[0]?.[0] === cancels[0] ? [tries(a), cancels, approvesA] : [tries(a), approvesA, ...between]) await run(w);
+      expect(await w.takeOff(a)).toBe(1);
+    }
+    await gone.cancelAll();
+    const spots = (v: Awaited<ReturnType<World['seen']>>) => v.page.body.programs[0]!.sets[0]!.spotsLeft;
+    const before = [await still.seen(), await gone.seen()].map(spots);
+    for (const w of [still, gone]) await w.signUp(a, 'Léa');
+    const [x, y] = [await still.seen(), await gone.seen()];
+    expect([x.answers, x.mail]).toEqual([y.answers, y.mail]);
+    expect([spots(x) - before[0]!, spots(y) - before[1]!]).toEqual([-1, -1]);
+    // And no second registration: a request, for staff to decide.
+    expect((await still.state()).children).toHaveLength(1);
+  }, 60_000);
 
   it('known difference: approving another person while the stranger’s own entry is still there frees a spot or not', async () => {
     // Where the child was unknown, the stranger's entry is the child's registration, so approving the
