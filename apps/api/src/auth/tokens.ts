@@ -8,7 +8,7 @@ import type { AccessRole } from '../generated/prisma/client.js';
 import { SignJWT, jwtVerify } from 'jose';
 import { config } from '../config.js';
 import type { Tx } from '../lib/db.js';
-import { STAFF_LIMITS, endSessions, ensureSession, lockSessions, pastLimit } from './sessions.js';
+import { type EndReason, STAFF_LIMITS, endSessions, ensureSession, lockSessions, pastLimit } from './sessions.js';
 
 export { lockSessions };
 
@@ -102,13 +102,13 @@ export async function issueRefreshToken(
 /**
  * Rotate a refresh token. Presenting an already-revoked token means it was
  * stolen and replayed: the whole family is revoked and the user must log in again.
- * A session past everyone's limits ends here (`ended`). The shorter ones for HR-level powers are
+ * A session past everyone's limits ends here (`ended`); one a limit or a newer sign-in had already ended says which. The shorter ones for HR-level powers are
  * requireAuth's: refreshing isn't activity, so nothing is lost by the time it looks.
  */
 export async function rotateRefreshToken(
   tx: Tx,
   raw: string,
-): Promise<{ ended: 'idle' | 'absolute' } | { ended?: undefined; userId: string; tenantId: string; sessionId: string; startedAt: Date; token: string; authenticatedAt: Date; mfa: boolean; passkey: boolean; ssoStrength: SsoStrength | null } | null> {
+): Promise<{ ended: EndReason } | { ended?: undefined; userId: string; tenantId: string; sessionId: string; startedAt: Date; token: string; authenticatedAt: Date; mfa: boolean; passkey: boolean; ssoStrength: SsoStrength | null } | null> {
   const found = await tx.refreshToken.findUnique({ where: { tokenHash: sha256(raw) }, select: { userId: true } });
   if (!found) return null;
   // Waits for an "end other sessions" in progress, then reads the token as it left it: a rotation
@@ -117,6 +117,9 @@ export async function rotateRefreshToken(
   const existing = await tx.refreshToken.findUnique({ where: { tokenHash: sha256(raw) } });
   if (!existing) return null;
   if (existing.revokedAt || existing.expiresAt < new Date()) {
+    // Already over, for a reason its owner should read (a device closed for a while only finds out here).
+    const why = (await tx.userSession.findUnique({ where: { id: existing.familyId }, select: { endedReason: true } }))?.endedReason;
+    if (why === 'idle' || why === 'absolute' || why === 'replaced') return { ended: why };
     if (existing.revokedAt) {
       await endSessions(tx, { id: existing.familyId }, 'reused');
     }

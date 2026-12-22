@@ -553,6 +553,7 @@
     "TOO_MANY_PASSKEYS": "Remove a passkey before adding another.",
     "MFA_REQUIRED": "Your organization requires a passkey for this account.",
     "ACCOUNT_PROTECTED": "Only an HR administrator for the whole organization can change this person’s sign-in email or status.",
+    "SESSIONS_PROTECTED": "Only an HR administrator for the whole organization can sign this person out: their access goes beyond yours.",
     "ALREADY_SET_UP": "This person has already set up their sign-in. They can use “Forgot password” on the sign-in page.",
     "KEY_CANNOT_CHANGE_EMAIL": "An API key can’t change the sign-in email of someone with supervisory or administrator access.",
     "MFA_CODE_FIRST": "Confirm with a sign-in code first, then add a passkey.",

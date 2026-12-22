@@ -11,6 +11,7 @@ import { type Tx, audit, withTenant } from '../lib/db.js';
 import { invalid, notFound } from '../lib/errors.js';
 import { notify } from '../services/notifications/notifier.js';
 import { forgetSessions } from '../services/people/customRoles.js';
+import { assertMayChangeIdentity } from '../services/people/emailChange.js';
 import { assertUserInScope } from '../services/people/scope.js';
 import { h } from './context.js';
 
@@ -64,8 +65,11 @@ sessionsRouter.delete(
     if (!here) throw notFound('Session');
     const ids = await withTenant(a.tenantId, async (tx) => {
       await lockSessions(tx, a.userId, 'end');
-      // Every one still open, listed or not (one may still owe its second factor).
-      const others = (await tx.userSession.findMany({ where: { userId: a.userId, endedAt: null, id: { not: here } }, select: { id: true } })).map((s) => s.id);
+      // Every one still open, listed or not: one may still owe its second factor, and one from the
+      // version before has only its refresh tokens until it next refreshes.
+      const rows = await tx.userSession.findMany({ where: { userId: a.userId, id: { not: here } }, select: { id: true, endedAt: true } });
+      const tokens = await tx.refreshToken.findMany({ where: { userId: a.userId, revokedAt: null, expiresAt: { gt: new Date() }, familyId: { notIn: [here, ...rows.map((s) => s.id)] } }, select: { familyId: true } });
+      const others = [...new Set([...rows.filter((s) => !s.endedAt).map((s) => s.id), ...tokens.map((s) => s.familyId)])];
       await end(tx, a, others, 'session.ended_others');
       await tx.trustedDevice.updateMany({ where: { userId: a.userId, revokedAt: null, OR: [{ sessionId: null }, { sessionId: { not: here } }] }, data: { revokedAt: new Date() } });
       return others;
@@ -112,7 +116,10 @@ sessionsRouter.post(
     if (id === a.userId) throw invalid('OWN_SESSIONS', 'End your own sign-ins from your profile.');
     const ended = await withTenant(a.tenantId, async (tx) => {
       await assertUserInScope(tx, a, id);
-      if (!(await tx.user.count({ where: { id } }))) throw notFound('Person');
+      const person = await tx.user.findUnique({ where: { id }, select: { id: true, roles: true } });
+      if (!person) throw notFound('Person');
+      // As for deactivating them: nobody can keep signing out someone whose access goes beyond theirs.
+      await assertMayChangeIdentity(tx, a, person, 'sessions');
       await lockSessions(tx, id, 'end');
       const open = await tx.userSession.count({ where: { userId: id, endedAt: null } });
       // The version too: access tokens and quick punch's short ones stop at once.

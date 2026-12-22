@@ -83,6 +83,9 @@ const STILL_WORKS = [
   /^\/api\/auth\//,
   /^\/api\/me\/passkeys/,
   /^\/api\/me\/password$/,
+  // Signing out a lost phone: their own list, and HR for someone else (routes/sessions.ts).
+  /^\/api\/me\/(sessions|quick-devices)(\/|$)/,
+  /^\/api\/users\/[^/]+\/end-sessions$/,
   /^\/api\/incidents$/,
   /^\/api\/ops\/(readings|headcounts|page-head-guard)/,
   /^\/api\/ops\/pools\/[^/]+\/closure$/,

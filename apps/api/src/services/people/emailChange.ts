@@ -26,8 +26,8 @@ export const masked = (email: string) => {
   return at > 0 ? `${email[0]}•••${email.slice(at)}` : '•••';
 };
 
-/** Refuses an email or status change for someone whose access isn't covered by the editor's own. */
-export async function assertMayChangeIdentity(tx: Tx, a: AuthContext, target: Pick<User, 'id' | 'roles'>) {
+/** Refuses an email or status change, or ending the sign-ins (`sessions`), for someone whose access isn't covered by the editor's own. */
+export async function assertMayChangeIdentity(tx: Tx, a: AuthContext, target: Pick<User, 'id' | 'roles'>, change: 'identity' | 'sessions' = 'identity') {
   if (target.id === a.userId) return;
   if (isWholeOrgHrAdmin(a)) return;
   const [{ overrides }, custom] = await Promise.all([tenantSettings(a.tenantId), tx.userCustomRole.findMany({ where: { userId: target.id }, select: { customRole: { select: { permissions: true } } } })]);
@@ -35,6 +35,7 @@ export async function assertMayChangeIdentity(tx: Tx, a: AuthContext, target: Pi
   // What they can do to others (supervisory and administrator capabilities), not their own self-service.
   const beyond = [...theirs].filter((p) => SUPERVISORY.has(p) && !a.permissions.has(p));
   if (hasProtectedSignIn(target.roles) || beyond.length) {
+    if (change === 'sessions') throw new HttpError(403, 'SESSIONS_PROTECTED', 'Only an HR administrator for the whole organization can sign this person out: their access goes beyond yours.');
     throw new HttpError(403, 'ACCOUNT_PROTECTED', 'Only an HR administrator for the whole organization can change this person’s sign-in email or status: their access goes beyond yours.');
   }
 }
