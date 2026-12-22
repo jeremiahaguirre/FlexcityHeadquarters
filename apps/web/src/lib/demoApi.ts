@@ -169,17 +169,18 @@ async function answer<T>(path: string, init: { method?: string; body?: unknown }
 
   if (!state.signedIn || !state.account) throw new ApiError(401, 'UNAUTHENTICATED', 'Not signed in');
   const data = await fixtures(roleOf(state.account));
-  // Where they're signed in: this device, and one more.
+  // Where they're signed in: this device and one more; for HR, which has one place, a phone that still takes quick punch.
   if (path === '/api/me/sessions' && method === 'GET') {
     const { deviceLabel } = await import('../../../api/src/auth/deviceLabel');
     const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    const admin = roleOf(state.account) === 'hr';
     return {
-      most: 3,
+      most: admin ? 1 : 3,
       sessions: [
         { id: 'demo-here', device: deviceLabel(navigator.userAgent), startedAt: ago(20), lastActiveAt: ago(0), current: true },
-        { id: 'demo-other', device: 'Safari, iPhone', startedAt: ago(200), lastActiveAt: ago(12), current: false },
+        ...(admin ? [] : [{ id: 'demo-other', device: 'Safari, iPhone', startedAt: ago(200), lastActiveAt: ago(12), current: false }]),
       ],
-      devices: [],
+      devices: admin ? [{ id: 'demo-phone', device: 'Safari, iPhone', rememberedAt: ago(200), expiresAt: ago(200 - 30 * 24 * 60) }] : [],
     } as T;
   }
   // What's new: a sample note (lib/demoUpdates.ts), not part of the recordings.

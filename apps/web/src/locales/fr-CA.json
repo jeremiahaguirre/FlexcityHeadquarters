@@ -2813,9 +2813,9 @@
     "since": "Connexion : {{start}} · dernière utilisation : {{last}}",
     "quickOnly": "Session fermée; le pointage rapide fonctionne jusqu’au {{date}}",
     "end": "Déconnecter",
-    "ended": "Session fermée sur cet appareil",
+    "ended": "Session fermée sur l’autre appareil",
     "forget": "Oublier",
-    "forgotten": "Le pointage rapide est désactivé sur cet appareil",
+    "forgotten": "Le pointage rapide est désactivé sur l’autre appareil",
     "endOthers": "Déconnecter tous les autres",
     "endedOthers": "Sessions fermées sur tous les autres appareils"
   },
