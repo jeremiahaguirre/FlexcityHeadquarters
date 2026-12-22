@@ -20,18 +20,21 @@
  * db/rls.sql), or isn't on record.
  */
 import type { AccessRole } from '../../generated/prisma/client.js';
-import { isAdminLevel } from '../../auth/middleware.js';
-import { permissionsFor } from '../../auth/permissions.js';
+import { ADMIN_LEVEL, isAdminLevel } from '../../auth/middleware.js';
+import { permissionsFor, type Permission } from '../../auth/permissions.js';
 import { lockSessions } from '../../auth/tokens.js';
 import type { Tx } from '../../lib/db.js';
-import { customAccess } from '../people/customRoles.js';
+import { isAllowedCustomPermission } from '../people/customRoles.js';
 import { tenantSettings, withoutDisabled } from '../platform/features.js';
 import { permissionsWithOverrides } from '../platform/roleOverrides.js';
 import { mustLinkFirst } from './sso.js';
 import { lockResets, peopleOnRecord, recordReleaseRun, releaseRunDone, resetDue, resetPasskeys } from './ssoLinkPasskeys.js';
 
-/** Returns how many administrators were reset. */
-export async function clearPreRuleSsoLinks(tx: Tx, tenantId: string, now = new Date()): Promise<number> {
+/**
+ * Returns how many administrators were reset. `unlinking`: the caller empties every link right after
+ * (a change of provider), so nobody is told that theirs stays.
+ */
+export async function clearPreRuleSsoLinks(tx: Tx, tenantId: string, now = new Date(), o: { unlinking?: boolean } = {}): Promise<number> {
   const notChecked = { ssoSubject: { not: null }, ssoLinkCheckedAt: null };
   if ((await releaseRunDone(tx, tenantId)) && !(await tx.user.findFirst({ where: notChecked, select: { id: true } }))) return 0;
   // One at a time per organization: a second run waits here, then finds each person already reset.
@@ -39,10 +42,11 @@ export async function clearPreRuleSsoLinks(tx: Tx, tenantId: string, now = new D
   const firstRun = !(await releaseRunDone(tx, tenantId));
   const onRecord = firstRun ? await peopleOnRecord(tx) : [];
   const people = await tx.user.findMany({ where: { OR: [notChecked, { id: { in: onRecord }, anonymizedAt: null }] }, select: { id: true, roles: true }, orderBy: { id: 'asc' } });
+  const isCustomAdmin = await customAdmins(tx, tenantId);
   const keep: string[] = [];
   let reset = 0;
   for (const { id, roles } of people) {
-    const why = mustLinkFirst(roles) ? 'keeps_password' : (await customAdmin(tenantId, id, roles)) ? 'custom_admin' : null;
+    const why = mustLinkFirst(roles) ? 'keeps_password' : isCustomAdmin(id, roles) ? 'custom_admin' : null;
     if (!why) {
       keep.push(id);
       continue;
@@ -55,7 +59,7 @@ export async function clearPreRuleSsoLinks(tx: Tx, tenantId: string, now = new D
       continue;
     }
     // A custom-role administrator links again at their next single sign-on; the others from their own session.
-    await resetPasskeys(tx, u, { actorId: null, reason: why, relinks: why === 'custom_admin' });
+    await resetPasskeys(tx, u, { actorId: null, reason: why, relinks: why === 'custom_admin', unlinking: o.unlinking });
     reset++;
   }
   await tx.user.updateMany({ where: { id: { in: keep }, ...notChecked }, data: { ssoLinkCheckedAt: now } });
@@ -63,9 +67,20 @@ export async function clearPreRuleSsoLinks(tx: Tx, tenantId: string, now = new D
   return reset;
 }
 
-/** Admin-level powers that come from a custom role (or an override), not from the built-in roles; also of people who aren't active now. */
-async function customAdmin(tenantId: string, userId: string, roles: AccessRole[]): Promise<boolean> {
-  const [{ features, overrides }, custom] = await Promise.all([tenantSettings(tenantId), customAccess(tenantId, userId)]);
-  const builtIn = permissionsFor(roles);
-  return isAdminLevel([...withoutDisabled(new Set([...permissionsWithOverrides(roles, overrides), ...custom.perms]), features)].filter((p) => !builtIn.has(p)));
+/**
+ * Who has admin-level powers that come from a custom role (or an override), not from the built-in roles;
+ * also of people who aren't active now. The organization's settings and its admin-level custom roles are
+ * read once, whatever its size: an organization can have thousands of linked staff, and this runs inside
+ * one transaction with a time limit.
+ */
+async function customAdmins(tx: Tx, tenantId: string): Promise<(userId: string, roles: AccessRole[]) => boolean> {
+  const { features, overrides } = await tenantSettings(tenantId);
+  const adminRoles = await tx.customRole.findMany({ where: { permissions: { hasSome: [...ADMIN_LEVEL] } }, select: { permissions: true, members: { select: { userId: true } } } });
+  const custom = new Map<string, Permission[]>();
+  for (const r of adminRoles) for (const m of r.members) custom.set(m.userId, [...(custom.get(m.userId) ?? []), ...r.permissions.filter(isAllowedCustomPermission)]);
+  return (userId, roles) => {
+    const builtIn = permissionsFor(roles);
+    const held = new Set<Permission>([...permissionsWithOverrides(roles, overrides), ...(custom.get(userId) ?? [])]);
+    return isAdminLevel([...withoutDisabled(held, features)].filter((p) => !builtIn.has(p)));
+  };
 }

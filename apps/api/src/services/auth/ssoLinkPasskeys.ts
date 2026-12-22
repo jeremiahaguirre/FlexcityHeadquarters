@@ -66,10 +66,12 @@ type Person = Link & { firstName: string; lastName: string; email: string; local
  * Removes the person's passkeys and their link from before the rule, ends every session and unused
  * sign-in link, records it, and tells the person and the HR administrators. Call with their sessions
  * locked (lockSessions 'end') and `resetDue` read under that lock. `relinks`: they link again at their
- * next single sign-on (custom-role administrators), not from their own session.
+ * next single sign-on (custom-role administrators), not from their own session. A link made again under
+ * the rule stays, and they aren't told to link again, unless the caller is `unlinking` everyone.
  */
-export async function resetPasskeys(tx: Tx, u: Person, o: { actorId: string | null; reason: string; relinks: boolean }): Promise<void> {
+export async function resetPasskeys(tx: Tx, u: Person, o: { actorId: string | null; reason: string; relinks: boolean; unlinking?: boolean }): Promise<void> {
   const { tenantId } = u;
+  const linkStays = !!u.ssoSubject && !unchecked(u) && !o.unlinking;
   const { count: passkeysRemoved } = await tx.passkey.deleteMany({ where: { userId: u.id } });
   if (unchecked(u)) {
     await tx.user.update({ where: { id: u.id }, data: { ssoSubject: null } });
@@ -78,13 +80,14 @@ export async function resetPasskeys(tx: Tx, u: Person, o: { actorId: string | nu
   await endAllSignIns(tx, u.id);
   await audit(tx, { tenantId, actorId: o.actorId, action: RESET, entity: 'User', entityId: u.id, after: { reason: o.reason, passkeysRemoved } });
   const suffix = passkeysRemoved ? '_passkeys' : '';
+  const what = linkStays ? 'sso_link_kept' : 'sso_link_cleared';
   const hr = await usersWithPermission(tx, tenantId, 'users.write', [u.id]);
   await notify(tx, tenantId, [
-    { userId: u.id, type: `${o.relinks ? 'sso_link_cleared_relink' : 'sso_link_cleared'}${suffix}`, link: '/profile' },
-    ...hr.map((userId) => ({ userId, type: `staff_sso_link_cleared${suffix}`, params: { name: `${u.firstName} ${u.lastName}` }, link: `/manage/staff/person?id=${u.id}` })),
+    { userId: u.id, type: `${what}${o.relinks && !linkStays ? '_relink' : ''}${suffix}`, link: '/profile' },
+    ...hr.map((userId) => ({ userId, type: `staff_${what}${suffix}`, params: { name: `${u.firstName} ${u.lastName}` }, link: `/manage/staff/person?id=${u.id}` })),
   ]);
   // They're signed out and have no passkey, so they can't read the note above: what to do goes by email too.
   if (passkeysRemoved && u.status === 'ACTIVE') {
-    await tx.emailOutbox.create({ data: { tenantId, toEmail: u.email, template: o.relinks ? 'sso_passkeys_removed_relink' : 'sso_passkeys_removed', locale: u.locale, params: {} } });
+    await tx.emailOutbox.create({ data: { tenantId, toEmail: u.email, template: linkStays ? 'sso_passkeys_removed_link_kept' : o.relinks ? 'sso_passkeys_removed_relink' : 'sso_passkeys_removed', locale: u.locale, params: {} } });
   }
 }

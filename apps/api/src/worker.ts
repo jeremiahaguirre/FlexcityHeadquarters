@@ -18,7 +18,8 @@
 import pg from 'pg';
 import { computeBenchmarks } from './services/platform/benchmarks.js';
 import { config } from './config.js';
-import { db, tenantIds, withTenant, platformDb } from './lib/db.js';
+import { db, platformDb } from './lib/db.js';
+import { captureJobError, perTenant } from './lib/perTenant.js';
 import { anonymizeDue, certificationReminders, accommodationReviews, detectNoShows, flagForReview, forgottenClockOuts, onboardingReminders, rotationAlerts, recomputeReliability } from './services/jobs/daily.js';
 import { loneWorkChecks } from './services/safety/loneWork.js';
 import { callOutTimeouts } from './services/winter/callOuts.js';
@@ -152,16 +153,10 @@ async function locked(name: string, fn: () => Promise<unknown>) {
     console.log(`[job] ${name} ok in ${Date.now() - started}ms`, counts);
   } catch (err) {
     await note({ lastErrorAt: new Date(), lastDurationMs: Date.now() - started });
-    captureError(err, { source: 'job', tags: { job: name } });
+    captureJobError(name, err);
   } finally {
     await lockClient.query('SELECT pg_advisory_unlock(hashtext($1))', [`fh-job:${name}`]);
   }
-}
-
-async function perTenant(fn: (tx: Parameters<Parameters<typeof withTenant>[1]>[0]) => Promise<number>) {
-  let total = 0;
-  for (const id of await tenantIds()) total += await withTenant(id, fn, { prisma: db() });
-  return total;
 }
 
 const minutely = async () => {

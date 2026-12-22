@@ -272,6 +272,17 @@ const TEMPLATES: Record<string, { 'en-CA': Template; 'fr-CA': Template }> = {
       text: `Votre compte FlexcityHeadquarters avait été lié à l’authentification unique de votre organisation avant une règle plus sûre. Ce lien ne fonctionne plus. Par prudence, toutes vos clés d’accès ont été retirées, peu importe comment elles avaient été ajoutées, et vous avez été déconnecté partout.\n\nPour revenir, utilisez l’authentification unique comme d’habitude : elle relie de nouveau votre compte. Si l’authentification unique est désactivée, connectez-vous plutôt avec votre courriel et votre mot de passe (si vous ne le connaissez pas, utilisez « Mot de passe oublié? » à la page de connexion). Configurez ensuite une nouvelle clé d’accès quand on vous le demande, ou dans Profil › Clés d’accès.\n\nSi vous n’avez jamais configuré de clé d’accès, avisez vos RH sans tarder.`,
     }),
   },
+  // The same for someone who already linked again under the rule: that link stays.
+  sso_passkeys_removed_link_kept: {
+    'en-CA': () => ({
+      subject: 'Your passkeys were removed: set up a new one',
+      text: `Your FlexcityHeadquarters account was linked to your organization’s single sign-on before a safer rule. To be safe, all your passkeys were removed, however they were added, and you were signed out everywhere. Your single sign-on link stays as it is: you don’t need to link your account again.\n\nTo get back in, use single sign-on, or sign in with your email and password (if you don’t know your password, use “Forgot your password?” on the sign-in page). Then set up a new passkey when you’re asked, or under Profile › Passkeys.\n\nIf you never set up a passkey, tell your HR department right away.`,
+    }),
+    'fr-CA': () => ({
+      subject: 'Vos clés d’accès ont été retirées : configurez-en une nouvelle',
+      text: `Votre compte FlexcityHeadquarters avait été lié à l’authentification unique de votre organisation avant une règle plus sûre. Par prudence, toutes vos clés d’accès ont été retirées, peu importe comment elles avaient été ajoutées, et vous avez été déconnecté partout. Votre lien à l’authentification unique reste tel quel : vous n’avez pas à relier votre compte de nouveau.\n\nPour revenir, utilisez l’authentification unique, ou connectez-vous avec votre courriel et votre mot de passe (si vous ne le connaissez pas, utilisez « Mot de passe oublié? » à la page de connexion). Configurez ensuite une nouvelle clé d’accès quand on vous le demande, ou dans Profil › Clés d’accès.\n\nSi vous n’avez jamais configuré de clé d’accès, avisez vos RH sans tarder.`,
+    }),
+  },
   data_exported: {
     'en-CA': (p) => ({
       subject: 'Your organization’s data was downloaded',
