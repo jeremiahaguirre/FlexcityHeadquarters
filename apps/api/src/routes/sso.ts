@@ -14,7 +14,8 @@ import { asSsoStrength, epochSeconds, issueRefreshToken, liveSession, lockSessio
 import { audit, type Tx, withTenant } from '../lib/db.js';
 import { HttpError } from '../lib/errors.js';
 import { checkIssuerHost, checkIssuerUrl, connectionFor, finishSso, type Linking, samlMetadata, sealClientSecret, spUrls, SsoError, startSso, STATE_COOKIE, stateCookieOpts } from '../services/auth/sso.js';
-import { clearPreRuleSsoLinks } from '../services/auth/ssoLinks.js';
+import { clearPreRuleSsoLinks, preRuleLinksCleared } from '../services/auth/ssoLinks.js';
+import { lockResets } from '../services/auth/ssoLinkPasskeys.js';
 import { COOKIE, cookieOpts } from './auth.js';
 import { h, subdomainOf } from './context.js';
 import { formBody } from '../lib/bodyParsers.js';
@@ -88,7 +89,7 @@ ssoAuthRouter.post(
     const { code } = z.object({ code: z.string().min(20).max(100) }).parse(req.body);
     if (!(await allow(`sso-x:${addressKey(req.ip)}:${tenantId}`, 30, 10 * 60_000))) throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'Too many attempts. Wait a few minutes.');
     const out = await withTenant(tenantId, async (tx) => {
-      const t = await consumeAuthToken(tx, code, ['SSO', 'SSO_MFA']);
+      const t = await consumeAuthToken(tx, code, ['SSO', 'SSO_MFA'], 'rotate');
       if (!t) return null;
       const user = await tx.user.findUniqueOrThrow({ where: { id: t.userId } });
       if (user.status !== 'ACTIVE' || user.processingRestrictedAt) return null;
@@ -160,13 +161,32 @@ function assertStrongAdmin(a: ReturnType<typeof authOf>) {
   if (!a.mfa) throw new HttpError(403, 'PASSKEY_REQUIRED', 'Sign in with your passkey to change single sign-on.');
 }
 
+/** Thrown by unlinkEveryone to undo the change: saveProvider then clears the old links and saves it again. */
+class OldLinksLeft extends Error {}
+
 /**
- * Links from before the linking rule go through their own clearing first, with their holders' passkeys
- * and sessions (services/auth/ssoLinks.ts); then no account stays bound to the old provider.
+ * No account stays bound to the old provider. Links from before the linking rule go through their own
+ * clearing first, with their holders' passkeys and sessions: emptied here, nothing would show them.
  */
 async function unlinkEveryone(tx: Tx, tenantId: string) {
-  await clearPreRuleSsoLinks(tx, tenantId);
+  await lockResets(tx, tenantId); // the hourly run changes several accounts at once too
+  if (!(await preRuleLinksCleared(tx, tenantId))) throw new OldLinksLeft('Single sign-on links from before the linking rule are left');
   await tx.user.updateMany({ where: { ssoSubject: { not: null } }, data: { ssoSubject: null } });
+}
+
+/**
+ * Saves a change to the provider in one transaction. When it empties the links while some are left from
+ * before the rule, those are cleared first, in as many transactions as that takes (ssoLinks.ts). If that
+ * fails, so does the request, with the provider as it was; trying again goes on from there.
+ */
+async function saveProvider<T>(tenantId: string, save: (tx: Tx) => Promise<T>): Promise<T> {
+  try {
+    return await withTenant(tenantId, save);
+  } catch (e) {
+    if (!(e instanceof OldLinksLeft)) throw e;
+    await clearPreRuleSsoLinks(tenantId, new Date(), { unlinking: true });
+    return withTenant(tenantId, save);
+  }
 }
 
 ssoRouter.put(
@@ -191,7 +211,7 @@ ssoRouter.put(
     }
     if (b.enforced && !b.enabled) throw new HttpError(400, 'SSO_INCOMPLETE', 'Turn single sign-on on before making it the only way to sign in.');
     const secret = b.oidcSecret ? await sealClientSecret(a.tenantId, b.oidcSecret) : undefined;
-    const c = await withTenant(a.tenantId, async (tx) => {
+    const c = await saveProvider(a.tenantId, async (tx) => {
       const before = await connectionFor(tx);
       const data = {
         protocol: b.protocol,
@@ -231,7 +251,7 @@ ssoRouter.delete(
   h(async (req, res) => {
     const a = authOf(req);
     assertStrongAdmin(a);
-    await withTenant(a.tenantId, async (tx) => {
+    await saveProvider(a.tenantId, async (tx) => {
       const c = await connectionFor(tx);
       if (!c) return;
       // Accounts can be bound to a new provider afterwards.

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MINUTE, startSchedule, type WorkerRounds } from '../../src/lib/workerSchedule.js';
 
@@ -56,4 +57,12 @@ describe('worker timetable (ARCHITECTURE-REVIEW A4)', () => {
     await vi.advanceTimersByTimeAsync(2 * 60 * MINUTE + 1);
     expect(calls.hourly).toBe(3);
   });
+});
+
+it('the reset of old single sign-on links is a job of its own, after retention, which can’t fail with it (review of #193)', () => {
+  const read = (p: string) => readFileSync(new URL(`../../src/${p}`, import.meta.url), 'utf8');
+  const jobs = [...read('worker.ts').matchAll(/exclusive\('([\w-]+)', \(\) => (.+)\);/g)].map((m) => [m[1], m[2]]);
+  const retention = jobs.findIndex(([name]) => name === 'retention');
+  expect(jobs[retention + 1]).toEqual(['sso-link-reset', 'eachTenant((tenantId) => clearPreRuleSsoLinks(tenantId))']);
+  expect(read('services/privacy/retention.ts')).not.toContain('clearPreRuleSsoLinks');
 });

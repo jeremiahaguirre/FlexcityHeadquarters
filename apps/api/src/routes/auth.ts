@@ -289,7 +289,7 @@ authRouter.post(
     await refuseBreached(body.password);
     const passwordHash = await hashPassword(body.password);
     const done = await withTenant(tenantId, async (tx) => {
-      const t = await consumeAuthToken(tx, body.token, ['INVITE', 'RESET']);
+      const t = await consumeAuthToken(tx, body.token, ['INVITE', 'RESET'], 'end');
       if (!t) return false;
       // Thrown inside the transaction, so a refused password leaves the link usable for another try.
       const who = await tx.user.findUniqueOrThrow({ where: { id: t.userId }, select: { email: true, firstName: true, lastName: true, tenant: { select: { name: true, subdomain: true } } } });
