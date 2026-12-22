@@ -31,7 +31,9 @@ const working = { status: 'ACTIVE', anonymizedAt: null, processingRestrictedAt: 
  * with their own passkey or the city's single sign-on. `evenWithout`: also those who still have to set one up.
  */
 export async function approversOf(tx: Tx, tenantId: string, except: Array<string | null | undefined>, evenWithout = false): Promise<string[]> {
-  const { secondApproverId } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { secondApproverId: true } });
+  const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { secondApproverId: true, disabledAt: true } });
+  // A closed organization opens only to its HR administrators, for its data export: the named person can't sign in.
+  const secondApproverId = tenant.disabledAt ? null : tenant.secondApproverId;
   const people = await tx.user.findMany({
     where: { ...working, id: { notIn: except.filter((x): x is string => !!x) }, OR: [hrAdminFilter, ...(secondApproverId ? [{ id: secondApproverId }] : [])] },
     select: { id: true, ssoSubject: true },
@@ -41,6 +43,8 @@ export async function approversOf(tx: Tx, tenantId: string, except: Array<string
   return people.filter((p) => evenWithout || withPasskey.has(p.id) || p.ssoSubject).map((p) => p.id);
 }
 
+/** What exactly would change, for whoever decides: setting, from, to. */
+const detailOf = (r: Pick<ApprovalRequest, 'kind' | 'payload'>) => KINDS[r.kind as ApprovalKind]?.detail?.(r.payload) ?? null;
 const aboutWhom = (r: Pick<ApprovalRequest, 'kind' | 'payload'>) => KINDS[r.kind as ApprovalKind]?.about?.(r.payload) ?? null;
 
 /** Whether a change of this kind is waiting for its second person. */
@@ -79,7 +83,7 @@ export async function decideApproval(tx: Tx, a: AuthContext, id: string, approve
   if (approve) await applyChange(tx, a.tenantId, r);
   const done = await tx.approvalRequest.update({ where: { id }, data: { status: approve ? 'APPROVED' : 'DECLINED', decidedById: a.userId, decidedAt: new Date(), note } });
   await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: approve ? 'approval.approved' : 'approval.declined', entity: 'ApprovalRequest', entityId: id, after: { kind: r.kind, requestedById: r.requestedById, ...(r.payload as object) } });
-  if (r.requestedById) await notify(tx, a.tenantId, [{ userId: r.requestedById, type: approve ? 'approval_approved' : 'approval_declined', link: LINK }]);
+  if (r.requestedById) await notify(tx, a.tenantId, [{ userId: r.requestedById, type: approve ? 'approval_approved' : 'approval_declined', link: (approve && KINDS[r.kind as ApprovalKind]?.link) || LINK }]);
   return done;
 }
 
@@ -100,7 +104,7 @@ export async function decideAsSupport(tx: Tx, tenantId: string, adminId: string,
   if (approve) await applyChange(tx, tenantId, r);
   const done = await tx.approvalRequest.update({ where: { id }, data: { status: approve ? 'APPROVED' : 'DECLINED', decidedByAdminId: adminId, decidedAt: new Date(), note } });
   await audit(tx, { tenantId, actorId: null, action: approve ? 'fh.approval.approved' : 'fh.approval.declined', entity: 'ApprovalRequest', entityId: id, after: { kind: r.kind, requestedById: r.requestedById, grantId: grant[0]!.id, ...(r.payload as object) } });
-  if (r.requestedById) await notify(tx, tenantId, [{ userId: r.requestedById, type: approve ? 'approval_approved' : 'approval_declined', link: LINK }]);
+  if (r.requestedById) await notify(tx, tenantId, [{ userId: r.requestedById, type: approve ? 'approval_approved' : 'approval_declined', link: (approve && KINDS[r.kind as ApprovalKind]?.link) || LINK }]);
   if (approve) {
     const admins = await tx.user.findMany({ where: { status: 'ACTIVE', anonymizedAt: null, ...hrAdminFilter }, select: { email: true, locale: true } });
     await tx.emailOutbox.createMany({ data: admins.map((h) => ({ tenantId, toEmail: h.email, template: 'approval_by_support', locale: h.locale, params: {} })) });
@@ -116,7 +120,7 @@ export async function approvalsForSupport(tx: Tx, tenantId: string) {
     const about = aboutWhom(r);
     const people = await tx.user.findMany({ where: { id: { in: [r.requestedById, about].filter((x): x is string => !!x) } }, select: { id: true, firstName: true, lastName: true } });
     const nameOf = (who: string | null) => people.filter((p) => p.id === who).map((p) => `${p.firstName} ${p.lastName}`)[0] ?? null;
-    out.push({ id: r.id, kind: r.kind, about: nameOf(about), requestedBy: nameOf(r.requestedById), createdAt: r.createdAt, expiresAt: r.expiresAt });
+    out.push({ id: r.id, kind: r.kind, about: nameOf(about), detail: detailOf(r), requestedBy: nameOf(r.requestedById), createdAt: r.createdAt, expiresAt: r.expiresAt });
   }
   return out;
 }
@@ -129,6 +133,18 @@ async function applyChange(tx: Tx, tenantId: string, r: ApprovalRequest) {
   const access = who && (await accessOf(tenantId, who.id, who.roles));
   if (!access || !access.permissions.has(kind.needs) || !access.wholeOrg.has(kind.needs) || access.scope) throw conflict('REQUESTER_CHANGED', 'The person who asked for this can no longer make this change. Decline it; someone else can ask again.');
   await kind.apply(tx, tenantId, r.payload, r);
+}
+
+/** An approved data export can be downloaded for this long, by whoever asked. */
+export const EXPORT_OPEN_MS = 24 * 3_600_000;
+
+/** Where someone's own request to download everything stands: approved and still open, waiting, or neither. */
+export async function exportApproval(tx: Tx, userId: string): Promise<{ status: 'READY' | 'PENDING' | 'NONE'; until: Date | null }> {
+  const mine = { kind: 'data_export', requestedById: userId };
+  const ok = await tx.approvalRequest.findFirst({ where: { ...mine, status: 'APPROVED', decidedAt: { gt: new Date(Date.now() - EXPORT_OPEN_MS) } }, orderBy: { decidedAt: 'desc' } });
+  if (ok) return { status: 'READY', until: new Date(ok.decidedAt!.getTime() + EXPORT_OPEN_MS) };
+  const waiting = await tx.approvalRequest.findFirst({ where: { ...mine, ...openOnes() } });
+  return waiting ? { status: 'PENDING', until: waiting.expiresAt } : { status: 'NONE', until: null };
 }
 
 /** The person who asked changes their mind. */
@@ -156,6 +172,7 @@ export async function approvalsFor(tx: Tx, a: AuthContext) {
       id: r.id,
       kind: r.kind,
       about: nameOf(about),
+      detail: detailOf(r),
       status: open ? 'PENDING' : r.status === 'PENDING' ? 'EXPIRED' : r.status,
       requestedBy: nameOf(r.requestedById),
       // An FH support visit can read these, as whoever allowed it, but never answers or cancels one.

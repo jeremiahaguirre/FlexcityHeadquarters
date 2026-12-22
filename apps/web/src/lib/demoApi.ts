@@ -107,7 +107,14 @@ let spotTaken: string | null = null;
 /** What happened to the sample changes waiting for a second person, until the page is reloaded. */
 const secondApprovals = new Map<string, { status: 'APPROVED' | 'DECLINED' | 'CANCELLED'; at: string; note: string | null }>();
 /** Changes the visitor asked for: they wait, as nobody else is here to approve. */
-const secondAsked: Array<{ id: string; kind: string; about: string | null; at: string }> = [];
+const secondAsked: Array<{ id: string; kind: string; about: string | null; at: string; detail?: Array<{ key: string; from: number; to: number }> }> = [];
+const secondWaiting = (kind: string) => secondAsked.find((x) => x.kind === kind && !secondApprovals.has(x.id));
+const askSecond = (kind: string, about: string | null = null, detail?: (typeof secondAsked)[number]['detail']) => {
+  if (secondWaiting(kind)) throw new ApiError(409, 'APPROVAL_PENDING', 'This change is already waiting for a second person.');
+  const asked = { id: `demo-asked-${secondAsked.length + 1}`, kind, about, at: new Date().toISOString(), detail };
+  secondAsked.push(asked);
+  return { id: asked.id, status: 'PENDING' };
+};
 
 const delay = () => new Promise((r) => setTimeout(r, 200));
 const roleOf = (email: string) => email.split('@')[0] as DemoRole;
@@ -190,11 +197,11 @@ async function answer<T>(path: string, init: { method?: string; body?: unknown }
   // Changes that need two people: one from the other HR administrator to answer, and whatever the visitor asks for.
   if (path === '/api/second-approvals' && method === 'GET') {
     const hr = roleOf(state.account) === 'hr';
-    const row = (id: string, kind: string, about: string | null, mine: boolean, at: string) => {
+    const row = (id: string, kind: string, about: string | null, mine: boolean, at: string, detail: unknown = null) => {
       const d = secondApprovals.get(id);
-      return { id, kind, about, status: d?.status ?? 'PENDING', requestedBy: mine ? 'Alex Martin' : 'Jordan Roy', mine, canDecide: !mine && !d, nobody: false, decidedBy: d ? 'Alex Martin' : null, note: d?.note ?? null, createdAt: at, decidedAt: d?.at ?? null, expiresAt: new Date(Date.parse(at) + 7 * 86_400_000).toISOString() };
+      return { id, kind, about, detail, status: d?.status ?? 'PENDING', requestedBy: mine ? 'Alex Martin' : 'Jordan Roy', mine, canDecide: !mine && !d, nobody: false, decidedBy: d ? 'Alex Martin' : null, note: d?.note ?? null, createdAt: at, decidedAt: d?.at ?? null, expiresAt: new Date(Date.parse(at) + 7 * 86_400_000).toISOString() };
     };
-    return { requests: hr ? [...secondAsked.map((x) => row(x.id, x.kind, x.about, true, x.at)).reverse(), row('demo-approval', 'second_approver', 'Sam Tremblay', false, new Date(Date.now() - 5 * 3_600_000).toISOString())] : [], secondApprover: secondApprovals.get('demo-approval')?.status === 'APPROVED' ? { id: 'demo-second-approver', name: 'Sam Tremblay', active: true } : null, canName: hr } as T;
+    return { requests: hr ? [...secondAsked.map((x) => row(x.id, x.kind, x.about, true, x.at, x.detail)).reverse(), row('demo-approval', 'second_approver', 'Sam Tremblay', false, new Date(Date.now() - 5 * 3_600_000).toISOString())] : [], secondApprover: secondApprovals.get('demo-approval')?.status === 'APPROVED' ? { id: 'demo-second-approver', name: 'Sam Tremblay', active: true } : null, canName: hr } as T;
   }
   const second = /^\/api\/second-approvals\/(demo-[a-z0-9-]+)(\/decision)?$/.exec(path);
   if (second && method !== 'GET') {
@@ -205,9 +212,25 @@ async function answer<T>(path: string, init: { method?: string; body?: unknown }
   if (path === '/api/second-approvals/approver' && method === 'PUT') {
     const { userId } = (init.body ?? {}) as { userId: string | null };
     const name = ((data.get('/api/users') as Array<{ id: string; name: string }> | undefined) ?? []).find((p) => p.id === userId)?.name ?? null;
-    if (secondAsked.some((x) => !secondApprovals.has(x.id))) throw new ApiError(409, 'APPROVAL_PENDING', 'This change is already waiting for a second person.');
-    secondAsked.push({ id: `demo-asked-${secondAsked.length + 1}`, kind: 'second_approver', about: name, at: new Date().toISOString() });
-    return { approval: { id: secondAsked.at(-1)!.id, status: 'PENDING' } } as T;
+    return { approval: askSecond('second_approver', name) } as T;
+  }
+  // Downloading everything, and deleting records sooner, need a second person too.
+  if (path === '/api/data-export' && method === 'GET' && data.get(path)) {
+    const asked = secondWaiting('data_export');
+    return { ...(data.get(path) as object), approval: asked ? { status: 'PENDING', until: new Date(Date.parse(asked.at) + 7 * 86_400_000).toISOString() } : { status: 'NONE', until: null } } as T;
+  }
+  if (path === '/api/data-export/request' && method === 'POST') {
+    if (!secondWaiting('data_export')) askSecond('data_export');
+    return { approval: { status: 'PENDING', until: new Date(Date.now() + 7 * 86_400_000).toISOString() } } as T;
+  }
+  if (path === '/api/settings/retention' && data.get(path)) {
+    const now = data.get(path) as Record<string, number>;
+    if (method === 'GET') return { ...now, waiting: !!secondWaiting('retention_shorter') } as T;
+    const b = (init.body ?? {}) as Record<string, number>;
+    const shorter = Object.keys(b).filter((k) => b[k]! < now[k]!).map((k) => ({ key: k, from: now[k]!, to: b[k]! }));
+    const approval = shorter.length ? askSecond('retention_shorter', null, shorter) : null;
+    const saved = { ...now, ...b, ...Object.fromEntries(shorter.map((c) => [c.key, c.from])) };
+    return { ...saved, approval } as T;
   }
   // What's new: a sample note (lib/demoUpdates.ts), not part of the recordings.
   const updates = demoWhatsNew(path, method);

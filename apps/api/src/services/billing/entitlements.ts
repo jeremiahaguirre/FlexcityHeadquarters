@@ -80,6 +80,8 @@ export async function billingState(tenantId: string, now = new Date()): Promise<
  * safety records (injury reports included), clocking in and out, and paying what it owes.
  */
 const STILL_WORKS = [
+  // Taking their data out, and what it needs: a second person, or FH support as one.
+  /^\/api\/(data-export|second-approvals|support-access)(\/|$)/,
   /^\/api\/auth\//,
   /^\/api\/me\/passkeys/,
   /^\/api\/me\/password$/,

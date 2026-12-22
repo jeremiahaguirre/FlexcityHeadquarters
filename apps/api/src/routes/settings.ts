@@ -9,7 +9,9 @@ import { ACCESS_ROLES, vocabularyOf } from '../services/people/vocabulary.js';
 import { ALLOWED_OVERRIDE_KEYS } from '../services/compliance/provincialRules.js';
 import { h } from './context.js';
 import { forgetFeatures, resolveFeatures, tenantSettings } from '../services/platform/features.js';
-import { RETENTION_DEFAULTS, RETENTION_LIMITS, readRetention } from '../services/privacy/retention.js';
+import { isWaiting, requestApproval } from '../services/approvals/approvals.js';
+import { lockTenant } from '../lib/tenantSettings.js';
+import { RETENTION_DEFAULTS, RETENTION_KEYS, RETENTION_LIMITS, readRetention } from '../services/privacy/retention.js';
 import { offDaySummary } from '../services/payroll/holidayRules.js';
 import { cityHolidayDates, cityRule, validRule } from '../services/payroll/cityHolidays.js';
 import { reliabilityPolicy } from '../services/reliability/load.js';
@@ -373,33 +375,45 @@ settingsRouter.get(
   h(async (req, res) => {
     const a = authOf(req);
     const t = await withTenant(a.tenantId, (tx) => tx.tenant.findFirstOrThrow({ select: { retentionSettings: true } }));
-    res.json({ ...readRetention(t.retentionSettings), defaults: RETENTION_DEFAULTS, limits: RETENTION_LIMITS });
+    const waiting = await withTenant(a.tenantId, (tx) => isWaiting(tx, 'retention_shorter'));
+    res.json({ ...readRetention(t.retentionSettings), waiting, defaults: RETENTION_DEFAULTS, limits: RETENTION_LIMITS });
   }),
 );
 
+/** Keeping records longer applies at once; deleting them sooner waits for a second person (the owner's decision 3). */
 settingsRouter.put(
   '/settings/retention',
   requirePermission('tenant.configure'),
   h(async (req, res) => {
     const a = authOf(req);
-    const b = z
+    const body = z
       .object({
         notificationsDays: z.number().int().min(RETENTION_LIMITS.notificationsDays[0]).max(RETENTION_LIMITS.notificationsDays[1]),
         emailLogDays: z.number().int().min(RETENTION_LIMITS.emailLogDays[0]).max(RETENTION_LIMITS.emailLogDays[1]),
-        familiesInactiveDays: z.number().int().min(RETENTION_LIMITS.familiesInactiveDays[0]).max(RETENTION_LIMITS.familiesInactiveDays[1]).default(RETENTION_DEFAULTS.familiesInactiveDays),
-        bookingsDays: z.number().int().min(RETENTION_LIMITS.bookingsDays[0]).max(RETENTION_LIMITS.bookingsDays[1]).default(RETENTION_DEFAULTS.bookingsDays),
-        messagesDays: z.number().int().min(RETENTION_LIMITS.messagesDays[0]).max(RETENTION_LIMITS.messagesDays[1]).default(RETENTION_DEFAULTS.messagesDays),
-        surveysDays: z.number().int().min(RETENTION_LIMITS.surveysDays[0]).max(RETENTION_LIMITS.surveysDays[1]).default(RETENTION_DEFAULTS.surveysDays),
+        familiesInactiveDays: z.number().int().min(RETENTION_LIMITS.familiesInactiveDays[0]).max(RETENTION_LIMITS.familiesInactiveDays[1]).optional(),
+        bookingsDays: z.number().int().min(RETENTION_LIMITS.bookingsDays[0]).max(RETENTION_LIMITS.bookingsDays[1]).optional(),
+        messagesDays: z.number().int().min(RETENTION_LIMITS.messagesDays[0]).max(RETENTION_LIMITS.messagesDays[1]).optional(),
+        surveysDays: z.number().int().min(RETENTION_LIMITS.surveysDays[0]).max(RETENTION_LIMITS.surveysDays[1]).optional(),
       })
       .parse(req.body);
-    await withTenant(a.tenantId, async (tx) => {
+    const out = await withTenant(a.tenantId, async (tx) => {
+      await lockTenant(tx, a.tenantId);
       const before = await tx.tenant.findFirstOrThrow({ select: { retentionSettings: true } });
+      const now = readRetention(before.retentionSettings);
+      // A period the request leaves out stays as it is.
+      const b = { ...now, ...Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)) };
+      const changes = RETENTION_KEYS.filter((k) => b[k] < now[k]).map((k) => ({ key: k, from: now[k], to: b[k] }));
+      const saved = { ...b, ...Object.fromEntries(changes.map((c) => [c.key, c.from])) };
+      const approval = changes.length ? await requestApproval(tx, a, 'retention_shorter', { changes }) : null;
+      // Nothing kept longer: nothing to save yet.
+      if (RETENTION_KEYS.every((k) => saved[k] === now[k])) return { saved, approval };
       // The reliability score's recovery choice lives alongside: keep it.
       const kept = (before.retentionSettings as Record<string, unknown> | null)?.reliability;
-      await tx.tenant.update({ where: { id: a.tenantId }, data: { retentionSettings: { ...b, ...(kept ? { reliability: kept as Prisma.InputJsonValue } : {}) } } });
-      await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'settings.retention', entity: 'Tenant', entityId: a.tenantId, before: readRetention(before.retentionSettings), after: b });
+      await tx.tenant.update({ where: { id: a.tenantId }, data: { retentionSettings: { ...saved, ...(kept ? { reliability: kept as Prisma.InputJsonValue } : {}) } } });
+      await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'settings.retention', entity: 'Tenant', entityId: a.tenantId, before: now, after: saved });
+      return { saved, approval };
     });
-    res.json(b);
+    res.json({ ...out.saved, approval: out.approval ? { id: out.approval.id, status: out.approval.status } : null });
   }),
 );
 
@@ -434,6 +448,7 @@ settingsRouter.put(
       .refine((v) => v.resetDay <= [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][v.resetMonth - 1]!, { message: 'That day isn’t in that month.', path: ['resetDay'] })
       .parse(req.body);
     const out = await withTenant(a.tenantId, async (tx) => {
+      await lockTenant(tx, a.tenantId);
       const t = await tx.tenant.findFirstOrThrow({ select: { retentionSettings: true } });
       const current = (t.retentionSettings as Record<string, unknown> | null) ?? {};
       await tx.tenant.update({ where: { id: a.tenantId }, data: { retentionSettings: { ...(current as Prisma.InputJsonObject), reliability: b } } });

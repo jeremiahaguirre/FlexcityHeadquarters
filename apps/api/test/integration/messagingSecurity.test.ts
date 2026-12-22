@@ -15,7 +15,7 @@ import { signAccessToken } from '../../src/auth/tokens.js';
 import { forgetTenantLookup } from '../../src/routes/context.js';
 import { forgetFeatures } from '../../src/services/platform/features.js';
 import { forgetDepartments } from '../../src/services/people/departments.js';
-import { app as appDb, owner, seedTenant } from './fixtures.js';
+import { app as appDb, approveExport, owner, seedTenant } from './fixtures.js';
 
 const server = createApp();
 const SUB = 'msgsec';
@@ -322,6 +322,7 @@ describe('SEC-30: leaving a department ends its conversation', () => {
 
 describe('H1: the organization export and messages', () => {
   const zipOf = async () => {
+    await approveExport(t.tenant.id, (await owner.user.findFirstOrThrow({ where: { tenantId: t.tenant.id, roles: { has: 'HR_ADMIN' } } })).id);
     const r = await binary(as('hr').get('/api/data-export/download'));
     expect(r.status).toBe(200);
     const zip = unzipSync(new Uint8Array(r.body as Buffer));

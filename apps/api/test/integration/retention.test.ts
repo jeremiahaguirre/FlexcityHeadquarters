@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { signAccessToken } from '../../src/auth/tokens.js';
 import { withTenant } from '../../src/lib/db.js';
+import { KINDS } from '../../src/services/approvals/kinds.js';
 import { applyRetention } from '../../src/services/privacy/retention.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
@@ -72,7 +73,11 @@ describe('retention', () => {
     const call = (b?: object) => (b ? request(server).put('/api/settings/retention').send(b) : request(server).get('/api/settings/retention')).set('x-tenant-subdomain', SUB).auth(hr, { type: 'bearer' });
     expect((await call()).body).toMatchObject({ notificationsDays: 730, emailLogDays: 90 });
     expect((await call({ notificationsDays: 10, emailLogDays: 90 })).status).toBe(400);
-    expect((await call({ notificationsDays: 365, emailLogDays: 30 })).status).toBe(200);
+    // Sooner than now needs a second person (approvals.test.ts): once approved, it's what the nightly job uses.
+    expect((await call({ notificationsDays: 365, emailLogDays: 90 })).body).toMatchObject({ notificationsDays: 730, approval: { status: 'PENDING' } });
+    const [asked] = await owner.approvalRequest.findMany({ where: { tenantId: t.tenant.id, kind: 'retention_shorter' } });
+    await withTenant(t.tenant.id, (tx) => KINDS.retention_shorter.apply(tx, t.tenant.id, asked!.payload, asked!));
+    expect((await call()).body).toMatchObject({ notificationsDays: 365, emailLogDays: 90 });
     await owner.notification.create({ data: { tenantId: t.tenant.id, userId: t.users[0]!.id, type: 'year-and-a-half', createdAt: days(500) } });
     expect(await withTenant(t.tenant.id, (tx) => applyRetention(tx))).toBe(1);
     expect(await owner.auditLog.count({ where: { tenantId: t.tenant.id, action: 'settings.retention' } })).toBe(1);

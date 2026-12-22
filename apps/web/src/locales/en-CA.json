@@ -973,7 +973,9 @@
     "APPROVER_IS_YOU": "Choose someone other than yourself.",
     "APPROVER_NOT_ACTIVE": "Choose someone who works here now.",
     "APPROVER_IS_HR": "HR administrators can already approve. Choose someone else.",
-    "APPROVER_NO_PASSKEY": "They need to set up their own passkey first."
+    "APPROVER_NO_PASSKEY": "They need to set up their own passkey first.",
+    "EXPORT_NEEDS_APPROVAL": "Someone else has to approve this download first. Ask for it on the data export card.",
+    "CHANGED_SINCE": "This setting changed after the request was made. Decline it, and ask again if it’s still needed."
   },
   "timeclock": {
     "title": "Timeclock",
@@ -2879,8 +2881,12 @@
     "kind": {
       "payroll_two_person_off": "Stop needing a second person to approve pay runs",
       "second_approver": "Make {{name}} the second approver",
-      "second_approver_none": "Have no second approver besides HR administrators"
-    }
+      "second_approver_none": "Have no second approver besides HR administrators",
+      "data_export": "Download all of the organization’s data, open for 24 hours",
+      "retention_shorter": "Delete some records sooner than now"
+    },
+    "fromTo": "{{what}}: from {{from}} to {{to}}",
+    "nobodyClosed": "Nobody else in your organization can approve this. Allow support access below and ask FlexcityHeadquarters support to be the second person."
   },
   "passkeys": {
     "title": "Passkeys",
@@ -6094,7 +6100,13 @@
     "closedHelp": "You can download your data until {{date}}. After that date it’s deleted from FlexcityHeadquarters.",
     "closedNoDate": "Download your data before it’s deleted.",
     "signIn": "Sign in as an administrator to download your organization’s data.",
-    "forbidden": "Only your organization’s administrators can download its data."
+    "forbidden": "Only your organization’s administrators can download its data.",
+    "needsTwo": "Two people are needed: you ask, and another administrator approves. You then have 24 hours to download it.",
+    "ask": "Ask to download",
+    "asked": "Sent. You can download it once a second person approves.",
+    "waiting": "Waiting. A second person has until {{time}} to approve.",
+    "waitingLink": "See the request",
+    "ready": "Approved. You have until {{time}} to download it."
   },
   "retention": {
     "title": "How long records are kept",
@@ -6109,7 +6121,10 @@
     "familiesInactiveDays": "Families with no registration or purchase (days)",
     "bookingsDays": "Facility booking contact details, after the booking (days)",
     "messagesDays": "Team messages, after a conversation’s last message (days)",
-    "surveysDays": "Survey answers, after the survey closes (days)"
+    "surveysDays": "Survey answers, after the survey closes (days)",
+    "sooner": "Keeping records longer applies at once. Deleting them sooner needs a second person to approve.",
+    "sent": "Sent. Records are deleted sooner once a second person approves; longer periods are saved now.",
+    "waiting": "Shorter periods are waiting for a second person to approve."
   },
   "mfaSettings": {
     "title": "Second sign-in factor",

@@ -9,12 +9,13 @@ import { Field, Input } from '@/components/ui/Field';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { useToast } from '@/components/ui/Toast';
-import { approvalText } from '@/lib/secondApprovals';
+import { ApprovalDetail } from '@/components/approvals/ApprovalDetail';
+import { type ApprovalChange, approvalText } from '@/lib/secondApprovals';
 import { ApiError } from '@/lib/apiError';
 import { papi, usePlatformQuery } from '@/lib/platform';
 
 /** A change the city asked for, with nobody else there who could approve it (only while it allows support access). */
-interface SupportApproval { id: string; kind: string; about: string | null; requestedBy: string | null; createdAt: string; expiresAt: string }
+interface SupportApproval { id: string; kind: string; about: string | null; detail?: ApprovalChange[] | null; requestedBy: string | null; createdAt: string; expiresAt: string }
 interface Lifecycle { disabledAt: string | null; disabledReason: string | null; offboardedAt: string | null; deleteAfter: string | null; exportUntil?: string | null; exports?: string[]; support: { level: 'SETUP' | 'FULL'; expiresAt: string; reason: string | null } | null; approvals?: SupportApproval[]; visits: Array<{ id: string; admin: string; startedAt: string; endsAt: string }> }
 
 /** Support visits (with the organization's consent) and closing an organization. */
@@ -77,6 +78,7 @@ export function LifecyclePanel({ id, subdomain }: { id: string; subdomain: strin
                 return (
                   <li key={r.id} className="grid gap-2 py-3 first:pt-0">
                     <span className="text-small font-semibold">{approvalText(t, r)}</span>
+                    <ApprovalDetail changes={r.detail} />
                     <span className="text-caption text-muted">{t('secondApprovals.asked', { name: r.requestedBy ?? t('secondApprovals.someone'), date: when(r.createdAt) })} · {t('secondApprovals.until', { date: when(r.expiresAt) })}</span>
                     <div className="flex flex-wrap gap-2">
                       <Button size="sm" loading={busy === `${r.id}-true`} onClick={() => answer(true)}>{t('secondApprovals.approve')}</Button>

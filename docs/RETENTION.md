@@ -2,7 +2,8 @@
 
 How long FlexcityHeadquarters keeps each kind of personal information, and how it's disposed of.
 Periods marked *set by the city* are in Settings, "How long records are kept"; cities align them
-with their records retention by-law.
+with their records retention by-law. A longer period applies as soon as it's saved; a shorter one,
+which deletes records sooner, needs a second person to approve it.
 
 | Information | Kept | Then | How |
 | --- | --- | --- | --- |

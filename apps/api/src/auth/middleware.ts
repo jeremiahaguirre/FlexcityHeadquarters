@@ -115,8 +115,8 @@ const QUICK_ALLOWED: ReadonlySet<string> = new Set(['GET /api/quick/state', 'POS
 const QUICK_PERMISSIONS: ReadonlySet<string> = new Set(['timeclock.punch', 'lonework.self']);
 export const quickMayOpen = (method: string, url: string) => QUICK_ALLOWED.has(`${method} ${canonicalPath(url)}`);
 
-/** All a closed organization's administrators can reach: who they are, their passkeys or a sign-in code, and the export. */
-const CLOSED_EXPORT = /^\/api\/(me|me\/session|me\/passkeys(\/.*)?|auth\/passkeys|auth\/step-up(\/options)?|auth\/mfa\/(options|code|code\/verify)|data-export(\/.*)?)$/;
+/** All a closed organization's administrators can reach: who they are, their passkeys or a sign-in code, the export, and its approval by a second person (or FH support as one). */
+const CLOSED_EXPORT = /^\/api\/(me|me\/session|me\/passkeys(\/.*)?|auth\/passkeys|auth\/step-up(\/options)?|auth\/mfa\/(options|code|code\/verify)|(data-export|second-approvals|support-access)(\/.*)?)$/;
 const mfaExempt = (url: string) => MFA_EXEMPT.some((r) => r.test(url.split('?')[0]!));
 
 declare global {

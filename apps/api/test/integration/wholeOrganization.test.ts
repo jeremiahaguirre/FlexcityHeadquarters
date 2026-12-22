@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { signAccessToken } from '../../src/auth/tokens.js';
 import { forgetCustomPermissions } from '../../src/services/people/customRoles.js';
-import { app as appDb, owner, seedTenant } from './fixtures.js';
+import { app as appDb, approveExport, owner, seedTenant } from './fixtures.js';
 
 const server = createApp();
 const SUB = 'wholeorg';
@@ -177,6 +177,7 @@ describe('HR, for the whole organization', () => {
     const r = await call(noMfa).get('/api/data-export/download');
     expect(r.status).toBe(403);
     expect(r.body.code).toBe('PASSKEY_REQUIRED');
+    await approveExport(t.tenant.id, ids.hr!);
     const ok = await call(tok.hr).get('/api/data-export/download').buffer(true).parse((res, cb) => { res.on('data', () => undefined); res.on('end', () => cb(null, null)); });
     expect(ok.status).toBe(200);
     const mail = await owner.emailOutbox.findMany({ where: { tenantId: t.tenant.id, template: 'data_exported' } });

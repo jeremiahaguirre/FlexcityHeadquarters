@@ -29,7 +29,8 @@ const OPEN = [
   /^\/push\/key$/,
   // Safety never waits on paperwork: working-alone check-ins, help, and the people monitoring them.
   /^\/(me\/)?lone-work(\/|$)/,
-  /^\/data-export(\/|$)/,
+  // The export and what it needs: a closed organization's administrators have no agreement left to sign.
+  /^\/(data-export|second-approvals|support-access)(\/|$)/,
   // Which device is whose, and what the quick punch panel shows; a punch itself still needs the agreement.
   /^\/quick\/(device|state)$/,
 ];

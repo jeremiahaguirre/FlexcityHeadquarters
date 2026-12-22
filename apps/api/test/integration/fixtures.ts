@@ -59,3 +59,7 @@ export async function seedOpenOffer(t: Awaited<ReturnType<typeof seedTenant>>, s
   const offer = await owner.shiftOffer.create({ data: { tenantId: t.tenant.id, shiftId: shift.id, source: 'OPEN_SHIFT' } });
   return { shift, offer };
 }
+
+/** A second person approved this administrator's data export: it can be downloaded for a day (approvals.test.ts has the whole path). */
+export const approveExport = (tenantId: string, userId: string, decidedAt = new Date()) =>
+  owner.approvalRequest.create({ data: { tenantId, kind: 'data_export', payload: {}, subject: userId, requestedById: userId, status: 'APPROVED', decidedAt, expiresAt: new Date(Date.now() + 86_400_000) } });

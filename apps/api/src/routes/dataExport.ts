@@ -1,12 +1,14 @@
 /**
  * The organization's full data export, for its administrators (tenant.configure).
  * Needs a recent sign-in, is never open to FH support visits, and is audited.
+ * Two people (the owner's decision 3): one asks, another approves, and whoever asked can download for a day.
  * After offboarding it's the one thing the administrators can still reach.
  */
 import { type Response, Router } from 'express';
-import { authOf, requirePermission, requireRecentAuth, requireWholeOrganization } from '../auth/middleware.js';
+import { type AuthContext, authOf, requirePermission, requireRecentAuth, requireWholeOrganization } from '../auth/middleware.js';
 import { withTenant } from '../lib/db.js';
 import { HttpError, forbidden } from '../lib/errors.js';
+import { exportApproval, requestApproval } from '../services/approvals/approvals.js';
 import { ExportClosed, exportSummary, oneExportAtATime, recordExport, writeCityExport } from '../services/platform/cityExport.js';
 import { h } from './context.js';
 
@@ -21,7 +23,32 @@ dataExportRouter.get(
     if (a.support) throw forbidden('The data export is only for the organization’s own administrators.');
     const [summary, t] = await Promise.all([exportSummary(a.tenantId), withTenant(a.tenantId, (tx) => tx.tenant.findFirstOrThrow({ select: { disabledAt: true, exportUntil: true, deleteAfter: true } }))]);
     const last = await withTenant(a.tenantId, (tx) => tx.auditLog.findFirst({ where: { action: 'data.export' }, orderBy: { at: 'desc' } }));
-    res.json({ ...summary, closed: !!t.disabledAt, exportUntil: t.exportUntil, deleteAfter: t.deleteAfter?.toISOString().slice(0, 10) ?? null, lastExport: last ? { at: last.at, by: last.actorId } : null });
+    const approval = await withTenant(a.tenantId, (tx) => exportApproval(tx, a.userId));
+    res.json({ ...summary, approval, closed: !!t.disabledAt, exportUntil: t.exportUntil, deleteAfter: t.deleteAfter?.toISOString().slice(0, 10) ?? null, lastExport: last ? { at: last.at, by: last.actorId } : null });
+  }),
+);
+
+/** Every SIN, bank account and medical note (SEC-07): an HR administrator of the organization who proved a second factor. */
+function assertHrInPerson(a: AuthContext) {
+  if (a.support) throw forbidden('The data export is only for the organization’s own administrators.');
+  if (!a.roles.includes('HR_ADMIN')) throw new HttpError(403, 'HR_ONLY', 'Only an HR administrator can download the organization’s data.');
+  if (!a.mfa) throw new HttpError(403, 'PASSKEY_REQUIRED', 'Sign in with your passkey to download the organization’s data.');
+}
+
+/** Asks for the download: someone else has to approve it first. */
+dataExportRouter.post(
+  '/data-export/request',
+  requirePermission('tenant.configure'),
+  requireWholeOrganization('tenant.configure'),
+  requireRecentAuth,
+  h(async (req, res) => {
+    const a = authOf(req);
+    assertHrInPerson(a);
+    const approval = await withTenant(a.tenantId, async (tx) => {
+      if ((await exportApproval(tx, a.userId)).status === 'NONE') await requestApproval(tx, a, 'data_export', {}, { subject: a.userId, again: true });
+      return exportApproval(tx, a.userId);
+    });
+    res.status(202).json({ approval });
   }),
 );
 
@@ -70,10 +97,8 @@ dataExportRouter.get(
   requireRecentAuth,
   h(async (req, res) => {
     const a = authOf(req);
-    // Every SIN, bank account and medical note (SEC-07): an HR administrator who proved a second factor.
-    if (a.support) throw forbidden('The data export is only for the organization’s own administrators.');
-    if (!a.roles.includes('HR_ADMIN')) throw new HttpError(403, 'HR_ONLY', 'Only an HR administrator can download the organization’s data.');
-    if (!a.mfa) throw new HttpError(403, 'PASSKEY_REQUIRED', 'Sign in with your passkey to download the organization’s data.');
+    assertHrInPerson(a);
+    if ((await withTenant(a.tenantId, (tx) => exportApproval(tx, a.userId))).status !== 'READY') throw new HttpError(403, 'EXPORT_NEEDS_APPROVAL', 'Someone else has to approve this download first.');
     const [me, t] = await withTenant(a.tenantId, (tx) => Promise.all([tx.user.findUniqueOrThrow({ where: { id: a.userId }, select: { firstName: true, lastName: true } }), tx.tenant.findFirstOrThrow({ select: { subdomain: true } })]));
     // One export per organization at a time, and the reader sets the pace (SEC-18).
     await oneExportAtATime(a.tenantId, async () => {

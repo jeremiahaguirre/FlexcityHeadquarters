@@ -973,7 +973,9 @@
     "APPROVER_IS_YOU": "Choisissez quelqu’un d’autre que vous.",
     "APPROVER_NOT_ACTIVE": "Choisissez une personne qui travaille ici actuellement.",
     "APPROVER_IS_HR": "Les administrateurs RH peuvent déjà approuver. Choisissez quelqu’un d’autre.",
-    "APPROVER_NO_PASSKEY": "Cette personne doit d’abord configurer sa propre clé d’accès."
+    "APPROVER_NO_PASSKEY": "Cette personne doit d’abord configurer sa propre clé d’accès.",
+    "EXPORT_NEEDS_APPROVAL": "Une autre personne doit d’abord approuver ce téléchargement. Demandez-le dans la carte d’exportation des données.",
+    "CHANGED_SINCE": "Ce réglage a changé depuis la demande. Refusez-la, puis demandez de nouveau si c’est encore nécessaire."
   },
   "timeclock": {
     "title": "Horodateur",
@@ -2879,8 +2881,12 @@
     "kind": {
       "payroll_two_person_off": "Ne plus exiger une deuxième personne pour approuver les paies",
       "second_approver": "Nommer {{name}} comme deuxième approbateur",
-      "second_approver_none": "N’avoir aucun deuxième approbateur en plus des administrateurs RH"
-    }
+      "second_approver_none": "N’avoir aucun deuxième approbateur en plus des administrateurs RH",
+      "data_export": "Télécharger toutes les données de l’organisation, pendant 24 heures",
+      "retention_shorter": "Supprimer certains dossiers plus tôt que maintenant"
+    },
+    "fromTo": "{{what}} : de {{from}} à {{to}}",
+    "nobodyClosed": "Personne d’autre dans votre organisation ne peut l’approuver. Autorisez l’accès du soutien ci-dessous et demandez au soutien de FlexcityHeadquarters d’être la deuxième personne."
   },
   "passkeys": {
     "title": "Clés d’accès",
@@ -6094,7 +6100,13 @@
     "closedHelp": "Vous pouvez télécharger vos données jusqu’au {{date}}. Après cette date, elles sont supprimées de FlexcityHeadquarters.",
     "closedNoDate": "Téléchargez vos données avant leur suppression.",
     "signIn": "Connectez-vous comme administrateur pour télécharger les données de votre organisation.",
-    "forbidden": "Seuls les administrateurs de votre organisation peuvent télécharger ses données."
+    "forbidden": "Seuls les administrateurs de votre organisation peuvent télécharger ses données.",
+    "needsTwo": "Il faut deux personnes : vous demandez, et un autre administrateur approuve. Vous avez ensuite 24 heures pour télécharger.",
+    "ask": "Demander le téléchargement",
+    "asked": "Envoyé. Vous pourrez télécharger quand une deuxième personne l’aura approuvé.",
+    "waiting": "En attente. Une deuxième personne a jusqu’au {{time}} pour l’approuver.",
+    "waitingLink": "Voir la demande",
+    "ready": "Approuvé. Vous avez jusqu’au {{time}} pour télécharger."
   },
   "retention": {
     "title": "Durée de conservation des dossiers",
@@ -6109,7 +6121,10 @@
     "familiesInactiveDays": "Familles sans inscription ni achat (jours)",
     "bookingsDays": "Coordonnées des réservations d’installations, après la réservation (jours)",
     "messagesDays": "Messages d’équipe, après le dernier message d’une conversation (jours)",
-    "surveysDays": "Réponses aux sondages, après la fin du sondage (jours)"
+    "surveysDays": "Réponses aux sondages, après la fin du sondage (jours)",
+    "sooner": "Conserver plus longtemps s’applique tout de suite. Supprimer plus tôt exige l’approbation d’une deuxième personne.",
+    "sent": "Envoyé. Les dossiers seront supprimés plus tôt quand une deuxième personne l’aura approuvé; les périodes plus longues sont déjà enregistrées.",
+    "waiting": "Des périodes plus courtes attendent l’approbation d’une deuxième personne."
   },
   "mfaSettings": {
     "title": "Deuxième facteur de connexion",

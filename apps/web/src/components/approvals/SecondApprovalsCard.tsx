@@ -3,6 +3,7 @@
 import { UserCheck } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ApprovalDetail } from './ApprovalDetail';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { Dialog } from '@/components/ui/Dialog';
@@ -10,21 +11,22 @@ import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { Field, Input, Select } from '@/components/ui/Field';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StatusPill } from '@/components/ui/StatusPill';
-import { approvalText } from '@/lib/secondApprovals';
+import { type ApprovalChange, approvalText } from '@/lib/secondApprovals';
 import { api } from '@/lib/api';
 import { formatMoment } from '@/lib/format';
 import { useAction, useQuery } from '@/lib/useQuery';
 
 type Status = 'PENDING' | 'APPROVED' | 'DECLINED' | 'CANCELLED' | 'EXPIRED';
-interface ApprovalRequest { id: string; kind: string; about: string | null; status: Status; requestedBy: string | null; mine: boolean; canDecide: boolean; nobody: boolean; support?: boolean; decidedBy: string | null; note: string | null; createdAt: string; decidedAt: string | null; expiresAt: string }
+interface ApprovalRequest { id: string; kind: string; about: string | null; detail?: ApprovalChange[] | null; status: Status; requestedBy: string | null; mine: boolean; canDecide: boolean; nobody: boolean; support?: boolean; decidedBy: string | null; note: string | null; createdAt: string; decidedAt: string | null; expiresAt: string }
 interface View { requests: ApprovalRequest[]; secondApprover: { id: string; name: string | null; active: boolean } | null; canName: boolean }
 const TONE = { PENDING: 'pending', APPROVED: 'ok', DECLINED: 'warn', CANCELLED: 'inactive', EXPIRED: 'inactive' } as const;
 
 /**
  * Changes waiting for a second person, the latest decisions, and who that person can be.
- * `mine`: on someone's own profile, only when there is something to show.
+ * `mine`: on someone's own profile, only when there is something to show. `closed`: a closed
+ * organization's export page, the only place its administrators have.
  */
-export function SecondApprovalsCard({ heading = true, mine = false }: { heading?: boolean; mine?: boolean }) {
+export function SecondApprovalsCard({ heading = true, mine = false, closed = false }: { heading?: boolean; mine?: boolean; closed?: boolean }) {
   const { t, i18n } = useTranslation();
   const data = useQuery<View>('/api/second-approvals');
   const { run, busy } = useAction();
@@ -66,8 +68,9 @@ export function SecondApprovalsCard({ heading = true, mine = false }: { heading?
                   {r.decidedAt && r.status !== 'CANCELLED' ? ` · ${t('secondApprovals.decided', { name: r.decidedBy ?? t('secondApprovals.someone'), date: when(r.decidedAt) })}` : ''}
                   {r.status === 'PENDING' ? ` · ${t('secondApprovals.until', { date: when(r.expiresAt) })}` : ''}
                 </p>
+                <ApprovalDetail changes={r.detail} />
                 {r.note ? <p className="text-caption text-muted">{t('secondApprovals.noteLine', { note: r.note })}</p> : null}
-                {r.nobody ? <p className="text-small text-warn">{t(r.support ? 'secondApprovals.nobodySupport' : 'secondApprovals.nobody')}</p> : null}
+                {r.nobody ? <p className="text-small text-warn">{t(!r.support ? 'secondApprovals.nobody' : closed ? 'secondApprovals.nobodyClosed' : 'secondApprovals.nobodySupport')}</p> : null}
                 {r.canDecide || (r.mine && r.status === 'PENDING') ? (
                   <div className="flex flex-wrap gap-2">
                     {r.canDecide ? <Button size="sm" onClick={() => setDeciding({ r, approve: true })}>{t('secondApprovals.approve')}</Button> : null}
@@ -85,6 +88,7 @@ export function SecondApprovalsCard({ heading = true, mine = false }: { heading?
         <Dialog open title={t(deciding.approve ? 'secondApprovals.approveTitle' : 'secondApprovals.declineTitle')} onClose={() => setDeciding(null)}>
           <form onSubmit={(e) => void decide(e)} className="grid gap-4">
             <p className="text-small font-semibold">{what(deciding.r)}</p>
+            <ApprovalDetail changes={deciding.r.detail} />
             <p className="text-small text-muted">{t(deciding.approve ? 'secondApprovals.approveHelp' : 'secondApprovals.declineHelp', { name: deciding.r.requestedBy ?? t('secondApprovals.someone') })}</p>
             <Field label={t('secondApprovals.note')}>{(p) => <Input {...p} name="note" maxLength={300} />}</Field>
             <div className="flex flex-wrap justify-end gap-2">

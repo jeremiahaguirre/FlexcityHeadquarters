@@ -9,7 +9,7 @@ import { forgetFeatures } from '../../src/services/platform/features.js';
 import { ExportClosed, oneExportAtATime, writeCityExport } from '../../src/services/platform/cityExport.js';
 import { pacedDownload } from '../../src/routes/dataExport.js';
 import { EventEmitter } from 'node:events';
-import { app as appDb, owner, seedTenant } from './fixtures.js';
+import { app as appDb, approveExport, owner, seedTenant } from './fixtures.js';
 
 process.env.LOCAL_KEK_BASE64 ||= randomBytes(32).toString('base64');
 
@@ -62,6 +62,7 @@ describe('the organization’s full data export', () => {
   });
 
   it('contains every record, opened and readable, without sign-in secrets or the union hub', async () => {
+    await approveExport(t.tenant.id, hrId);
     const r = await binary(call(tok.hr).get('/api/data-export/download'));
     expect(r.status).toBe(200);
     expect(r.headers['content-type']).toBe('application/zip');

@@ -5,8 +5,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { resetLimits } from '../../src/auth/rateLimit.js';
 import { epochSeconds, hashPassword, signAccessToken } from '../../src/auth/tokens.js';
+import { forgetTenantLookup } from '../../src/routes/context.js';
+import { forgetFeatures } from '../../src/services/platform/features.js';
 import { forgetSessions } from '../../src/services/people/customRoles.js';
-import { app as appDb, owner, seedTenant } from './fixtures.js';
+import { app as appDb, approveExport, owner, seedTenant } from './fixtures.js';
 
 const server = createApp();
 const SUB = 'twopeople';
@@ -304,5 +306,113 @@ describe('FH support as the second person', () => {
     await owner.supportGrant.create({ data: { tenantId: other.id, grantedById: id.hr!, level: 'FULL', expiresAt: new Date(Date.now() + 3_600_000) } });
     expect((await request(server).post(`/api/platform/tenants/${other.id}/approvals/${r}`).set('x-fh-platform', '1').set('Cookie', cookie).send({ approve: true })).status).toBe(404);
     expect((await twoPerson()).twoPersonApproval).toBeUndefined();
+  });
+});
+
+describe('downloading everything the organization keeps', () => {
+  const ask = async (who = 'hr') => (await as(who)).post('/api/data-export/request', {});
+  const mine = async (who = 'hr') => (await (await as(who)).get('/api/data-export')).body.approval as { status: string; until: string | null };
+  const download = async (who = 'hr', o: Opts = {}) => (await as(who, o)).get('/api/data-export/download').buffer(true).parse((res, done) => {
+    const chunks: Buffer[] = [];
+    res.on('data', (c: Buffer) => chunks.push(c));
+    res.on('end', () => done(null, res.headers['content-type']?.startsWith('application/json') ? JSON.parse(Buffer.concat(chunks).toString()) : null));
+  });
+  const waiting = async () => (await owner.approvalRequest.findFirstOrThrow({ where: { tenantId: t.tenant.id, kind: 'data_export', status: 'PENDING' } })).id;
+
+  it('is asked for by one person and approved by another; then whoever asked has a day', async () => {
+    expect(await mine()).toEqual({ status: 'NONE', until: null });
+    const refused = await download();
+    expect([refused.status, refused.body.code]).toEqual([403, 'EXPORT_NEEDS_APPROVAL']);
+    const r = await ask();
+    expect([r.status, r.body.approval.status]).toEqual([202, 'PENDING']);
+    expect((await ask()).body.approval.status).toBe('PENDING');
+    expect(await owner.approvalRequest.count({ where: { tenantId: t.tenant.id, kind: 'data_export' } })).toBe(1);
+    expect((await download()).body.code).toBe('EXPORT_NEEDS_APPROVAL');
+
+    const id1 = await waiting();
+    expect((await decide('hr', id1)).body.code).toBe('OWN_APPROVAL');
+    expect((await decide('hr2', id1)).body.status).toBe('APPROVED');
+    expect(await owner.notification.findFirst({ where: { userId: id.hr!, type: 'approval_approved' } })).toMatchObject({ link: '/export' });
+    const ready = await mine();
+    expect(ready.status).toBe('READY');
+    expect(Date.parse(ready.until!) - Date.now()).toBeLessThanOrEqual(24 * 3_600_000);
+    expect((await download()).status).toBe(200);
+    // Approving someone else's doesn't open one's own.
+    expect(await mine('hr2')).toEqual({ status: 'NONE', until: null });
+    expect((await download('hr2')).body.code).toBe('EXPORT_NEEDS_APPROVAL');
+
+    await owner.approvalRequest.update({ where: { id: id1 }, data: { decidedAt: new Date(Date.now() - 24 * 3_600_000 - 1000) } });
+    expect(await mine()).toEqual({ status: 'NONE', until: null });
+    expect((await download()).body.code).toBe('EXPORT_NEEDS_APPROVAL');
+  });
+
+  it('declined, it stays closed; asking needs an administrator with a second factor and a recent sign-in', async () => {
+    await ask();
+    await decide('hr2', await waiting(), false);
+    expect(await mine()).toEqual({ status: 'NONE', until: null });
+    expect((await download()).body.code).toBe('EXPORT_NEEDS_APPROVAL');
+    expect((await ask('manager')).status).toBe(403);
+    expect((await (await as('hr', { aat: epochSeconds() - 3 * 3600 })).post('/api/data-export/request', {})).body.code).toBe('STEP_UP_REQUIRED');
+    // Approved, a stale sign-in still has to confirm.
+    await approveExport(t.tenant.id, id.hr!);
+    expect((await download('hr', { aat: epochSeconds() - 3 * 3600 })).body.code).toBe('STEP_UP_REQUIRED');
+  });
+
+  it('a closed organization can still ask, approve, allow FH support and download, and nothing else', async () => {
+    await owner.tenant.update({ where: { id: t.tenant.id }, data: { disabledAt: new Date(), offboardedAt: new Date(), exportUntil: new Date(Date.now() + 86_400_000), secondApproverId: id.manager! } });
+    forgetTenantLookup();
+    forgetFeatures(t.tenant.id);
+    try {
+      expect((await ask()).status).toBe(202);
+      const hr2 = await (await as('hr2')).get('/api/second-approvals');
+      // No second approver can be named any more, and the one named can't sign in.
+      expect(hr2.body).toMatchObject({ canName: false, requests: [{ kind: 'data_export', canDecide: true }] });
+      expect((await (await as('manager')).get('/api/second-approvals')).body.code).toBe('ORG_DISABLED');
+      expect((await (await as('hr')).get('/api/users')).body.code).toBe('ORG_DISABLED');
+      await owner.user.update({ where: { id: id.hr2! }, data: { status: 'INACTIVE' } });
+      expect((await (await as('hr')).get('/api/second-approvals')).body.requests[0]).toMatchObject({ nobody: true, support: true });
+      expect((await (await as('hr')).post('/api/support-access', { hours: 1, level: 'SETUP' })).status).toBeLessThan(300);
+      await owner.user.update({ where: { id: id.hr2! }, data: { status: 'ACTIVE' } });
+      await forgetSessions(id.hr2!);
+      expect((await decide('hr2', await waiting())).body.status).toBe('APPROVED');
+      expect((await download()).status).toBe(200);
+    } finally {
+      await owner.supportGrant.deleteMany({ where: { tenantId: t.tenant.id } });
+      await owner.tenant.update({ where: { id: t.tenant.id }, data: { disabledAt: null, offboardedAt: null, exportUntil: null } });
+      forgetTenantLookup();
+      forgetFeatures(t.tenant.id);
+    }
+  });
+});
+
+describe('deleting records sooner', () => {
+  const NOW = { notificationsDays: 730, emailLogDays: 90, familiesInactiveDays: 1095, bookingsDays: 730, messagesDays: 730, surveysDays: 730 };
+  const save = async (b: Partial<typeof NOW>) => (await as('hr')).put('/api/settings/retention', { ...NOW, ...b });
+  const kept = async () => (await (await as('hr')).get('/api/settings/retention')).body as typeof NOW & { waiting: boolean };
+  beforeEach(() => owner.tenant.update({ where: { id: t.tenant.id }, data: { retentionSettings: {} } }));
+
+  it('waits for a second person, who sees exactly what would change; keeping longer applies at once', async () => {
+    const r = await save({ messagesDays: 180, emailLogDays: 365 });
+    expect(r.body).toMatchObject({ messagesDays: 730, emailLogDays: 365, approval: { status: 'PENDING' } });
+    expect(await kept()).toMatchObject({ messagesDays: 730, emailLogDays: 365, waiting: true });
+    expect((await (await as('hr2')).get('/api/second-approvals')).body.requests[0]).toMatchObject({ kind: 'retention_shorter', detail: [{ key: 'messagesDays', from: 730, to: 180 }] });
+    // One request at a time; a longer period still saves meanwhile.
+    expect((await save({ messagesDays: 200, emailLogDays: 365 })).body.code).toBe('APPROVAL_PENDING');
+    expect((await save({ emailLogDays: 365, surveysDays: 900 })).body).toMatchObject({ surveysDays: 900, approval: null });
+
+    expect((await decide('hr2', r.body.approval.id)).body.status).toBe('APPROVED');
+    expect(await kept()).toMatchObject({ messagesDays: 180, emailLogDays: 365, surveysDays: 900, waiting: false });
+    expect(await owner.auditLog.findFirst({ where: { tenantId: t.tenant.id, action: 'settings.retention' }, orderBy: { at: 'desc' } })).toMatchObject({ actorId: id.hr, after: { messagesDays: 180, approvalId: r.body.approval.id } });
+  });
+
+  it('a period left out stays as it is, and one changed since isn’t overwritten', async () => {
+    await save({ messagesDays: 1000 });
+    const partial = await (await as('hr')).put('/api/settings/retention', { notificationsDays: 730, emailLogDays: 90 });
+    expect(partial.body).toMatchObject({ messagesDays: 1000, approval: null });
+    const r = await save({ messagesDays: 180 });
+    await owner.tenant.update({ where: { id: t.tenant.id }, data: { retentionSettings: { ...NOW, messagesDays: 1500 } } });
+    expect((await decide('hr2', r.body.approval.id)).body.code).toBe('CHANGED_SINCE');
+    expect((await kept()).messagesDays).toBe(1500);
+    expect((await decide('hr2', r.body.approval.id, false)).body.status).toBe('DECLINED');
   });
 });

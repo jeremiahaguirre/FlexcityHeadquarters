@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { type AuthContext, authOf, holdsForWholeOrganization, requirePermission, requireRecentAuth, requireWholeOrganization } from '../auth/middleware.js';
 import { withTenant } from '../lib/db.js';
 import { HttpError, forbidden, invalid } from '../lib/errors.js';
+import { tenantSettings } from '../services/platform/features.js';
 import { approvalsFor, cancelApproval, decideApproval, requestApproval } from '../services/approvals/approvals.js';
 import { assertCanBeSecondApprover } from '../services/approvals/kinds.js';
 import { h } from './context.js';
@@ -22,7 +23,7 @@ approvalsRouter.get(
   h(async (req, res) => {
     const a = authOf(req);
     const view = await withTenant(a.tenantId, (tx) => approvalsFor(tx, a));
-    res.json({ ...view, canName: holdsForWholeOrganization(a, 'tenant.configure') && !a.support });
+    res.json({ ...view, canName: holdsForWholeOrganization(a, 'tenant.configure') && !a.support && !(await tenantSettings(a.tenantId)).disabledAt });
   }),
 );
 

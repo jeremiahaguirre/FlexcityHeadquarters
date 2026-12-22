@@ -5,17 +5,22 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Logo } from '@/components/Logo';
+import { SecondApprovalsCard } from '@/components/approvals/SecondApprovalsCard';
 import { DataExportCard, type ExportSummary } from '@/components/settings/DataExportCard';
+import { SupportAccessCard } from '@/components/settings/SupportAccessCard';
 import { Button } from '@/components/ui/Button';
 import { api, logout } from '@/lib/api';
 
 /**
  * The data export on its own page: where a closed organization's administrators land after
- * signing in (nothing else opens for them), and a direct link for anyone who can export.
+ * signing in (nothing else opens for them), and a direct link for anyone who can export. Once
+ * closed, the second person who approves the download, or the permission for FH support to be it,
+ * is here too.
  */
 export default function ExportPage() {
   const { t, i18n } = useTranslation();
   const [state, setState] = useState<'loading' | 'signedOut' | 'forbidden' | ExportSummary>('loading');
+  const [asked, setAsked] = useState(0);
   useEffect(() => {
     api<ExportSummary>('/api/data-export').then(setState, (e: { status?: number }) => setState(e.status === 401 ? 'signedOut' : 'forbidden'));
   }, []);
@@ -45,7 +50,11 @@ export default function ExportPage() {
         ) : state === 'forbidden' ? (
           <p className="text-body text-muted">{t('dataExport.forbidden')}</p>
         ) : (
-          <DataExportCard />
+          <>
+            <DataExportCard asked={() => setAsked((n) => n + 1)} />
+            {state.closed ? <SecondApprovalsCard key={asked} closed /> : null}
+            {state.closed ? <SupportAccessCard /> : null}
+          </>
         )}
       </div>
     </main>

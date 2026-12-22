@@ -35,6 +35,8 @@ export const APPLICATION_DAYS = 365;
 export const RETENTION_DEFAULTS = { notificationsDays: 730, emailLogDays: 90, familiesInactiveDays: 1095, bookingsDays: 730, messagesDays: 730, surveysDays: 730 } as const;
 export const RETENTION_LIMITS = { notificationsDays: [90, 3650], emailLogDays: [30, 3650], familiesInactiveDays: [365, 3650], bookingsDays: [180, 3650], messagesDays: [180, 3650], surveysDays: [180, 3650] } as const;
 export type Retention = { notificationsDays: number; emailLogDays: number; familiesInactiveDays: number; bookingsDays: number; messagesDays: number; surveysDays: number };
+export type RetentionKey = keyof Retention;
+export const RETENTION_KEYS = Object.keys(RETENTION_DEFAULTS) as RetentionKey[];
 
 export function readRetention(raw: unknown): Retention {
   const r = raw && typeof raw === 'object' ? (raw as Partial<Retention>) : {};
