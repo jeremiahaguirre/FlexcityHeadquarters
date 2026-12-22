@@ -19,6 +19,7 @@ const as = (token: string) => ({
   get: (p: string) => request(server).get(p).set('x-tenant-subdomain', SUB).auth(token, { type: 'bearer' }),
   post: (p: string, b: object = {}) => request(server).post(p).set('x-tenant-subdomain', SUB).auth(token, { type: 'bearer' }).send(b),
   patch: (p: string, b: object = {}) => request(server).patch(p).set('x-tenant-subdomain', SUB).auth(token, { type: 'bearer' }).send(b),
+  delete: (p: string) => request(server).delete(p).set('x-tenant-subdomain', SUB).auth(token, { type: 'bearer' }),
   put: (p: string, b: object = {}) => request(server).put(p).set('x-tenant-subdomain', SUB).auth(token, { type: 'bearer' }).send(b),
 });
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000);
@@ -142,6 +143,10 @@ describe('unpaid invoices', () => {
     expect((await as(tok.guard).post('/api/incidents', {})).status).not.toBe(402);
     expect((await as(tok.guard).post('/api/timeclock/in', {})).status).not.toBe(402);
     expect((await as(tok.guard).post('/api/me/lone-work', {})).status).not.toBe(402);
+    // So does signing out a lost phone.
+    const none = '00000000-0000-4000-8000-000000000000';
+    for (const path of ['/api/me/sessions', `/api/me/sessions/${none}`, `/api/me/quick-devices/${none}`]) expect((await as(tok.guard).delete(path)).status, path).not.toBe(402);
+    expect((await as(tok.hr).post(`/api/users/${none}/end-sessions`)).status).toBe(404);
     // Signing the consent agreement (needed before a new hire can clock in) and reporting a workplace
     // injury to the board (a legal deadline) also keep working.
     expect((await as(tok.guard).post('/api/me/consent', {})).status).not.toBe(402);

@@ -49,18 +49,21 @@ function write(key: string, value: unknown) {
     /* storage full or blocked: the queue stays in memory for this visit */
   }
 }
-
-export const queued = (userId: string): QueuedMark[] => read<QueuedMark[]>(queueKey(userId), []);
-/** Marks waiting from the version before, kept for the whole phone: sent by whoever signs in next, as they were then. */
-function adoptShared(userId: string) {
-  const shared = read<QueuedMark[]>(SHARED, []);
-  if (shared.length) write(queueKey(userId), [...shared.filter((s) => !queued(userId).some((q) => q.enrollmentId === s.enrollmentId && q.sessionDate === s.sessionDate)), ...queued(userId)]);
+function forget(key: string) {
   try {
-    if (!shared.length || queued(userId).length) localStorage.removeItem(SHARED);
+    localStorage.removeItem(key);
   } catch {
     /* storage blocked: nothing is kept anyway */
   }
 }
+
+export const queued = (userId: string): QueuedMark[] => read<QueuedMark[]>(queueKey(userId), []);
+/**
+ * Marks waiting from the version before, kept for the whole phone without saying whose they are. They
+ * are sent with whoever is signed in, and stay for the next person when they aren't that person's to
+ * send (`not_your_session`): the instructor's own sign-in still finds them.
+ */
+const shared = () => read<QueuedMark[]>(SHARED, []);
 export const cachedSessions = (): { savedAt: string; sessions: Session[] } | null => read(CACHE, null);
 export const cacheSessions = (sessions: Session[]) => write(CACHE, { savedAt: new Date().toISOString(), sessions });
 
@@ -72,23 +75,33 @@ export function enqueue(userId: string, m: Omit<QueuedMark, 'clientId' | 'record
   return mark;
 }
 
+/** Uploads marks and returns the ids to stop keeping (null: nothing was answered, keep everything for the next try). */
+async function send(batch: QueuedMark[], keep: (outcome: string) => boolean): Promise<Set<string> | null> {
+  if (!batch.length) return new Set();
+  try {
+    const r = await api<{ results: Array<{ clientId: string; outcome: string }> }>('/api/lessons/attendance', { method: 'POST', body: batch });
+    return new Set(r.results.filter((x) => !keep(x.outcome)).map((x) => x.clientId));
+  } catch {
+    return null;
+  }
+}
+
 const syncing = new Map<string, Promise<number>>();
 /** Upload the queue. Returns how many marks are still waiting (0 when all synced). */
 export function syncQueue(userId: string): Promise<number> {
   const running = syncing.get(userId);
   if (running) return running;
-  adoptShared(userId);
   const run = (async () => {
-    const batch = queued(userId);
-    if (!batch.length) return 0;
-    try {
-      const r = await api<{ results: Array<{ clientId: string; outcome: string }> }>('/api/lessons/attendance', { method: 'POST', body: batch });
-      const done = new Set(r.results.map((x) => x.clientId));
-      write(queueKey(userId), queued(userId).filter((q) => !done.has(q.clientId)));
-    } catch {
-      /* offline or server unreachable: keep everything for the next try */
+    const done = await send(queued(userId), () => false);
+    if (done) write(queueKey(userId), queued(userId).filter((q) => !done.has(q.clientId)));
+    const sent = await send(shared(), (outcome) => outcome === 'not_your_session');
+    if (sent) {
+      const rest = shared().filter((q) => !sent.has(q.clientId));
+      if (rest.length) write(SHARED, rest);
+      else forget(SHARED);
     }
-    return queued(userId).length;
+    // The shared ones this person can't send aren't theirs to wait for.
+    return queued(userId).length + (sent ? 0 : shared().length);
   })().finally(() => syncing.delete(userId));
   syncing.set(userId, run);
   return run;

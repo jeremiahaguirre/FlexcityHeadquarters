@@ -8,7 +8,7 @@ import { HttpError, forbidden } from '../lib/errors.js';
 import type { Permission } from './permissions.js';
 import { type SsoStrength, verifyAccessToken } from './tokens.js';
 import { deviceLabel } from './deviceLabel.js';
-import { admitSession } from './sessionCount.js';
+import { admitSession, placesTaken } from './sessionCount.js';
 import { ADMIN_LIMITS, type SessionLimits, STAFF_LIMITS, idleMsOf, useSession } from './sessions.js';
 import { CUSTOM_ROLE_PERMISSIONS, type Scope, customAccess, scopeOf, sessionState, stillActive, wholeOrganizationPermissions } from '../services/people/customRoles.js';
 import { managedScope } from '../services/people/departments.js';
@@ -240,7 +240,9 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     if (billing.stage === 'suspended' && !allowedWhileSuspended(req.method, req.originalUrl)) {
       throw new HttpError(402, 'ACCOUNT_SUSPENDED', 'Your organization’s account is read-only until the overdue balance is paid.');
     }
-    if (noPlace && !mfaExempt(req.originalUrl)) throw new HttpError(403, 'MFA_REQUIRED', 'You’re already signed in on as many devices as allowed. Confirm it’s you to sign in here instead; the oldest one is signed out.', { sessions: limits.sessions });
+    // Said before they confirm, whatever made the second factor due: it ends their oldest sign-in.
+    const taken = noPlace || (mfaPending && !!times && !times.admittedAt && !mfaExempt(req.originalUrl) && (await placesTaken({ tenantId: claims.tid, userId: claims.sub, id: claims.sid!, limits })));
+    if (taken && !mfaExempt(req.originalUrl)) throw new HttpError(403, 'MFA_REQUIRED', 'You’re already signed in on as many devices as allowed. Confirm it’s you to sign in here instead; the oldest one is signed out.', { sessions: limits.sessions });
     if (mfaPending && !claims.quick && !mfaExempt(req.originalUrl)) throw new HttpError(403, 'MFA_REQUIRED', 'Your organization requires a second factor for this account. Confirm with your passkey or a sign-in code to continue.');
     next();
   } catch (e) {

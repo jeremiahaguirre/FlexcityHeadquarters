@@ -8,6 +8,8 @@ import { createApp } from '../../src/app.js';
 import { resetLimits } from '../../src/auth/rateLimit.js';
 import { forgetSessionClock } from '../../src/auth/sessions.js';
 import { epochSeconds, hashPassword, signAccessToken, verifyAccessToken } from '../../src/auth/tokens.js';
+import { forgetCustomPermissions } from '../../src/services/people/customRoles.js';
+import { forgetFeatures } from '../../src/services/platform/features.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
 const server = createApp();
@@ -90,11 +92,33 @@ describe('how many at once', () => {
     const fourth = await confirmed(await signIn(guard));
     expect(await open(fourth)).toBe('open');
     expect(await open(oldest)).toBe('SESSION_REPLACED');
-    expect((await call('post', '/api/auth/refresh', { cookie: oldest.cookie })).status).toBe(401);
+    // Closed for a while, that device only refreshes: it is told why too, every time.
+    for (let i = 0; i < 2; i++) expect((await call('post', '/api/auth/refresh', { cookie: oldest.cookie })).body.code).toBe('SESSION_REPLACED');
     expect(await rowOf(oldest)).toMatchObject({ endedReason: 'replaced' });
     for (const s of [second, third, fourth]) expect(await open(s)).toBe('open');
     expect(await told(guard, 'session_replaced')).toBe(1);
     expect(await owner.auditLog.count({ where: { tenantId: t.tenant.id, actorId: guard, action: 'session.replaced' } })).toBe(1);
+  });
+
+  it('says a sign-in will be ended before the confirmation, also where everyone needs a passkey', async () => {
+    const [oldest] = [await placed(guard, 30), await placed(guard, 20), await placed(guard, 10)];
+    await owner.tenant.update({ where: { id: t.tenant.id }, data: { passkeysRequired: true } });
+    forgetFeatures(t.tenant.id);
+    try {
+      const fourth = await signIn(guard);
+      expect((await call('get', '/api/notifications', fourth)).body).toMatchObject({ code: 'MFA_REQUIRED', details: { sessions: 3 } });
+      expect(await rowOf(oldest)).toMatchObject({ endedAt: null });
+      expect(await open(await confirmed(fourth))).toBe('open');
+      expect(await rowOf(oldest)).toMatchObject({ endedReason: 'replaced' });
+      // With a place free there is nothing to announce.
+      await owner.userSession.updateMany({ where: { userId: guard, endedAt: null }, data: { endedAt: new Date(), endedReason: 'signed_out' } });
+      const alone = (await call('get', '/api/notifications', await signIn(guard))).body;
+      expect(alone.code).toBe('MFA_REQUIRED');
+      expect(alone.details).toBeUndefined();
+    } finally {
+      await owner.tenant.update({ where: { id: t.tenant.id }, data: { passkeysRequired: false } });
+      forgetFeatures(t.tenant.id);
+    }
   });
 
   it('HR-level powers hold one', async () => {
@@ -181,6 +205,17 @@ describe('a person’s own list', () => {
   });
 });
 
+describe('a sign-in from the version before', () => {
+  it('has only its refresh tokens until it next refreshes, and ends with all the others', async () => {
+    const old = await signIn(guard);
+    await owner.userSession.delete({ where: { id: old.sid } });
+    const here = await placed(guard, 5);
+    expect((await call('delete', '/api/me/sessions', here)).body).toEqual({ ended: 1 });
+    expect((await call('post', '/api/auth/refresh', { cookie: old.cookie })).status).toBe(401);
+    expect(await open(here)).toBe('open');
+  });
+});
+
 describe('HR ends everything a person has open', () => {
   it('every device at once, quick punch too; the person is told and can sign in again', async () => {
     const admin = await placed(hr, 5);
@@ -193,6 +228,26 @@ describe('HR ends everything a person has open', () => {
     expect(await told(guard, 'sessions_ended_by_hr')).toBe(1);
     expect(await owner.auditLog.count({ where: { actorId: hr, action: 'session.ended_by_hr', entityId: guard } })).toBe(1);
     expect(await open(await signIn(guard))).toBe('open');
+  });
+
+  it('a department’s HR helper signs out their staff, never someone whose access goes beyond theirs', async () => {
+    const position = t.position.id;
+    const role = await owner.customRole.create({ data: { tenantId: t.tenant.id, name: 'Pool HR helper', permissions: ['users.read', 'users.write'], scopePositionIds: [position] } });
+    await owner.userCustomRole.create({ data: { tenantId: t.tenant.id, userId: other, customRoleId: role.id } });
+    for (const userId of [guard, hr]) await owner.userPosition.createMany({ data: [{ tenantId: t.tenant.id, userId, positionId: position }], skipDuplicates: true });
+    forgetCustomPermissions(t.tenant.id);
+    try {
+      const [admin, helper, g] = [await placed(hr, 5), await placed(other, 5), await placed(guard, 5)];
+      expect((await call('post', `/api/users/${hr}/end-sessions`, helper)).body.code).toBe('SESSIONS_PROTECTED');
+      expect(await open(admin)).toBe('open');
+      expect((await call('post', `/api/users/${guard}/end-sessions`, helper)).status).toBe(200);
+      expect(await open(g)).toBe('SESSION_ENDED');
+    } finally {
+      await owner.userCustomRole.deleteMany({ where: { customRoleId: role.id } });
+      await owner.customRole.delete({ where: { id: role.id } });
+      await owner.userPosition.deleteMany({ where: { userId: hr } });
+      forgetCustomPermissions(t.tenant.id);
+    }
   });
 
   it('only with that permission, in this organization, and not for oneself', async () => {

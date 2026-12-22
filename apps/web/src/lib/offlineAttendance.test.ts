@@ -46,9 +46,31 @@ describe('offline attendance queue', () => {
     store.set('fh-attendance-queue', JSON.stringify([{ clientId: 'old', enrollmentId: 'e1', sessionDate: '2026-11-03', status: 'PRESENT', recordedAt: '2026-11-03T17:00:00.000Z' }]));
     post.mockRejectedValueOnce(new Error('offline'));
     expect(await syncQueue('a')).toBe(1);
-    expect(store.has('fh-attendance-queue')).toBe(false);
     post.mockResolvedValueOnce({ results: [{ clientId: 'old', outcome: 'saved' }] });
     expect(await syncQueue('a')).toBe(0);
     expect(post).toHaveBeenLastCalledWith('/api/lessons/attendance', expect.objectContaining({ body: [expect.objectContaining({ clientId: 'old' })] }));
+    expect(store.has('fh-attendance-queue')).toBe(false);
+  });
+
+  it('marks from the version before that someone else can’t send stay for the instructor', async () => {
+    store.set('fh-attendance-queue', JSON.stringify([{ clientId: 'old', enrollmentId: 'e1', sessionDate: '2026-11-03', status: 'PRESENT', recordedAt: '2026-11-03T17:00:00.000Z' }]));
+    post.mockResolvedValueOnce({ results: [{ clientId: 'old', outcome: 'not_your_session' }] });
+    expect(await syncQueue('lifeguard')).toBe(0);
+    expect(queued('lifeguard')).toEqual([]);
+    post.mockResolvedValueOnce({ results: [{ clientId: 'old', outcome: 'saved' }] });
+    expect(await syncQueue('instructor')).toBe(0);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(store.has('fh-attendance-queue')).toBe(false);
+  });
+
+  it('a full phone loses none of them', async () => {
+    const mine = enqueue('a', { enrollmentId: 'e2', sessionDate: '2026-11-03', status: 'PRESENT' });
+    store.set('fh-attendance-queue', JSON.stringify([{ clientId: 'old', enrollmentId: 'e1', sessionDate: '2026-11-03', status: 'PRESENT', recordedAt: '2026-11-03T17:00:00.000Z' }]));
+    const set = vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError'); });
+    post.mockRejectedValue(new Error('offline'));
+    expect(await syncQueue('a')).toBe(2);
+    set.mockRestore();
+    expect(queued('a').map((q) => q.clientId)).toEqual([mine.clientId]);
+    expect(store.get('fh-attendance-queue')).toContain('old');
   });
 });

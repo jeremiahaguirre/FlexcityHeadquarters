@@ -553,6 +553,7 @@
     "TOO_MANY_PASSKEYS": "Retirez une clé d’accès avant d’en ajouter une autre.",
     "MFA_REQUIRED": "Votre organisation exige une clé d’accès pour ce compte.",
     "ACCOUNT_PROTECTED": "Seul un administrateur RH pour toute l’organisation peut modifier le courriel de connexion ou le statut de cette personne.",
+    "SESSIONS_PROTECTED": "Seul un administrateur RH pour toute l’organisation peut fermer les sessions de cette personne : ses accès dépassent les vôtres.",
     "ALREADY_SET_UP": "Cette personne a déjà configuré sa connexion. Elle peut utiliser « Mot de passe oublié » sur la page de connexion.",
     "KEY_CANNOT_CHANGE_EMAIL": "Une clé d’API ne peut pas modifier le courriel de connexion d’une personne ayant un accès de supervision ou d’administration.",
     "MFA_CODE_FIRST": "Confirmez d’abord avec un code de connexion, puis ajoutez une clé d’accès.",
