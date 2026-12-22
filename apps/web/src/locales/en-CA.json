@@ -50,7 +50,7 @@
       "SSO_SUBJECT_CHANGED": "This account is linked to a different directory account. Ask HR for help.",
       "LINK_EXPIRED": "This sign-in has expired. Try again.",
       "SSO_EMAIL_UNVERIFIED": "Your organization’s sign-in service says that email address isn’t verified, so it can’t be used to sign in here. Ask your IT team.",
-      "SSO_LINK_FIRST": "An administrator account links to single sign-on once, from a recent sign-in with your passkey. Sign in with your password and passkey, then choose “Link my directory account” in Settings › Single sign-on."
+      "SSO_LINK_FIRST": "An administrator account links to single sign-on once, from a recent sign-in with your passkey. Sign in with your password and passkey (set up a new passkey if you’re asked to), then choose “Link my directory account” in Settings › Single sign-on."
     },
     "closedExport": "This organization’s account is closed. Administrators can still sign in to download its data until {{date}}.",
     "closedNoAccess": "This organization’s account is closed. Contact your administrator or FlexcityHeadquarters."
@@ -307,9 +307,17 @@
     "EMPLOYEE": "General employee"
   },
   "notifications": {
-    "sso_link_cleared": "Your account was unlinked from your organization’s single sign-on, because the link was made before a safer rule, and you were signed out everywhere. Sign in with your password and a second factor, then use single sign-on again to link it.",
-    "sso_link_cleared_relink": "Your account was unlinked from your organization’s single sign-on, because the link was made before a safer rule, and you were signed out everywhere. Your next single sign-on links it again.",
-    "staff_sso_link_cleared": "{{name}}’s account was unlinked from single sign-on: the link was made before the current linking rule. They link it again on their next single sign-on.",
+    "passkey_first_added": "A first passkey was added to your account. Every account now signs in with one. If it wasn’t you, tell your HR department right away.",
+    "staff_passkey_first_added": "{{name}} set up their first passkey. Check that it was them.",
+    "passkey_reset_sent": "A passkey reset link was sent to your sign-in email. Sign in, then open it to set up a new passkey. If you didn’t lose your passkey, tell your HR department.",
+    "staff_passkey_reset_sent": "A passkey reset link was sent to {{name}}.",
+    "staff_passkey_reset_used": "{{name}} used a passkey reset link: their old passkeys were removed.",
+    "sso_link_cleared": "Your account was linked to your organization’s single sign-on before a safer rule. That link no longer works, and you were signed out everywhere. Sign in with your password, and set up a passkey if you’re asked to. If your organization still uses single sign-on, link your directory account again in Settings › Single sign-on.",
+    "sso_link_cleared_relink": "Your account was linked to your organization’s single sign-on before a safer rule. That link no longer works, and you were signed out everywhere. Your next single sign-on links it again.",
+    "staff_sso_link_cleared": "{{name}}’s account was linked to single sign-on before the current linking rule. That link no longer works, and they were signed out everywhere. They sign in again, then link it again.",
+    "sso_link_cleared_passkeys": "Your account was linked to your organization’s single sign-on before a safer rule. That link no longer works. To be safe, all your passkeys were removed, however they were added, and you were signed out everywhere. Sign in with your password and set up a new passkey. If your organization still uses single sign-on, link your directory account again in Settings › Single sign-on.",
+    "sso_link_cleared_relink_passkeys": "Your account was linked to your organization’s single sign-on before a safer rule. That link no longer works. To be safe, all your passkeys were removed, however they were added, and you were signed out everywhere. Your next single sign-on links your account again; then set up a new passkey.",
+    "staff_sso_link_cleared_passkeys": "{{name}}’s account was linked to single sign-on before the current linking rule. That link no longer works. To be safe, all their passkeys were removed, however they were added. They sign in again and set up a new passkey. Check with them that the new passkey is theirs, and that the removed ones were.",
     "generic": "You have a new update.",
     "shift_available": "A shift you can take was posted to the board.",
     "shift_assigned": "A shift was added to your schedule.",
@@ -470,7 +478,17 @@
     "takeBack": "Take back",
     "takenBack": "Taken back: the shift is yours again."
   },
+  "passkeyReset": {
+    "title": "Set up a new passkey",
+    "working": "Checking your link…",
+    "done": "Your old passkeys were removed. Set up a new one now.",
+    "setUp": "Set up a passkey",
+    "signIn": "Sign in first, then open the link again."
+  },
   "errors": {
+    "PASSKEY_RESET_NOT_ALLOWED": "Only HR, the person’s department manager or FlexcityHeadquarters can send a passkey reset.",
+    "PASSKEY_RESET_SELF": "Someone else has to send you a passkey reset.",
+    "RESET_LINK_INVALID": "This link has been used, has expired, or is for another account. Ask for a new one.",
     "UNION_SUSPENDED": "Your Union hub access is suspended while you manage staff in the employer’s app. A steward can reinstate it once you no longer do.",
     "STILL_MANAGES_STAFF": "This person still manages staff in the employer’s app, so they can’t be reinstated yet.",
     "MANAGES_STAFF": "This person manages staff in the employer’s app, so they can’t join the local.",
@@ -1397,6 +1415,9 @@
     "rejected": "Turned down. {{name}} was told why."
   },
   "staff": {
+    "passkeyReset": "Send passkey reset",
+    "passkeyResetSent": "Passkey reset link sent to their sign-in email",
+    "passkeyResetHelp": "For someone who lost their only passkey: a one-time link, valid 30 minutes, sent to their sign-in email. They and HR are told.",
     "title": "Staff",
     "description": "Everyone on your team, their roles, positions and certifications.",
     "invite": "Invite staff",
@@ -3889,6 +3910,7 @@
     "legend": "Dark mark: your city. Shaded band: the middle half of sharing cities; thin line: the typical city."
   },
   "mfa": {
+    "nowAddPasskey": "Code confirmed. Now set up a passkey on this device: every account signs in with one.",
     "title": "Confirm with your passkey",
     "help": "Your organization requires a passkey for your account, on top of your password. It’s the lock you already use on this device: Face ID, fingerprint, Windows Hello or a PIN.",
     "setUpHelp": "You don’t have a passkey yet. Set one up on this device now; from then on, you’ll use it each time you sign in.",
@@ -5835,6 +5857,7 @@
     "step1": "1. Register FlexcityHeadquarters with your provider",
     "oidcStep1": "In Microsoft Entra admin centre, add an app registration (single tenant, Web platform) with this redirect URI, then create a client secret.",
     "samlStep1": "Create an enterprise application (or SAML app) with these values. Send the email address as the name ID or an email claim.",
+    "samlPasskey": "With SAML, everyone also confirms with a FlexcityHeadquarters passkey after signing in. With OpenID Connect and a phishing-resistant sign-in at your provider (a security key or Windows Hello), that extra step isn’t needed.",
     "redirectUri": "Redirect URI",
     "entityId": "Identifier (entity ID)",
     "acsUrl": "Reply URL (ACS)",

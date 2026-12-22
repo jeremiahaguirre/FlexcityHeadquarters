@@ -240,6 +240,16 @@ const TEMPLATES: Record<string, { 'en-CA': Template; 'fr-CA': Template }> = {
       text: `Le mot de passe de votre compte FlexcityHeadquarters vient d’être modifié et tous vos autres appareils ont été déconnectés. Si ce n’était pas vous, utilisez sans tarder « Mot de passe oublié » sur la page de connexion et avisez vos RH.`,
     }),
   },
+  passkey_reset: {
+    'en-CA': (p) => ({
+      subject: 'Set up a new passkey for your FlexcityHeadquarters account',
+      text: `Someone at ${p.organization} sent you this because you lost your passkey. Sign in to FlexcityHeadquarters as usual, then open this link: it removes your old passkeys so you can set up a new one on this device.\n\n${p.link}\n\nThe link works once, for ${p.minutes} minutes. If you didn't ask for this, don't open it, and tell your HR department.`,
+    }),
+    'fr-CA': (p) => ({
+      subject: 'Configurez une nouvelle clé d’accès pour votre compte FlexcityHeadquarters',
+      text: `Quelqu’un chez ${p.organization} vous envoie ce lien parce que vous avez perdu votre clé d’accès. Connectez-vous à FlexcityHeadquarters comme d’habitude, puis ouvrez ce lien : il supprime vos anciennes clés d’accès pour que vous puissiez en configurer une nouvelle sur cet appareil.\n\n${p.link}\n\nLe lien fonctionne une seule fois, pendant ${p.minutes} minutes. Si vous n’avez rien demandé, ne l’ouvrez pas et avisez votre service des RH.`,
+    }),
+  },
   passkey_added: {
     'en-CA': (p) => ({
       subject: 'A passkey was added to your FlexcityHeadquarters account',
@@ -258,6 +268,29 @@ const TEMPLATES: Record<string, { 'en-CA': Template; 'fr-CA': Template }> = {
     'fr-CA': (p) => ({
       subject: 'Une clé d’accès a été retirée de votre compte FlexcityHeadquarters',
       text: `Une clé d’accès (« ${p.name} ») a été retirée de votre compte FlexcityHeadquarters et tous vos autres appareils ont été déconnectés. Si ce n’était pas vous, changez votre mot de passe et avisez vos RH sans tarder.`,
+    }),
+  },
+  // An administrator who has, or had, a single sign-on link from before the linking rule lost every passkey
+  // (services/auth/ssoLinkPasskeys.ts). They are signed out, so this says how to get back in.
+  sso_passkeys_removed: {
+    'en-CA': () => ({
+      subject: 'Your passkeys were removed: set up a new one',
+      text: `Your FlexcityHeadquarters account was linked to your organization’s single sign-on before a safer rule. That link no longer works. To be safe, all your passkeys were removed, however they were added, and you were signed out everywhere.\n\nTo get back in, sign in with your email and password (if you don’t know your password, use “Forgot your password?” on the sign-in page). You’ll be asked to set up a new passkey. If your organization still uses single sign-on, then link your directory account again under Settings › Single sign-on.\n\nIf you never set up a passkey, tell your HR department right away.`,
+    }),
+    'fr-CA': () => ({
+      subject: 'Vos clés d’accès ont été retirées : configurez-en une nouvelle',
+      text: `Votre compte FlexcityHeadquarters avait été lié à l’authentification unique de votre organisation avant une règle plus sûre. Ce lien ne fonctionne plus. Par prudence, toutes vos clés d’accès ont été retirées, peu importe comment elles avaient été ajoutées, et vous avez été déconnecté partout.\n\nPour revenir, connectez-vous avec votre courriel et votre mot de passe (si vous ne le connaissez pas, utilisez « Mot de passe oublié? » à la page de connexion). On vous demandera de configurer une nouvelle clé d’accès. Si votre organisation utilise encore l’authentification unique, reliez ensuite votre compte d’annuaire dans Paramètres › Authentification unique.\n\nSi vous n’avez jamais configuré de clé d’accès, avisez vos RH sans tarder.`,
+    }),
+  },
+  // The same for a custom-role administrator, whose next single sign-on links the account again.
+  sso_passkeys_removed_relink: {
+    'en-CA': () => ({
+      subject: 'Your passkeys were removed: set up a new one',
+      text: `Your FlexcityHeadquarters account was linked to your organization’s single sign-on before a safer rule. That link no longer works. To be safe, all your passkeys were removed, however they were added, and you were signed out everywhere.\n\nTo get back in, use single sign-on as usual: it links your account again. If single sign-on is turned off, sign in with your email and password instead (if you don’t know your password, use “Forgot your password?” on the sign-in page). Then set up a new passkey when you’re asked, or under Profile › Passkeys.\n\nIf you never set up a passkey, tell your HR department right away.`,
+    }),
+    'fr-CA': () => ({
+      subject: 'Vos clés d’accès ont été retirées : configurez-en une nouvelle',
+      text: `Votre compte FlexcityHeadquarters avait été lié à l’authentification unique de votre organisation avant une règle plus sûre. Ce lien ne fonctionne plus. Par prudence, toutes vos clés d’accès ont été retirées, peu importe comment elles avaient été ajoutées, et vous avez été déconnecté partout.\n\nPour revenir, utilisez l’authentification unique comme d’habitude : elle relie de nouveau votre compte. Si l’authentification unique est désactivée, connectez-vous plutôt avec votre courriel et votre mot de passe (si vous ne le connaissez pas, utilisez « Mot de passe oublié? » à la page de connexion). Configurez ensuite une nouvelle clé d’accès quand on vous le demande, ou dans Profil › Clés d’accès.\n\nSi vous n’avez jamais configuré de clé d’accès, avisez vos RH sans tarder.`,
     }),
   },
   data_exported: {

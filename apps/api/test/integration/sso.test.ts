@@ -13,6 +13,7 @@ import { createApp } from '../../src/app.js';
 import { resetLimits } from '../../src/auth/rateLimit.js';
 import { hashPassword, issueRefreshToken, rotateRefreshToken, signAccessToken, verifyAccessToken } from '../../src/auth/tokens.js';
 import { withTenant } from '../../src/lib/db.js';
+import { forgetFeatures } from '../../src/services/platform/features.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
 // The OIDC client secret is sealed with the city's key.
@@ -297,19 +298,34 @@ describe('OpenID Connect (Microsoft Entra ID)', () => {
     expect(reason((await oidcRound({ email: hrEmail, sub: 'whoever-the-provider-says' }, { session: oldFactor })).location)).toBe('SSO_LINK_FIRST');
     expect((await owner.user.findUniqueOrThrow({ where: { id: hrId } })).ssoSubject).toBeNull();
     expect(await owner.auditLog.count({ where: { tenantId: t.tenant.id, action: 'auth.sso.refused', actorId: hrId } })).toBeGreaterThanOrEqual(4);
+    // Where every role needs a passkey (D-38), an emailed or texted code doesn't link it: only a passkey does.
+    await owner.tenant.update({ where: { id: t.tenant.id }, data: { passkeysRequired: true } });
+    forgetFeatures(t.tenant.id);
+    try {
+      expect(reason((await oidcRound({ email: hrEmail, sub: 'whoever-the-provider-says' }, { session: await session(hrId, { mfa: true }) })).location)).toBe('SSO_LINK_FIRST');
+      const oldPasskey = await issueRefreshToken(owner as never, t.tenant.id, hrId, undefined, new Date(), new Date(), null, new Date(Date.now() - 30 * 60_000));
+      expect(reason((await oidcRound({ email: hrEmail, sub: 'whoever-the-provider-says' }, { session: oldPasskey })).location)).toBe('SSO_LINK_FIRST');
+      expect((await owner.user.findUniqueOrThrow({ where: { id: hrId } })).ssoSubject).toBeNull();
+      const withPasskey = await issueRefreshToken(owner as never, t.tenant.id, hrId, undefined, new Date(), new Date(), null, new Date());
+      expect(reason((await oidcRound({ email: hrEmail, sub: 'hr-directory-id' }, { session: withPasskey })).location)).toBe('signed-in');
+      await owner.user.update({ where: { id: hrId }, data: { ssoSubject: null, ssoLinkCheckedAt: null } });
+    } finally {
+      await owner.tenant.update({ where: { id: t.tenant.id }, data: { passkeysRequired: false } });
+      forgetFeatures(t.tenant.id);
+    }
     // Their own recent sign-in with a passkey links it,
     expect(reason((await oidcRound({ email: hrEmail, sub: 'hr-directory-id' }, { session: await session(hrId, { mfa: true }) })).location)).toBe('signed-in');
     expect((await owner.user.findUniqueOrThrow({ where: { id: hrId } })).ssoSubject).toContain('hr-directory-id');
     // and from then on single sign-on works for them as for anyone, but only as that directory account.
     expect(reason((await oidcRound({ email: hrEmail, sub: 'hr-directory-id' })).location)).toBe('signed-in');
     expect(reason((await oidcRound({ email: hrEmail, sub: 'whoever-the-provider-says' })).location)).toBe('SSO_SUBJECT_CHANGED');
-    // The link made under the rule is stamped as checked, so the daily clean-up of older links keeps it.
+    // The link made under the rule is stamped as checked, so the hourly clean-up of older links keeps it.
     const linked = await owner.user.findUniqueOrThrow({ where: { id: hrId }, select: { ssoSubject: true, ssoLinkCheckedAt: true } });
     expect(linked.ssoLinkCheckedAt).not.toBeNull();
     // A link from before the rule, not yet checked, doesn't count: the provider's word alone is refused, at once (review of #169).
     await owner.user.update({ where: { id: hrId }, data: { ssoLinkCheckedAt: null } });
     expect(reason((await oidcRound({ email: hrEmail, sub: 'hr-directory-id' })).location)).toBe('SSO_LINK_FIRST');
-    // Linking again replaces that link, so what it may have opened ends too: the daily run won't see this account again.
+    // Linking again replaces that link, so what it may have opened ends too: the hourly run won't see this account again.
     const opened = await issueRefreshToken(owner as never, t.tenant.id, hrId, undefined, new Date(), null, 'weak');
     const before = await owner.user.findUniqueOrThrow({ where: { id: hrId }, select: { sessionsVersion: true } });
     expect(reason((await oidcRound({ email: hrEmail, sub: 'hr-directory-id' }, { session: await session(hrId, { mfa: true }) })).location)).toBe('signed-in');

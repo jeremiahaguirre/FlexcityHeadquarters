@@ -9,7 +9,8 @@ const day = (n: number) => new Date(Date.now() + n * 86_400_000);
 
 /** A tenant with one BC facility, a lifeguard position requiring NLS, and N qualified guards. */
 export async function seedTenant(sub: string, guards = 3) {
-  const tenant = await owner.tenant.create({ data: { name: `City of ${sub}`, subdomain: sub } });
+  // Tests about other rules sign people in without a passkey; passkeys.test.ts and passkeysEveryone.test.ts turn it back on.
+  const tenant = await owner.tenant.create({ data: { name: `City of ${sub}`, subdomain: sub, passkeysRequired: false } });
   const facility = await owner.facility.create({
     data: { tenantId: tenant.id, name: 'Rec Centre', province: 'BC', timezone: 'America/Vancouver', latitude: 49.88, longitude: -119.44, costCenter: 'CC-1' },
   });

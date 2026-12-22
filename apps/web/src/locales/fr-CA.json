@@ -50,7 +50,7 @@
       "SSO_SUBJECT_CHANGED": "Ce compte est lié à un autre compte d’annuaire. Communiquez avec les RH.",
       "LINK_EXPIRED": "Cette connexion a expiré. Réessayez.",
       "SSO_EMAIL_UNVERIFIED": "Le service de connexion de votre organisation indique que cette adresse courriel n’est pas vérifiée : elle ne peut pas servir à vous connecter ici. Adressez-vous à votre équipe informatique.",
-      "SSO_LINK_FIRST": "Un compte administrateur se lie à l’authentification unique une seule fois, à partir d’une connexion récente avec votre clé d’accès. Connectez-vous avec votre mot de passe et votre clé d’accès, puis choisissez « Lier mon compte d’annuaire » dans Paramètres › Authentification unique."
+      "SSO_LINK_FIRST": "Un compte administrateur se lie à l’authentification unique une seule fois, à partir d’une connexion récente avec votre clé d’accès. Connectez-vous avec votre mot de passe et votre clé d’accès (configurez-en une nouvelle si on vous le demande), puis choisissez « Lier mon compte d’annuaire » dans Paramètres › Authentification unique."
     },
     "closedExport": "Le compte de cette organisation est fermé. Les administrateurs peuvent encore se connecter pour télécharger ses données jusqu’au {{date}}.",
     "closedNoAccess": "Le compte de cette organisation est fermé. Communiquez avec votre administrateur ou FlexcityHeadquarters."
@@ -307,9 +307,17 @@
     "EMPLOYEE": "Employé (général)"
   },
   "notifications": {
-    "sso_link_cleared": "Votre compte a été dissocié de l’authentification unique de votre organisation, car le lien datait d’avant une règle plus sûre, et vous avez été déconnecté partout. Connectez-vous avec votre mot de passe et un deuxième facteur, puis utilisez de nouveau l’authentification unique pour le relier.",
-    "sso_link_cleared_relink": "Votre compte a été dissocié de l’authentification unique de votre organisation, car le lien datait d’avant une règle plus sûre, et vous avez été déconnecté partout. Votre prochaine authentification unique le reliera de nouveau.",
-    "staff_sso_link_cleared": "Le compte de {{name}} a été dissocié de l’authentification unique : le lien datait d’avant la règle actuelle. La personne le reliera à sa prochaine authentification unique.",
+    "passkey_first_added": "Une première clé d’accès a été ajoutée à votre compte. Chaque compte se connecte maintenant avec une clé d’accès. Si ce n’était pas vous, avisez immédiatement votre service des RH.",
+    "staff_passkey_first_added": "{{name}} a configuré sa première clé d’accès. Vérifiez que c’était bien cette personne.",
+    "passkey_reset_sent": "Un lien de réinitialisation de clé d’accès a été envoyé à votre courriel de connexion. Connectez-vous, puis ouvrez-le pour configurer une nouvelle clé d’accès. Si vous n’avez pas perdu votre clé, avisez votre service des RH.",
+    "staff_passkey_reset_sent": "Un lien de réinitialisation de clé d’accès a été envoyé à {{name}}.",
+    "staff_passkey_reset_used": "{{name}} a utilisé un lien de réinitialisation : ses anciennes clés d’accès ont été supprimées.",
+    "sso_link_cleared": "Votre compte avait été lié à l’authentification unique de votre organisation avant une règle plus sûre. Ce lien ne fonctionne plus, et vous avez été déconnecté partout. Connectez-vous avec votre mot de passe et configurez une clé d’accès si on vous le demande. Si votre organisation utilise encore l’authentification unique, liez de nouveau votre compte d’annuaire dans Paramètres › Authentification unique.",
+    "sso_link_cleared_relink": "Votre compte avait été lié à l’authentification unique de votre organisation avant une règle plus sûre. Ce lien ne fonctionne plus, et vous avez été déconnecté partout. Votre prochaine authentification unique le reliera de nouveau.",
+    "staff_sso_link_cleared": "Le compte de {{name}} avait été lié à l’authentification unique avant la règle actuelle. Ce lien ne fonctionne plus, et la personne a été déconnectée partout. Elle se reconnecte, puis le relie de nouveau.",
+    "sso_link_cleared_passkeys": "Votre compte avait été lié à l’authentification unique de votre organisation avant une règle plus sûre. Ce lien ne fonctionne plus. Par prudence, toutes vos clés d’accès ont été retirées, peu importe comment elles avaient été ajoutées, et vous avez été déconnecté partout. Connectez-vous avec votre mot de passe et configurez une nouvelle clé d’accès. Si votre organisation utilise encore l’authentification unique, liez de nouveau votre compte d’annuaire dans Paramètres › Authentification unique.",
+    "sso_link_cleared_relink_passkeys": "Votre compte avait été lié à l’authentification unique de votre organisation avant une règle plus sûre. Ce lien ne fonctionne plus. Par prudence, toutes vos clés d’accès ont été retirées, peu importe comment elles avaient été ajoutées, et vous avez été déconnecté partout. Votre prochaine authentification unique reliera de nouveau votre compte; configurez ensuite une nouvelle clé d’accès.",
+    "staff_sso_link_cleared_passkeys": "Le compte de {{name}} avait été lié à l’authentification unique avant la règle actuelle. Ce lien ne fonctionne plus. Par prudence, toutes ses clés d’accès ont été retirées, peu importe comment elles avaient été ajoutées. La personne se reconnecte et configure une nouvelle clé d’accès. Vérifiez avec elle que la nouvelle clé est la sienne, et que les clés retirées l’étaient aussi.",
     "generic": "Vous avez une nouvelle mise à jour.",
     "shift_available": "Un quart que vous pouvez prendre a été affiché au tableau.",
     "shift_assigned": "Un quart a été ajouté à votre horaire.",
@@ -470,7 +478,17 @@
     "takeBack": "Reprendre",
     "takenBack": "Repris : le quart est de nouveau à vous."
   },
+  "passkeyReset": {
+    "title": "Configurer une nouvelle clé d’accès",
+    "working": "Vérification de votre lien…",
+    "done": "Vos anciennes clés d’accès ont été supprimées. Configurez-en une nouvelle maintenant.",
+    "setUp": "Configurer une clé d’accès",
+    "signIn": "Connectez-vous d’abord, puis ouvrez de nouveau le lien."
+  },
   "errors": {
+    "PASSKEY_RESET_NOT_ALLOWED": "Seuls les RH, le gestionnaire du service de la personne ou FlexcityHeadquarters peuvent envoyer une réinitialisation de clé d’accès.",
+    "PASSKEY_RESET_SELF": "Une autre personne doit vous envoyer la réinitialisation de clé d’accès.",
+    "RESET_LINK_INVALID": "Ce lien a déjà été utilisé, est expiré ou est destiné à un autre compte. Demandez-en un nouveau.",
     "UNION_SUSPENDED": "Votre accès à l’Espace syndical est suspendu tant que vous gérez du personnel dans l’application de l’employeur. Un délégué pourra le rétablir quand ce ne sera plus le cas.",
     "STILL_MANAGES_STAFF": "Cette personne gère encore du personnel dans l’application de l’employeur : elle ne peut pas encore être réintégrée.",
     "MANAGES_STAFF": "Cette personne gère du personnel dans l’application de l’employeur : elle ne peut pas se joindre à la section locale.",
@@ -1397,6 +1415,9 @@
     "rejected": "Refusé. {{name}} a été informé de la raison."
   },
   "staff": {
+    "passkeyReset": "Envoyer une réinitialisation de clé d’accès",
+    "passkeyResetSent": "Lien de réinitialisation envoyé à son courriel de connexion",
+    "passkeyResetHelp": "Pour une personne qui a perdu sa seule clé d’accès : un lien à usage unique, valide 30 minutes, envoyé à son courriel de connexion. La personne et les RH sont avisées.",
     "title": "Employés",
     "description": "Toute votre équipe, ses rôles, postes et certifications.",
     "invite": "Inviter",
@@ -3889,6 +3910,7 @@
     "legend": "Marque foncée : votre ville. Bande ombrée : la moitié centrale des villes qui partagent; ligne fine : la ville type."
   },
   "mfa": {
+    "nowAddPasskey": "Code confirmé. Configurez maintenant une clé d’accès sur cet appareil : chaque compte se connecte avec une clé d’accès.",
     "title": "Confirmez avec votre clé d’accès",
     "help": "Votre organisation exige une clé d’accès pour votre compte, en plus de votre mot de passe. C’est le verrouillage que vous utilisez déjà sur cet appareil : Face ID, empreinte digitale, Windows Hello ou NIP.",
     "setUpHelp": "Vous n’avez pas encore de clé d’accès. Configurez-en une sur cet appareil maintenant; vous l’utiliserez ensuite à chaque connexion.",
@@ -5835,6 +5857,7 @@
     "step1": "1. Inscrivez FlexcityHeadquarters auprès de votre fournisseur",
     "oidcStep1": "Dans le centre d’administration Microsoft Entra, ajoutez une inscription d’application (locataire unique, plateforme Web) avec cette URI de redirection, puis créez un secret client.",
     "samlStep1": "Créez une application d’entreprise (ou application SAML) avec ces valeurs. Envoyez l’adresse courriel comme identifiant de nom ou comme revendication courriel.",
+    "samlPasskey": "Avec SAML, chaque personne confirme aussi avec une clé d’accès FlexcityHeadquarters après la connexion. Avec OpenID Connect et une connexion résistante à l’hameçonnage chez votre fournisseur (clé de sécurité ou Windows Hello), cette étape n’est pas nécessaire.",
     "redirectUri": "URI de redirection",
     "entityId": "Identifiant (ID d’entité)",
     "acsUrl": "URL de réponse (ACS)",

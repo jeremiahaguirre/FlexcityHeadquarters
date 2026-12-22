@@ -10,6 +10,11 @@ describe('email templates', () => {
     for (const t of used) expect(hasEmailTemplate(t), t).toBe(true);
   });
 
+  it('tells an administrator whose passkeys were reset how to get in when single sign-on is off, in both languages', () => {
+    expect(renderEmail('sso_passkeys_removed_relink', 'en-CA', {}).text).toContain('If single sign-on is turned off, sign in with your email and password instead');
+    expect(renderEmail('sso_passkeys_removed_relink', 'fr-CA', {}).text).toContain('Si l’authentification unique est désactivée, connectez-vous plutôt avec votre courriel et votre mot de passe');
+  });
+
   it('renders French for French-speaking staff', () => {
     expect(renderEmail('time_off_decided', 'fr-CA', { status: 'APPROVED' }).subject).toBe('Votre demande de congé a été approuvée');
     expect(renderEmail('time_off_decided', 'en-CA', { status: 'DENIED' }).subject).toBe('Your time-off request was declined');

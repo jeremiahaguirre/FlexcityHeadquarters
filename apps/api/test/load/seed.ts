@@ -19,7 +19,7 @@ const PERIOD = '2026-03-02'; // two weeks of history to pay
 const day = (n: number) => new Date(Date.UTC(2026, 2, 2 + n));
 
 async function city(sub: string, workers: number) {
-  const tenant = await owner.tenant.create({ data: { name: `City of ${sub}`, subdomain: sub, payWeekStartDay: 1 } });
+  const tenant = await owner.tenant.create({ data: { name: `City of ${sub}`, subdomain: sub, payWeekStartDay: 1, passkeysRequired: false } });
   const tid = tenant.id;
   const facilities = await Promise.all([0, 1].map((i) => owner.facility.create({ data: { tenantId: tid, name: `Pool ${i + 1}`, province: 'BC', timezone: 'America/Vancouver', latitude: 49.88, longitude: -119.44 } })));
   const positions = await Promise.all(['Lifeguard', 'Instructor'].map((name) => owner.position.create({ data: { tenantId: tid, name } })));

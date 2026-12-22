@@ -32,6 +32,7 @@ export function MfaDialog() {
   const [wait, setWait] = useState(0);
   const [busy, setBusy] = useState<'passkey' | CodeChannel | 'verify' | 'resend' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const resolver = useRef<((ok: boolean) => void) | null>(null);
   const codeInput = useRef<HTMLInputElement>(null);
   const firstChannel = useRef<HTMLButtonElement>(null);
@@ -46,6 +47,7 @@ export function MfaDialog() {
         new Promise<boolean>((resolve) => {
           resolver.current = resolve;
           setError(null);
+          setNotice(null);
           setHasPasskey(null);
           setOptions(null);
           setStep('start');
@@ -129,7 +131,14 @@ export function MfaDialog() {
     setBusy('verify');
     setError(null);
     try {
-      await verifyCode(value);
+      const r = await verifyCode(value);
+      if (r.passkeyNext && !hasPasskey) {
+        // The code opened a first passkey (every account needs one): go on to it.
+        setOptions({ codes: false, channels: [] });
+        setStep('start');
+        setNotice(t('mfa.nowAddPasskey'));
+        return;
+      }
       finish(true);
     } catch (e) {
       setError(message(e));
@@ -176,6 +185,7 @@ export function MfaDialog() {
       <div className="grid gap-4">
         {loading ? null : step === 'start' ? (
           <>
+            {notice ? <p role="status" className="text-small text-ok">{notice}</p> : null}
             {!supported ? (
               <p className="rounded-xl bg-warn-bg px-4 py-3 text-small text-warn">{t(channels.length ? 'mfa.unsupportedUseCode' : 'mfa.unsupported')}</p>
             ) : !hasPasskey && channels.length ? (
