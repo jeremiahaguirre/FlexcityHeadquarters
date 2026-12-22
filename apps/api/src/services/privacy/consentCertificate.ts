@@ -5,7 +5,11 @@
  */
 import PDFDocument from 'pdfkit';
 import type { ConsentRecord } from '../../generated/prisma/client.js';
+import { drawablePng } from '../../lib/files.js';
 import { type AgreementText, agreementFor, canonicalText, sha256 } from './consent.js';
+
+/** Room for the signature pad on any screen (about 600 × 200 points at three or four pixels each). */
+export const SIGNATURE_MAX_PIXELS = 4_000_000;
 
 export function consentCertificate(r: ConsentRecord, who: { name: string; email: string | null; organization: string }): Promise<Buffer> {
   const doc = new PDFDocument({ size: 'LETTER', margins: { top: 60, bottom: 60, left: 60, right: 60 }, info: { Title: `Signed agreement: ${r.signedName}`, Creator: 'FlexcityHeadquarters' } });
@@ -47,9 +51,10 @@ export function consentCertificate(r: ConsentRecord, who: { name: string; email:
   doc.moveDown(0.3);
   const y = doc.y;
   doc.roundedRect(60, y, 260, 110, 8).strokeColor('#C9D6D4').lineWidth(1).stroke();
-  try {
-    doc.image(Buffer.from(r.signature), 70, y + 8, { fit: [240, 94], align: 'center', valign: 'center' });
-  } catch {
+  // Checked first: an image PDFKit fails on part-way leaves a document that never ends.
+  const signature = Buffer.from(r.signature);
+  if (drawablePng(signature, SIGNATURE_MAX_PIXELS)) doc.image(signature, 70, y + 8, { fit: [240, 94], align: 'center', valign: 'center' });
+  else {
     doc.font('Helvetica').fontSize(9).fillColor(muted).text('(signature image unreadable)', 70, y + 50);
   }
   doc.y = y + 124;

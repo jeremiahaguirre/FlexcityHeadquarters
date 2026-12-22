@@ -1,5 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import { FILE_CSP, sniff, storedName } from '../../src/lib/files.js';
+import { crc32, deflateSync } from 'node:zlib';
+import { FILE_CSP, drawablePng, sniff, storedName } from '../../src/lib/files.js';
+import type { ConsentRecord } from '../../src/generated/prisma/client.js';
+import { consentCertificate } from '../../src/services/privacy/consentCertificate.js';
+
+const chunk = (type: string, data: Buffer) => {
+  const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+  const n = (v: number) => Buffer.from(Uint32Array.of(v).buffer).reverse();
+  return Buffer.concat([n(data.length), body, n(crc32(body))]);
+};
+/** An RGBA PNG that declares this size and holds these bytes of rows (by default, the right ones). */
+const png = (width: number, height: number, { rows = Buffer.alloc(height * (1 + width * 4)), colour = 6, interlace = 0, data = deflateSync(rows) } = {}) => {
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head.set([8, colour, 0, 0, interlace], 8);
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', head), chunk('IDAT', data), chunk('IEND', Buffer.alloc(0))]);
+};
+const DAMAGED: Array<[string, Buffer]> = [
+  ['a header and nothing else', png(2, 2).subarray(0, 40)],
+  ['data that isn’t compressed', png(2, 2, { data: Buffer.alloc(200, 7) })],
+  ['too few rows', png(20, 20, { rows: Buffer.alloc(81) })],
+  ['a row filter that doesn’t exist', png(1, 1, { rows: Buffer.from([9, 0, 0, 0, 0]) })],
+  ['a colour type that doesn’t exist', png(2, 2, { colour: 5 })],
+  ['a palette image without its palette', png(3, 2, { colour: 3, rows: Buffer.alloc(8) })],
+  ['interlaced rows', png(2, 2, { interlace: 1 })],
+  ['20,000 × 20,000 declared in a few hundred bytes', png(20_000, 20_000, { rows: Buffer.alloc(100) })],
+  ['far more data than it declares', png(2, 2, { rows: Buffer.alloc(50_000_000) })],
+];
 
 describe('uploaded files', () => {
   it('accepts only PDF, PNG, JPEG and WebP, by their bytes', () => {
@@ -9,6 +37,19 @@ describe('uploaded files', () => {
     expect(sniff(Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBP')]))).toBe('image/webp');
     for (const bad of ['<html><script>alert(1)</script>', '<svg onload=alert(1)>', 'MZ\x90\x00', 'GIF89a', '#!/bin/sh', 'PK\x03\x04', '']) expect(sniff(Buffer.from(bad, 'latin1'))).toBeNull();
   });
+
+  it('draws only a whole PNG that holds what it declares, within the limit', () => {
+    expect(drawablePng(png(600, 200), 4_000_000)).toBe(true);
+    expect(drawablePng(png(3, 2, { colour: 2, rows: Buffer.alloc(20) }), 100)).toBe(true);
+    expect(drawablePng(png(10, 10), 99)).toBe(false);
+    for (const [why, file] of DAMAGED) expect(drawablePng(file, 4_000_000), why).toBe(false);
+  });
+
+  it.each([['a good signature', png(600, 200)], ...DAMAGED])('a certificate is always finished: %s', async (_why, signature) => {
+    const r = { id: 'x', version: '1', locale: 'en-CA', signedName: 'A', signedAt: new Date(0), textSha256: '', signatureSha256: '', choices: {}, agreement: null, signature } as unknown as ConsentRecord;
+    const pdf = await consentCertificate(r, { name: 'A', email: null, organization: 'B' });
+    expect(pdf.subarray(-6).toString()).toContain('%%EOF');
+  }, 5_000);
 
   it('renames every file to a plain name with the extension of its real type', () => {
     expect(storedName('note.pdf', 'application/pdf')).toBe('note.pdf');
