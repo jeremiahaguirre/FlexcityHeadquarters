@@ -5,6 +5,7 @@ import { consentRequired } from './consent.js';
 import { z } from 'zod';
 import { appUrl, issueAuthToken } from '../auth/authTokens.js';
 import { type AuthContext, accessOf, assertWholeOrganization, authOf, holdsForWholeOrganization, requirePermission, requireRecentAuth } from '../auth/middleware.js';
+import { timeLeft } from '../auth/sessions.js';
 import { hashPassword, revokeOtherSessions, verifyPassword } from '../auth/tokens.js';
 import { forgetSessions } from '../services/people/customRoles.js';
 import { allow } from '../auth/rateLimit.js';
@@ -126,8 +127,7 @@ staffRouter.get(
   '/me/session',
   h(async (req, res) => {
     const s = authOf(req).session;
-    const left = (from: Date, ms: number) => Math.max(0, Math.round((from.getTime() + ms - Date.now()) / 1000));
-    res.json(s ? { idleLeft: left(s.lastActiveAt, s.limits.idleMs), left: left(s.startedAt, s.limits.absoluteMs), idleMinutes: s.limits.idleMs / 60_000 } : null);
+    res.json(s ? timeLeft(s, s.limits) : null);
   }),
 );
 

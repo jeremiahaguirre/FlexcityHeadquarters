@@ -2452,6 +2452,7 @@
     "membersHelp": "Staff HR has marked as union members, and everyone already in this local. HR sets the union member flag on the staff record; it’s what gives a person the Union hub menu item."
   },
   "platform": {
+    "endedReplaced": "You were signed out here because your account signed in on another device. If that wasn’t you, sign in and remove any passkey you don’t know.",
     "home": "FH Dev console home",
     "badge": "Dev console",
     "cities": "Cities",

@@ -31,6 +31,8 @@ describe('Dev console CSRF defence', () => {
   it('the session cookie is HTTP-only, SameSite=Strict and only sent to /api/platform', async () => {
     const login = await request(server).post('/api/platform/auth/login').set('x-fh-platform', '1').send({ email, password: 'right password!' });
     const set = String(login.headers['set-cookie']);
+    // One sign-in at a time (consoleSessions.test.ts): this one is the open one from here on.
+    cookie = set.split(';')[0]!;
     expect(set).toMatch(/HttpOnly/i);
     expect(set).toMatch(/SameSite=Strict/i);
     expect(set).toMatch(/Path=\/api\/platform/i);

@@ -1974,6 +1974,10 @@ model PlatformSession {
   revokedAt DateTime?     @db.Timestamptz(3)
   /// When this session proved a second factor (a passkey). Null = password only.
   mfaAt     DateTime?     @db.Timestamptz(3)
+  /// When the admin last used the console (a tap, a key, a scroll), to within half a minute.
+  lastActiveAt DateTime   @default(now()) @db.Timestamptz(3)
+  /// 'idle', 'absolute' or 'replaced' (EndReason, auth/sessions.ts); null when signed out or ended otherwise.
+  endedReason  String?
 
   @@index([adminId])
 }
@@ -4365,7 +4369,7 @@ model TrustReminder {
 /// The Trust area's own feed: failing tests, reminders, overdue items. Emailed to the owner (or to every manager).
 model TrustAlert {
   id        String    @id @default(uuid()) @db.Uuid
-  /// test_failed | test_recovered | reminder | overdue
+  /// test_failed | test_recovered | reminder | overdue | sign_in
   kind      String
   title     String
   titleFr   String

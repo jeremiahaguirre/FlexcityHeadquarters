@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSignOutCheck } from '@/components/shell/SignOutCheck';
 import { Button } from '@/components/ui/Button';
@@ -19,7 +19,13 @@ import { type Ends, type SessionLeft, endsFrom, timeoutStep } from '@/lib/sessio
  * nothing happens until it is back.
  */
 export function SessionTimeout() {
-  const signOut = useSignOutCheck();
+  const { ask, dialog } = useSignOutCheck();
+  return <TimeoutWarnings left={appLeft} onSignOut={ask}>{dialog}</TimeoutWarnings>;
+}
+const appLeft = () => api<SessionLeft | null>('/api/me/session');
+
+/** The warnings themselves, for the app and for the Dev console. `left` asks the API for the time left, and must not change between renders. */
+export function TimeoutWarnings({ left: timeLeft, onSignOut, children }: { left: () => Promise<SessionLeft | null>; onSignOut: () => void; children?: ReactNode }) {
   const { t, i18n } = useTranslation();
   const [warning, setWarning] = useState<'idle' | 'ending' | null>(null);
   const [seenEnding, setSeenEnding] = useState(false);
@@ -36,7 +42,7 @@ export function SessionTimeout() {
     if (asking.current) return;
     asking.current = true;
     try {
-      const s = await api<SessionLeft | null>('/api/me/session');
+      const s = await timeLeft();
       ends.current = s && endsFrom(s, at);
       const then = ends.current ? timeoutStep(ends.current, Date.now(), lastInput()) : 'none';
       setWarning(then === 'idle' || then === 'ending' ? then : null);
@@ -46,7 +52,7 @@ export function SessionTimeout() {
     } finally {
       asking.current = false;
     }
-  }, []);
+  }, [timeLeft]);
 
   useEffect(() => {
     if (DEMO) return;
@@ -72,7 +78,7 @@ export function SessionTimeout() {
   const left = e ? Math.max(0, Math.ceil((e.idleAt - now) / 1000)) : 0;
   return (
     <>
-      {signOut.dialog}
+      {children}
       <Dialog
         open={warning === 'idle'}
         onClose={stay}
@@ -81,7 +87,7 @@ export function SessionTimeout() {
         description={t('sessionTimeout.idleBody', { time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` })}
         footer={
           <>
-            <Button variant="secondary" onClick={signOut.ask}>{t('sessionTimeout.signOut')}</Button>
+            <Button variant="secondary" onClick={onSignOut}>{t('sessionTimeout.signOut')}</Button>
             <Button onClick={stay}>{t('sessionTimeout.stay')}</Button>
           </>
         }

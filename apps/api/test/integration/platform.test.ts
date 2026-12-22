@@ -81,6 +81,9 @@ describe('Dev console sign-in', () => {
     const c = String(r.headers['set-cookie']).split(';')[0]!;
     await request(server).post('/api/platform/auth/logout').set('x-fh-platform', '1').set('Cookie', c);
     expect((await request(server).get('/api/platform/me').set('x-fh-platform', '1').set('Cookie', c)).status).toBe(401);
+    // One sign-in at a time (consoleSessions.test.ts): that one ended the file's own, so sign in again for the rest.
+    const again = await request(server).post('/api/platform/auth/login').set('x-fh-platform', '1').send({ email: EMAIL, password: 'correct horse battery' });
+    cookie = String(again.headers['set-cookie']).split(';')[0]!;
   });
 });
 

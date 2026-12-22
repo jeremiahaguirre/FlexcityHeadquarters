@@ -2452,6 +2452,7 @@
     "membersHelp": "Le personnel que les RH ont indiqué comme membre du syndicat, et toutes les personnes déjà dans cette section locale. Les RH cochent « membre du syndicat » dans le dossier de la personne; c’est ce qui lui donne le menu Espace syndical."
   },
   "platform": {
+    "endedReplaced": "Votre session s’est fermée ici parce que votre compte s’est connecté sur un autre appareil. Si ce n’était pas vous, connectez-vous et retirez toute clé d’accès inconnue.",
     "home": "Accueil de la console Dev FH",
     "badge": "Console Dev",
     "cities": "Villes",

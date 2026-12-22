@@ -8,20 +8,29 @@
  * - signing in sets `fh_csrf`, a random double-submit token the console's pages
  *   read and echo in `x-fh-csrf`; a request carrying the cookie without the
  *   matching header is refused (platformCsrfProtection, before any body is parsed);
+ * - an administrator's limits (the owner's decision 2, auth/sessions.ts): 15 minutes without use,
+ *   4 hours in all, one sign-in at a time;
  * - organization access tokens are never accepted here, and these sessions are
  *   never accepted by organization routes.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { config } from '../config.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { platformDb } from '../lib/db.js';
 import { HttpError } from '../lib/errors.js';
+import { IDLE_HEADER } from '../lib/unionAccess.js';
+import { ADMIN_LIMITS, idleMsOf, pastLimit, sessionRefusal } from './sessions.js';
 
 export const PLATFORM_COOKIE = 'fh_platform';
 export const PLATFORM_HEADER = 'x-fh-platform';
-const SESSION_MS = 8 * 3_600_000;
+const SESSION_MS = ADMIN_LIMITS.absoluteMs;
+/** The cookies outlast the session, so the answer can still say why it ended. */
+const COOKIE_MS = SESSION_MS + 3_600_000;
+/** How far behind the stored activity may be; it errs on the early side. */
+const TOUCH_MS = 30_000;
 
-export interface PlatformContext { adminId: string; email: string; name: string; signedInAt: Date; sessionId: string; mfa: boolean; mfaAt: Date | null; /** "trust.read", "trust.manage" */ permissions: string[] }
+export interface PlatformContext { adminId: string; email: string; name: string; signedInAt: Date; lastActiveAt: Date; sessionId: string; mfa: boolean; mfaAt: Date | null; /** "trust.read", "trust.manage" */ permissions: string[] }
 
 /**
  * The Dev console needs a passkey as a second factor. Always in production;
@@ -48,7 +57,7 @@ export const platformCookieOpts = () => ({
   secure: config().NODE_ENV === 'production',
   sameSite: 'strict' as const,
   path: '/api/platform',
-  maxAge: SESSION_MS,
+  maxAge: COOKIE_MS,
 });
 
 /**
@@ -76,12 +85,46 @@ export async function endPlatformSessionsOf(adminId: string): Promise<number> {
 /** `mfa`: the sign-in used a passkey, which is a second factor on its own. */
 export async function startPlatformSession(adminId: string, mfa = false): Promise<string> {
   const raw = randomBytes(32).toString('base64url');
-  await platformDb().platformSession.create({ data: { adminId, tokenHash: sha256(raw), expiresAt: new Date(Date.now() + SESSION_MS), mfaAt: mfa ? new Date() : null } });
+  await platformDb().$transaction(async (tx) => {
+    const s = await tx.platformSession.create({ data: { adminId, tokenHash: sha256(raw), expiresAt: new Date(Date.now() + SESSION_MS), mfaAt: mfa ? new Date() : null } });
+    if (mfa || !platformMfaRequired()) await endOthers(tx, adminId, s.id);
+  });
   return raw;
 }
 
+/** The session has given its second factor (again, for a sensitive action). The first time, it takes the account's one place. */
 export async function markPlatformMfa(sessionId: string): Promise<void> {
-  await platformDb().platformSession.update({ where: { id: sessionId }, data: { mfaAt: new Date() } });
+  await platformDb().$transaction(async (tx) => {
+    const { adminId } = await tx.platformSession.findUniqueOrThrow({ where: { id: sessionId }, select: { adminId: true } });
+    await endOthers(tx, adminId, sessionId);
+    const { count } = await tx.platformSession.updateMany({ where: { id: sessionId, revokedAt: null }, data: { mfaAt: new Date() } });
+    // Ended while the passkey was being asked for: it stays ended, and so does nothing to the others (rolled back).
+    if (!count) throw sessionRefusal((await tx.platformSession.findUniqueOrThrow({ where: { id: sessionId } })).endedReason);
+  });
+}
+
+/**
+ * One sign-in at a time: ends the account's others and tells its owner, in the console and by email
+ * (services/trust/reminders.ts sends it). Only once the new one is complete: a password alone ends nothing.
+ * One waiting for its passkey isn't a sign-in yet, and is left alone.
+ */
+async function endOthers(tx: Prisma.TransactionClient, adminId: string, sessionId: string) {
+  // Two sign-ins at once can't both stay.
+  await tx.$queryRaw`SELECT id FROM "PlatformAdmin" WHERE id = ${adminId}::uuid FOR UPDATE`;
+  const open = await tx.platformSession.findMany({ where: { adminId, id: { not: sessionId }, revokedAt: null, expiresAt: { gt: new Date() }, ...(platformMfaRequired() ? { mfaAt: { not: null } } : {}) } });
+  const live = open.filter((o) => !pastLimit({ startedAt: o.createdAt, lastActiveAt: o.lastActiveAt }, ADMIN_LIMITS));
+  if (!live.length) return;
+  await tx.platformSession.updateMany({ where: { id: { in: live.map((o) => o.id) } }, data: { revokedAt: new Date(), endedReason: 'replaced' } });
+  await tx.platformAudit.create({ data: { adminId, action: 'session.replaced', detail: { ended: live.length } } });
+  await tx.trustAlert.create({
+    data: {
+      kind: 'sign_in',
+      ownerId: adminId,
+      link: '/platform/account',
+      title: 'Your account signed in to the Dev console on another device, and the earlier sign-in was ended. Not you? Sign in now and remove any passkey you don’t know',
+      titleFr: 'Votre compte s’est connecté à la console Dev sur un autre appareil, et la session précédente a été fermée. Ce n’était pas vous? Connectez-vous maintenant et retirez toute clé d’accès inconnue',
+    },
+  });
 }
 
 export async function endPlatformSession(raw: string | undefined): Promise<void> {
@@ -96,8 +139,8 @@ export async function endPlatformSession(raw: string | undefined): Promise<void>
  */
 export async function isLivePlatformSession(raw: string | undefined): Promise<boolean> {
   if (!raw) return false;
-  const s = await platformDb().platformSession.findUnique({ where: { tokenHash: sha256(raw) }, select: { revokedAt: true, expiresAt: true, admin: { select: { disabledAt: true } } } });
-  return !!s && !s.revokedAt && s.expiresAt >= new Date() && !s.admin.disabledAt;
+  const s = await platformDb().platformSession.findUnique({ where: { tokenHash: sha256(raw) }, select: { revokedAt: true, expiresAt: true, createdAt: true, lastActiveAt: true, admin: { select: { disabledAt: true } } } });
+  return !!s && !s.revokedAt && s.expiresAt >= new Date() && !s.admin.disabledAt && !pastLimit({ startedAt: s.createdAt, lastActiveAt: s.lastActiveAt }, ADMIN_LIMITS);
 }
 
 /**
@@ -145,8 +188,19 @@ export async function requirePlatformSession(req: Request, _res: Response, next:
     const raw = req.cookies?.[PLATFORM_COOKIE] as string | undefined;
     if (!raw) throw new HttpError(401, 'UNAUTHENTICATED', 'Sign in to the Dev console');
     const s = await platformDb().platformSession.findUnique({ where: { tokenHash: sha256(raw) }, include: { admin: true } });
-    if (!s || s.revokedAt || s.expiresAt < new Date() || s.admin.disabledAt) throw new HttpError(401, 'UNAUTHENTICATED', 'Session expired');
-    req.platform = { adminId: s.admin.id, email: s.admin.email, name: s.admin.name, signedInAt: s.createdAt, sessionId: s.id, mfa: !!s.mfaAt, mfaAt: s.mfaAt, permissions: s.admin.permissions };
+    if (!s || s.admin.disabledAt) throw new HttpError(401, 'UNAUTHENTICATED', 'Session expired');
+    if (s.revokedAt) throw sessionRefusal(s.endedReason);
+    // A session from the version before may name a later end: the limits decide, on every request.
+    const over = pastLimit({ startedAt: s.createdAt, lastActiveAt: s.lastActiveAt }, ADMIN_LIMITS) ?? (s.expiresAt < new Date() ? 'absolute' : null);
+    if (over) {
+      await platformDb().platformSession.updateMany({ where: { id: s.id, revokedAt: null }, data: { revokedAt: new Date(), endedReason: over } });
+      throw sessionRefusal(over);
+    }
+    // Screens refresh by themselves: the page says how long ago the admin last did something.
+    const active = new Date(Date.now() - idleMsOf(req.header(IDLE_HEADER)));
+    const touch = active.getTime() - s.lastActiveAt.getTime() >= TOUCH_MS;
+    if (touch) await platformDb().platformSession.updateMany({ where: { id: s.id, revokedAt: null, lastActiveAt: { lt: active } }, data: { lastActiveAt: active } });
+    req.platform = { adminId: s.admin.id, email: s.admin.email, name: s.admin.name, signedInAt: s.createdAt, lastActiveAt: touch ? active : s.lastActiveAt, sessionId: s.id, mfa: !!s.mfaAt, mfaAt: s.mfaAt, permissions: s.admin.permissions };
     next();
   } catch (e) {
     next(e);

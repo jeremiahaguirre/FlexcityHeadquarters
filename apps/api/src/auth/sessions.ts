@@ -98,6 +98,12 @@ async function clockOf(tenantId: string, id: string, fresh = false): Promise<Clo
   });
 }
 
+/** Seconds left, for the app's warning. */
+export function timeLeft(s: Times, l: SessionLimits) {
+  const left = (from: Date, ms: number) => Math.max(0, Math.round((from.getTime() + ms - Date.now()) / 1000));
+  return { idleLeft: left(s.lastActiveAt, l.idleMs), left: left(s.startedAt, l.absoluteMs), idleMinutes: l.idleMs / 60_000 };
+}
+
 const REFUSED: Record<string, HttpError> = {
   idle: new HttpError(401, 'SESSION_IDLE', 'You were signed out because the app wasn’t used for a while. Sign in again.'),
   absolute: new HttpError(401, 'SESSION_EXPIRED', 'You’ve been signed in for the longest time allowed. Sign in again.'),

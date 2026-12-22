@@ -31,7 +31,12 @@ export default function PlatformLogin() {
   const [canPasskey, setCanPasskey] = useState(false);
   /** After the password: the second factor, with the passkey on file or a new one. */
   const [second, setSecond] = useState<{ hasPasskey: boolean } | null>(null);
-  useEffect(() => setCanPasskey(passkeysSupported()), []);
+  /** Why the last sign-in ended by itself. */
+  const [ended, setEnded] = useState<string | null>(null);
+  useEffect(() => {
+    setCanPasskey(passkeysSupported());
+    setEnded(new URLSearchParams(window.location.search).get("ended"));
+  }, []);
   // Came back mid-sign-in (reload, or a screen asked for the passkey step).
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("step") !== "passkey")
@@ -210,6 +215,18 @@ export default function PlatformLogin() {
             <p className="mt-2 text-body text-muted">
               {t("platform.signInHelp")}
             </p>
+            {ended === "idle" || ended === "limit" || ended === "replaced" ? (
+              <p
+                role="status"
+                className="mt-4 rounded-xl bg-panel px-4 py-3 text-small"
+              >
+                {t(
+                  ended === "replaced"
+                    ? "platform.endedReplaced"
+                    : `login.ended.${ended}`,
+                )}
+              </p>
+            ) : null}
             {DEMO ? (
               <Button
                 className="mt-6"

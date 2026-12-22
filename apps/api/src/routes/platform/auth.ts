@@ -2,6 +2,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { PLATFORM_COOKIE, clearPlatformCookies, endPlatformSession, platformMfaRequired, platformOf, requirePlatformSession, setPlatformCookies, startPlatformSession } from '../../auth/platform.js';
+import { ADMIN_LIMITS, timeLeft } from '../../auth/sessions.js';
 import { allow } from '../../auth/rateLimit.js';
 import { POLICIES, abandonAttempt, accountRule, afterFailure, beginAttempt, failedAttempt, ipBlocked, noteFailure, rememberNetwork, succeededAttempt } from '../../auth/bruteForce.js';
 import { addressKey } from '../../lib/address.js';
@@ -92,6 +93,16 @@ platformAuthRouter.post(
     await endPlatformSession(req.cookies?.[PLATFORM_COOKIE] as string | undefined);
     clearPlatformCookies(res);
     res.status(204).end();
+  }),
+);
+
+/** How long before this sign-in ends by itself, in seconds (GET /api/me/session is the organizations' own). */
+platformAuthRouter.get(
+  '/session',
+  requirePlatformSession,
+  h(async (req, res) => {
+    const p = platformOf(req);
+    res.json(timeLeft({ startedAt: p.signedInAt, lastActiveAt: p.lastActiveAt }, ADMIN_LIMITS));
   }),
 );
 

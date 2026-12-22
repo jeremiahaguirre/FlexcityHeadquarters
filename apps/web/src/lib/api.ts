@@ -43,7 +43,7 @@ export function tenantHeader(): Record<string, string> {
 
 /** This sign-in is over (`detail`: 'idle', 'limit' or 'replaced' when it ended by itself). lib/session.tsx goes to the sign-in page. */
 export const SIGNED_OUT_EVENT = 'fh:signed-out';
-const OVER: Record<string, 'idle' | 'limit' | 'replaced'> = { SESSION_IDLE: 'idle', SESSION_EXPIRED: 'limit', SESSION_REPLACED: 'replaced' };
+export const OVER: Record<string, 'idle' | 'limit' | 'replaced'> = { SESSION_IDLE: 'idle', SESSION_EXPIRED: 'limit', SESSION_REPLACED: 'replaced' };
 function signedOut(code: string | undefined) {
   accessToken = null;
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(SIGNED_OUT_EVENT, { detail: OVER[code ?? ''] ?? null }));

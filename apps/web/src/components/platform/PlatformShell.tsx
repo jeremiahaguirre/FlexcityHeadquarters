@@ -8,7 +8,7 @@ import { CommandMenu, type Destination } from '@/components/shell/CommandMenu';
 import { SchemePicker } from '@/components/shell/SchemePicker';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LiveLogo } from '@/components/LiveLogo';
 import { LogoMark } from '@/components/Logo';
@@ -16,7 +16,9 @@ import { Copyright } from '@/components/Copyright';
 import { AuthLanguageSwitch } from '@/components/shell/AuthLanguageSwitch';
 import { PasskeyPrompt } from '@/components/auth/PasskeyPrompt';
 import { platformAddPasskey } from '@/lib/passkeys';
-import { papi, usePlatformQuery } from '@/lib/platform';
+import { TimeoutWarnings } from '@/components/auth/SessionTimeout';
+import { CONSOLE_OUT_EVENT, papi, usePlatformQuery } from '@/lib/platform';
+import type { SessionLeft } from '@/lib/sessionTimeout';
 
 /** The FH Dev console frame: FH branding only, no organization. */
 export function PlatformShell({ children }: { children: ReactNode }) {
@@ -38,6 +40,8 @@ const NAV = [
 /** Phone tab bar: these four, then More for the rest. */
 const PHONE_MAIN: string[] = ['/platform', '/platform/billing', '/platform/enquiries', '/platform/trust'];
 
+const timeLeft = () => papi<SessionLeft>('/session');
+
 function SignedIn({ children }: { children: ReactNode }) {
   useLogoSeen();
   const { t } = useTranslation();
@@ -47,6 +51,12 @@ function SignedIn({ children }: { children: ReactNode }) {
   const path = pathname.replace(/\/$/, '').replace(/^.*?(\/platform)/, '$1');
   const active = (n: (typeof NAV)[number]) => ('exact' in n && n.exact ? path === n.href || path.startsWith('/platform/city') : path === n.href || path.startsWith(`${n.href}/`));
   const signOut = () => void papi('/auth/logout', { method: 'POST' }).finally(() => router.replace('/platform/login'));
+  // Signed out by the API: the sign-in page says why.
+  useEffect(() => {
+    const over = (e: Event) => router.replace(`/platform/login?ended=${(e as CustomEvent<string>).detail}`);
+    window.addEventListener(CONSOLE_OUT_EVENT, over);
+    return () => window.removeEventListener(CONSOLE_OUT_EVENT, over);
+  }, [router]);
   const destinations: Destination[] = [
     ...NAV.map((n) => ({ href: n.href, label: t(n.key), group: t('platform.badge'), icon: n.icon })),
     ...TRUST_SECTIONS.slice(1).map((s) => ({ href: s.href, label: `${t('trust.nav')} › ${t(`trust.section.${s.key}`)}`, group: t('trust.nav'), icon: ShieldCheck })),
@@ -148,6 +158,7 @@ function SignedIn({ children }: { children: ReactNode }) {
           ))}
         </ul>
       </Dialog>
+      {me.data ? <TimeoutWarnings left={timeLeft} onSignOut={signOut} /> : null}
       <PasskeyPrompt userId={me.data?.id} list={() => papi<unknown[]>('/passkeys')} add={platformAddPasskey} />
     </div>
   );
