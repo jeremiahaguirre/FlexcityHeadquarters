@@ -404,12 +404,12 @@ RSA-SHA256, Windows Hello passkeys are usually RS256, and banks hold RSA PGP key
 
 - passkeys with EdDSA, ES256, ES512, PS256/384/512, RS256/384/512 and RS1 (`apps/api/src/services/auth/passkeys.ts:57-58`);
 - SAML signatures with no restriction of FH's own: the library's RSA-SHA1/256/512 defaults apply (`apps/api/src/services/auth/sso.ts:309-327`);
-- the SSH library's default lists, since FH sets none (`apps/api/src/services/payroll/bankLink.ts:77-88`): they include `ssh-rsa` (SHA-1) host keys, AES-CTR ciphers and `hmac-sha1`.
+- the SSH library's default lists, since FH sets none (`apps/api/src/services/payroll/bankLink.ts:77-88`): they include `ssh-rsa` (SHA-1) host keys, AES-CTR ciphers and `hmac-sha1`. On Node.js 24.7 and later its first key exchange is `mlkem768x25519-sha256` (hybrid post-quantum), used when the bank's server also offers it.
 
 The recommended answer to D-22 keeps RS256, RSA-SHA256 and RSA PGP as listed exceptions and removes
 RS1, SHA-1 SAML signatures, SSH `ssh-rsa` host keys, CTR modes and HMAC-SHA1 (planned, WP-39 and WP-54).
 
-**Post-quantum plan (planned, not started).**
+**Post-quantum plan (planned, not started; the bank connection above already offers a hybrid key exchange, through its library).**
 
 - **Stage 1:** AES-256-GCM for FH's own data, which is in place. The hash floor is open: the
   target's SHA-384 line contradicts its own approval of SHA-256 (D-26). Hybrid post-quantum TLS
@@ -537,7 +537,7 @@ API container is the boundary (target 15.2.5: gap).
 | :--- | :--- | :--- |
 | `@node-saml/node-saml` 5.2.0 | Parses and checks XML signatures from city IdPs | `apps/api/src/services/auth/sso.ts:309-357` |
 | `openpgp` 6.3.2 | Parses keys a city pastes in | `apps/api/src/services/payroll/bankLink.ts:51,63` |
-| `ssh2` 1.17.0 | Talks to bank servers | `apps/api/src/services/payroll/bankLink.ts:77-88` |
+| `ssh2` 2.0.0 | Talks to bank servers | `apps/api/src/services/payroll/bankLink.ts:77-88` |
 | `pdfkit` | Decodes an uploaded PNG signature into a PDF | `apps/api/src/services/privacy/consentCertificate.ts`, `apps/api/src/services/privacy/recordsPdf.ts`, `apps/api/src/services/trust/exports.ts` |
 | `jose`, `@simplewebauthn/server` | Token and passkey verification | `apps/api/src/auth/tokens.ts`, `apps/api/src/services/auth/passkeys.ts` |
 | `web-push`, `fflate` | Push encryption; ZIP output | `apps/api/src/services/notifications/push.ts`; `apps/api/src/services/platform/cityExport.ts`, `apps/api/src/services/trust/exports.ts` |
