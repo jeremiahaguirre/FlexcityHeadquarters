@@ -15,21 +15,34 @@ import pg from 'pg';
 const [cmd, ...args] = process.argv.slice(2);
 const c = new pg.Client({ connectionString: process.env.DATABASE_URL });
 
-/**
- * The staff member with this email in the local's organization. What decides whether they manage staff
- * is locked until the end: the organization's role settings, their own row, and its custom roles
- * (giving someone a role needs that role's row too). A change to any of it being saved right now is
- * waited for, and one that comes after sees (and suspends) what this command did. The order (the
- * organization, the person, the roles) is the one the app's own changes take them in.
- */
-async function staffIn(localId, email) {
+/** The local's organization. */
+async function tenantOf(localId) {
   const l = await c.query('SELECT tenant_id FROM union_hub.local WHERE id = $1', [localId]);
   if (!l.rowCount) throw new Error('Unknown local');
-  await c.query('SELECT 1 FROM "Tenant" WHERE id = $1 FOR SHARE', [l.rows[0].tenant_id]);
-  const u = await c.query('SELECT id FROM "User" WHERE "tenantId" = $1 AND email = $2 FOR UPDATE', [l.rows[0].tenant_id, String(email).toLowerCase()]);
+  return l.rows[0].tenant_id;
+}
+
+/** The staff member with this email in that organization. */
+async function staffIn(tenantId, email, lock = '') {
+  const u = await c.query(`SELECT id FROM "User" WHERE "tenantId" = $1 AND email = $2 ${lock}`, [tenantId, String(email).toLowerCase()]);
   if (!u.rowCount) throw new Error('No staff member with that email in this organization');
-  await c.query('SELECT 1 FROM "CustomRole" WHERE "tenantId" = $1 ORDER BY id FOR UPDATE', [l.rows[0].tenant_id]);
   return u.rows[0].id;
+}
+
+/**
+ * The same, with what decides whether they manage staff locked until the end: the organization's role
+ * settings, their own row (a role, department or custom role being given takes it too), and the custom
+ * roles they hold, whose permissions may be changing. A change to any of it being saved right now is
+ * waited for, and one that comes after sees (and suspends) what this command did. The order (the
+ * organization, the person, the roles) is the one the app's own changes take them in, and the roles are
+ * shared, so giving them to other people, as a staff import does, neither waits for this nor holds it up.
+ */
+async function lockedStaffIn(localId, email) {
+  const tenantId = await tenantOf(localId);
+  await c.query('SELECT 1 FROM "Tenant" WHERE id = $1 FOR SHARE', [tenantId]);
+  const id = await staffIn(tenantId, email, 'FOR UPDATE');
+  await c.query('SELECT 1 FROM "CustomRole" WHERE id IN (SELECT "customRoleId" FROM "UserCustomRole" WHERE "userId" = $1) ORDER BY id FOR SHARE', [id]);
+  return id;
 }
 const log = (localId, userId, action) => c.query('INSERT INTO union_hub.access_log (local_id, user_id, action) VALUES ($1, $2, $3)', [localId, userId, action]);
 
@@ -45,7 +58,7 @@ async function run() {
   }
   const [localId, email] = args;
   if (cmd === 'add-steward') {
-    const id = await staffIn(localId, email);
+    const id = await lockedStaffIn(localId, email);
     const before = await c.query('SELECT suspended_at FROM union_hub.member_access WHERE local_id = $1 AND user_id = $2 FOR UPDATE', [localId, id]);
     // "Doesn't manage staff" is part of the write itself, not a check before it.
     const r = await c.query(
@@ -58,7 +71,7 @@ async function run() {
     return `${email} is now a steward of ${localId}`;
   }
   if (cmd === 'reinstate') {
-    const id = await staffIn(localId, email);
+    const id = await lockedStaffIn(localId, email);
     const r = await c.query(
       `UPDATE union_hub.member_access SET suspended_at = NULL, suspended_reason = NULL
         WHERE local_id = $1 AND user_id = $2 AND suspended_at IS NOT NULL AND NOT union_hub.manages_staff_any(user_id)`,
@@ -72,8 +85,9 @@ async function run() {
     return `${email} is reinstated in ${localId}`;
   }
   if (cmd === 'remove-member') {
-    // For when no steward can (the last steward left): stewards remove members in the app.
-    const id = await staffIn(localId, email);
+    // For when no steward can (the last steward left): stewards remove members in the app. Whether they
+    // manage staff doesn't matter here, so nothing of the employer's is locked.
+    const id = await staffIn(await tenantOf(localId), email);
     const r = await c.query('DELETE FROM union_hub.member_access WHERE local_id = $1 AND user_id = $2', [localId, id]);
     if (!r.rowCount) throw new Error(`${email} is not a member of ${localId}`);
     await log(localId, id, 'removedByOperator');

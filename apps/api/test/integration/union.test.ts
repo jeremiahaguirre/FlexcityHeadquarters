@@ -9,6 +9,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { signAccessToken } from '../../src/auth/tokens.js';
 import { closeUnionHub } from '../../src/routes/union.js';
+import type { Tx } from '../../src/lib/db.js';
+import { setUserCustomRoles } from '../../src/services/people/customRoles.js';
 import { forgetFeatures } from '../../src/services/platform/features.js';
 import { UnionHub } from '../../src/services/union/unionHub.js';
 import type { KeyProvider } from '../../src/services/crypto/envelope.js';
@@ -392,6 +394,22 @@ describe('members who come to manage staff are suspended (SEC-23, the owner’s 
     new Promise<string>((resolve) => {
       execFile(process.execPath, ['scripts/union-admin.mjs', ...args], { env: process.env }, (e, out, err) => resolve(e ? `refused: ${/^(?:\w*Error|error): (.*)/m.exec(err)?.[1] ?? err}` : out));
     });
+  /** Starts something and returns once it is done, or once this many connections wait for a lock (it is held up). */
+  const untilWaiting = async <T>(start: () => Promise<T>, waits = 1) => {
+    const state = { done: false, result: start() };
+    void state.result.finally(() => (state.done = true)).catch(() => undefined);
+    const waiting = async () => (await q(`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).length;
+    while (!state.done && (await waiting()) < waits) await new Promise((r) => setTimeout(r, 50));
+    return state;
+  };
+  /** A member who came to manage staff, and no longer does: suspended until a steward or the operator reinstates them. */
+  const suspended = async (first: string, l: string) => {
+    const p = await staffer(first);
+    expect((await call(steward).post(members(l), { userId: p.id })).status).toBe(204);
+    for (const role of ['AQUATIC_SUPERVISOR', 'STAFF'] as const) await owner.user.update({ where: { id: p.id }, data: { roles: [role] } });
+    expect(await suspendedAt(l, p.id)).not.toBeNull();
+    return p;
+  };
 
   it('add-steward refuses someone who manages staff; once they don’t, it reinstates them as a steward and logs it (review of #170)', async () => {
     const l = await newLocal('Local 921');
@@ -469,33 +487,85 @@ describe('members who come to manage staff are suspended (SEC-23, the owner’s 
     expect((await call(steward).post(members(l), { userId: p.id })).status).toBe(204);
     await owner.user.update({ where: { id: p.id }, data: { roles: ['AQUATIC_SUPERVISOR'] } });
     await owner.user.update({ where: { id: p.id }, data: { roles: ['FRONT_DESK'] } });
-    const changes: Array<[string, string, unknown[], () => Promise<unknown>]> = [
-      ['setting', `UPDATE "Tenant" SET "roleOverrides" = '{"FRONT_DESK":{"grant":["schedule.write"],"revoke":[],"hideMenu":[]}}' WHERE id = $1`, [t.tenant.id], () => setOverrides({})],
-      ['permissions', `UPDATE "CustomRole" SET permissions = '{schedule.write}' WHERE id = $1`, [held.id], () => owner.customRole.update({ where: { id: held.id }, data: { permissions: ['logbook.write'] } })],
-      ['given', `INSERT INTO "UserCustomRole" ("tenantId", "userId", "customRoleId") VALUES ($1, $2, $3)`, [t.tenant.id, p.id, given.id], () => owner.userCustomRole.deleteMany({ where: { customRoleId: given.id } })],
+    const changes: Array<[string, (tx: Tx) => Promise<unknown>, () => Promise<unknown>]> = [
+      ['setting', (tx) => tx.tenant.update({ where: { id: t.tenant.id }, data: { roleOverrides: { FRONT_DESK: { grant: ['schedule.write'], revoke: [], hideMenu: [] } } } }), () => setOverrides({})],
+      ['permissions', (tx) => tx.customRole.update({ where: { id: held.id }, data: { permissions: ['schedule.write'] } }), () => owner.customRole.update({ where: { id: held.id }, data: { permissions: ['logbook.write'] } })],
+      ['given', (tx) => setUserCustomRoles(tx, t.tenant.id, p.id, [held.id, given.id]), () => owner.userCustomRole.deleteMany({ where: { customRoleId: given.id } })],
     ];
-    for (const [what, sql, params, undo] of changes) {
+    for (const [what, save, undo] of changes) {
       for (const cmd of ['reinstate', 'add-steward']) {
-        const employer = new pg.Client({ connectionString: process.env.DATABASE_URL });
-        await employer.connect();
+        let said: Promise<string> | undefined;
         try {
-          await employer.query('BEGIN');
-          await employer.query(sql, params);
-          let done = false;
-          const said = operator(cmd, l, 'settingrace@xi.test').finally(() => (done = true));
-          const waiting = async () => (await q(`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).length > 0;
-          while (!done && !(await waiting())) await new Promise((r) => setTimeout(r, 50));
-          await employer.query('COMMIT');
+          await owner.$transaction(async (tx) => {
+            await save(tx);
+            said = (await untilWaiting(() => operator(cmd, l, 'settingrace@xi.test'))).result;
+          }, { timeout: 15_000 });
           expect([what, cmd, await said]).toEqual([what, cmd, expect.stringMatching(/^refused: .*manages staff/)]);
           expect(await suspendedAt(l, p.id)).not.toBeNull();
         } finally {
-          await employer.end();
           await undo();
         }
       }
     }
     // Once none of it stands, the way back in is open.
     expect(await operator('reinstate', l, 'settingrace@xi.test')).toContain('is reinstated');
+  });
+
+  it('a custom role created and given while the operator’s reinstatement is being saved waits for it, then suspends them again (review of #194)', async () => {
+    const l = await newLocal('Local 925');
+    const p = await suspended('Newrole', l);
+    const boss = await signAccessToken({ sub: (await owner.user.findFirstOrThrow({ where: { email: 'hr@xi.test' } })).id, tid: t.tenant.id, roles: ['HR_ADMIN'], aat: Math.floor(Date.now() / 1000), mfa: true, pk: true });
+    const give = async () => {
+      const role = await owner.customRole.create({ data: { tenantId: t.tenant.id, name: 'Made just now', permissions: ['schedule.write'] } });
+      return request(server).put(`/api/users/${p.id}/roles`).set('x-tenant-subdomain', SUB).auth(boss, { type: 'bearer' }).send({ customRoleIds: [role.id] });
+    };
+    let said: Promise<string> | undefined;
+    let given: ReturnType<typeof give> | undefined;
+    // The membership held here stops the script at its write, after it has locked the person.
+    await owner.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM union_hub.member_access WHERE user_id = ${p.id}::uuid FOR UPDATE`;
+      said = (await untilWaiting(() => operator('reinstate', l, 'newrole@xi.test'))).result;
+      const second = await untilWaiting(give, 2);
+      expect(second.done).toBe(false);
+      given = second.result;
+    }, { timeout: 15_000 });
+    expect(await said).toContain('is reinstated');
+    expect((await given!).status).toBe(200);
+    expect(await suspendedAt(l, p.id)).not.toBeNull();
+  });
+
+  it('a staff import giving out roles in any order isn’t stopped by the operator script (review of #194)', async () => {
+    const l = await newLocal('Local 926');
+    const p = await suspended('Importrace', l);
+    const roles = [];
+    for (const name of ['Import one', 'Import two']) roles.push(await owner.customRole.create({ data: { tenantId: t.tenant.id, name, permissions: ['logbook.write'] } }));
+    const [low, high] = roles.map((r) => r.id).sort() as [string, string];
+    await owner.userCustomRole.createMany({ data: [low, high].map((customRoleId) => ({ tenantId: t.tenant.id, userId: p.id, customRoleId })) });
+    const [one, two] = [await staffer('Importedone'), await staffer('Importedtwo')];
+    for (const cmd of ['reinstate', 'add-steward']) {
+      // As the import gives them: person by person, in one transaction, in the file's order.
+      await owner.$transaction(async (tx) => {
+        await setUserCustomRoles(tx, t.tenant.id, one.id, [high]);
+        const script = await untilWaiting(() => operator(cmd, l, 'importrace@xi.test'));
+        await setUserCustomRoles(tx, t.tenant.id, two.id, [low]);
+        expect([cmd, script.done, await script.result]).toEqual([cmd, true, expect.stringMatching(/is reinstated|is now a steward/)]);
+      }, { timeout: 15_000 });
+    }
+    expect(await owner.userCustomRole.count({ where: { userId: { in: [one.id, two.id] } } })).toBe(2);
+  });
+
+  it('removing a member doesn’t wait for the organization’s settings, the person’s record or roles (review of #194)', async () => {
+    const l = await newLocal('Local 927');
+    const p = await suspended('Removerace', l);
+    const role = await owner.customRole.create({ data: { tenantId: t.tenant.id, name: 'Remove race', permissions: ['logbook.write'] } });
+    await owner.$transaction(async (tx) => {
+      await tx.tenant.update({ where: { id: t.tenant.id }, data: { name: t.tenant.name } });
+      await tx.user.update({ where: { id: p.id }, data: { firstName: 'Changing' } });
+      await setUserCustomRoles(tx, t.tenant.id, p.id, [role.id]);
+      const script = await untilWaiting(() => operator('remove-member', l, 'removerace@xi.test'));
+      expect(script.done).toBe(true);
+      expect(await script.result).toContain('is no longer a member');
+    }, { timeout: 15_000 });
   });
 
   it('the operator can reinstate a suspended steward who no longer manages staff, and it is logged', async () => {

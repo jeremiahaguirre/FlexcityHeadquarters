@@ -239,8 +239,13 @@ export async function listCustomRoles(tx: Tx) {
 /**
  * Replaces a person's custom roles; ids must be this organization's roles (row-level security hides others).
  * A manager only adds or removes roles they could grant; others the person holds are kept.
+ *
+ * The person's row is locked first: UserCustomRole doesn't refer to it, so nothing else would hold off
+ * what depends on their roles meanwhile (a second change of them, or the operator lifting their Union
+ * Hub suspension, scripts/union-admin.mjs). The person before the roles, as in a change of their record.
  */
 export async function setUserCustomRoles(tx: Tx, tenantId: string, userId: string, ids: string[], actor: RoleActor | null = null) {
+  await tx.$queryRaw`SELECT 1 FROM "User" WHERE id = ${userId}::uuid FOR NO KEY UPDATE`;
   const unique = [...new Set(ids)];
   const wanted = await tx.customRole.findMany({ where: { id: { in: unique } } });
   if (wanted.length !== unique.length) throw new HttpError(400, 'UNKNOWN_ROLE', 'Unknown role.');
