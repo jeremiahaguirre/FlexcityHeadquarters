@@ -50,7 +50,7 @@ export function StatementView({ s }: { s: Statement }) {
         <div><dt className="text-caption text-muted">{t('payroll.paidTo')}</dt><dd>{s.deposit ? t('payroll.depositTo', { account: s.deposit }) : t('payroll.byCheque')}</dd></div>
       </dl>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[22rem] tabular-nums">
+        <table className="w-full min-w-88 tabular-nums">
           <thead className="text-left text-caption text-muted">
             <tr><th className="py-1.5 font-semibold">{t('payroll.earnings')}</th><th className="py-1.5 text-right font-semibold">{t('payroll.hours')}</th><th className="py-1.5 text-right font-semibold">{t('payroll.rate')}</th><th className="py-1.5 text-right font-semibold">{t('payroll.amount')}</th></tr>
           </thead>
@@ -68,7 +68,7 @@ export function StatementView({ s }: { s: Statement }) {
         </table>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[22rem] tabular-nums">
+        <table className="w-full min-w-88 tabular-nums">
           <thead className="text-left text-caption text-muted">
             <tr><th className="py-1.5 font-semibold">{t('payroll.deductions')}</th><th className="py-1.5 text-right font-semibold">{t('payroll.thisPay')}</th><th className="py-1.5 text-right font-semibold">{t('payroll.yearToDate')}</th></tr>
           </thead>

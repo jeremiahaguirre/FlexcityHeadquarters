@@ -175,7 +175,7 @@ export default function WinterPage() {
               <p className="text-small text-muted">{t('winter.noRecords')}</p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[44rem] text-small">
+                <table className="w-full min-w-176 text-small">
                   <thead className="text-left text-caption text-muted"><tr>{['route', 'person', 'when', 'conditions', 'actions', 'material'].map((k) => <th key={k} className="py-2 pr-3 font-semibold">{t(`winter.col.${k}`)}</th>)}</tr></thead>
                   <tbody className="divide-y divide-line">
                     {records.data.map((r) => (

@@ -18,7 +18,7 @@ test.describe('unsupported-browser notice', () => {
       await expect(page.locator(notice)).toBeHidden();
       await expect(page.getByText('Please update your browser')).toBeHidden();
     }
-    // The three features the check looks for are really there in this browser.
+    // The four features the check looks for are really there in this browser.
     expect(
       await page.evaluate(() => {
         let lookbehind = true;
@@ -27,9 +27,9 @@ test.describe('unsupported-browser notice', () => {
         } catch {
           lookbehind = false;
         }
-        return [lookbehind, CSS.supports('width', 'calc(1px * sin(1rad))'), CSS.supports('container-type', 'inline-size')];
+        return [lookbehind, CSS.supports('width', 'calc(1px * sin(1rad))'), CSS.supports('container-type', 'inline-size'), 'CSSPropertyRule' in window];
       }),
-    ).toEqual([true, true, true]);
+    ).toEqual([true, true, true, true]);
     await signInAs(page, 'STAFF');
     await expect(page.locator(notice)).toBeHidden();
     expect(errors).toEqual([]);
@@ -44,8 +44,8 @@ test.describe('unsupported-browser notice', () => {
     await expect(page.locator(notice)).toBeVisible();
     await expect(page.getByRole('heading', { level: 1, name: 'Please update your browser' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: 'Veuillez mettre à jour votre navigateur' })).toBeVisible();
-    await expect(page.locator(`${notice} [lang="en-CA"]`)).toContainText('Chrome, Edge or Firefox 111 or newer, or Safari 16.4 or newer');
-    await expect(page.locator(`${notice} [lang="fr-CA"]`)).toContainText('Chrome, Edge ou Firefox 111 ou plus récent, ou Safari 16.4 ou plus récent');
+    await expect(page.locator(`${notice} [lang="en-CA"]`)).toContainText('Chrome or Edge 111 or newer, Firefox 128 or newer, or Safari 16.4 or newer');
+    await expect(page.locator(`${notice} [lang="fr-CA"]`)).toContainText('Chrome ou Edge 111 ou plus récent, Firefox 128 ou plus récent, ou Safari 16.4 ou plus récent');
     await expect(page.locator(`${notice} .fh-ob-update`).first()).toBeVisible();
     await expect(page.locator(`${notice} .fh-ob-kiosk`).first()).toBeHidden();
     // The frozen page underneath is gone.

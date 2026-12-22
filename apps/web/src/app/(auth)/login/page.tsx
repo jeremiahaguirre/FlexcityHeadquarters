@@ -119,7 +119,7 @@ function LoginForm() {
         <div className="mt-6 grid gap-2">
           <p className="text-small font-semibold">{t('demo.pick')}</p>
           {DEMO_ACCOUNTS.map((a) => (
-            <Button key={a} variant="secondary" block disabled={busy} onClick={() => void signIn(a, DEMO_PASSWORD)} className="justify-start">
+            <Button key={a} variant="secondary" block disabled={busy} onClick={() => void signIn(a, DEMO_PASSWORD)}>
               {t(`roles.${DEMO_ROLES[a]}`)}
             </Button>
           ))}

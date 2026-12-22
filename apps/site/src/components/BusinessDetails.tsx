@@ -23,7 +23,7 @@ export function BusinessDetails({ lang, className }: { lang: Lang; className?: s
         {rows.map(([k, v]) => (
           <div key={k} className="grid gap-x-3 sm:grid-cols-[11rem_1fr]">
             <dt className="text-muted">{k}</dt>
-            <dd className="min-w-0 text-ink [overflow-wrap:anywhere]">{v}</dd>
+            <dd className="min-w-0 text-ink wrap-anywhere">{v}</dd>
           </div>
         ))}
       </dl>

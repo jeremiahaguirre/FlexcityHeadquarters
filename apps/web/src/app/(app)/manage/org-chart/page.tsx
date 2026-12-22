@@ -137,7 +137,7 @@ function Branch({ node, depth, isOpen, onToggle, label }: { node: OrgNode; depth
         <PersonCard person={node.person} label={label} team={node.size} />
       </div>
       {hasTeam && open ? (
-        <ul id={id} className="ml-[1.375rem] grid gap-1 border-l border-line pl-1 sm:pl-3">
+        <ul id={id} className="ml-5.5 grid gap-1 border-l border-line pl-1 sm:pl-3">
           {node.children.map((c) => (
             <Branch key={c.person.id} node={c} depth={depth + 1} isOpen={isOpen} onToggle={onToggle} label={label} />
           ))}

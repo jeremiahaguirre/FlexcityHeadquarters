@@ -173,7 +173,7 @@ export default function BillingPage() {
                 <EmptyState icon={FileText} title={t('billingPage.noInvoices')}>{t('billingPage.noInvoicesHelp')}</EmptyState>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[40rem] text-small">
+                  <table className="w-full min-w-160 text-small">
                     <thead className="text-left text-caption text-muted">
                       <tr>
                         <th className="py-2 pr-3 font-semibold">{t('billingPage.number')}</th>

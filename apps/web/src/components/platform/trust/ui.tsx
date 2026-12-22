@@ -40,7 +40,7 @@ export function TrustTabs() {
   // on one line that scrolls sideways when it doesn't fit (never wraps).
   return (
     <nav aria-label={t('trust.nav')} className="mb-6">
-      <div ref={ref} className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-xl bg-surface p-1 [scrollbar-width:none]">
+      <div ref={ref} className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-xl bg-surface p-1 scrollbar-none">
         {TRUST_SECTIONS.map((s) => {
           const on = 'exact' in s && s.exact ? path === s.href : path === s.href || path.startsWith(`${s.href}/`);
           return (
@@ -105,7 +105,7 @@ export function DataTable<T>({ rows, columns, filters = [], rowKey, onOpen, init
           <Input id={searchId} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('trust.table.search')} className="h-11 pl-9" />
         </div>
         {filters.map((f) => (
-          <div key={f.key} className="w-[calc(50%-0.25rem)] sm:w-auto sm:min-w-[11rem]">
+          <div key={f.key} className="w-[calc(50%-0.25rem)] sm:w-auto sm:min-w-44">
             <Select aria-label={f.label} value={sel[f.key] ?? ''} onChange={(e) => setSel({ ...sel, [f.key]: e.target.value })} className="h-11">
               <option value="">{f.label}{colon(i18n.language)}{t('trust.table.all')}</option>
               {f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -166,7 +166,7 @@ export function DataTable<T>({ rows, columns, filters = [], rowKey, onOpen, init
                     {columns.slice(1).filter((c) => !c.wide).map((c) => (
                       <div key={c.key} className="min-w-0">
                         <dt className="text-caption text-muted">{c.label}</dt>
-                        <dd className="min-w-0 break-words">{c.render ? c.render(r) : String(c.value(r) ?? '—')}</dd>
+                        <dd className="min-w-0 wrap-break-word">{c.render ? c.render(r) : String(c.value(r) ?? '—')}</dd>
                       </div>
                     ))}
                   </dl>
@@ -197,13 +197,13 @@ export function Drawer({ open, onClose, title, subtitle, children, footer }: { o
       aria-labelledby={`${id}-t`}
       onClose={onClose}
       onClick={(e) => e.target === ref.current && onClose()}
-      className="fh-dialog m-0 mt-auto max-h-[92dvh] w-full max-w-none overflow-y-auto rounded-t-3xl border border-line bg-panel p-0 text-ink shadow-lift backdrop:bg-overlay/50 sm:ml-auto sm:mr-0 sm:mt-0 sm:h-dvh sm:max-h-none sm:w-[34rem] sm:rounded-none sm:rounded-l-3xl"
+      className="fh-dialog m-0 mt-auto max-h-[92dvh] w-full max-w-none overflow-y-auto rounded-t-3xl border border-line bg-panel p-0 text-ink shadow-lift backdrop:bg-overlay/50 sm:ml-auto sm:mr-0 sm:mt-0 sm:h-dvh sm:max-h-none sm:w-136 sm:rounded-none sm:rounded-l-3xl"
     >
       {open ? (
         <div className="flex min-h-full flex-col">
           <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-line bg-panel px-5 py-4">
             <div className="min-w-0">
-              <h2 id={`${id}-t`} className="text-heading [overflow-wrap:anywhere]">{title}</h2>
+              <h2 id={`${id}-t`} className="text-heading wrap-anywhere">{title}</h2>
               {subtitle ? <div className="mt-1 text-small text-muted">{subtitle}</div> : null}
             </div>
             <button type="button" onClick={onClose} aria-label={t('common.close', { defaultValue: 'Close' })} className="-mr-2 grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted hover:bg-surface hover:text-ink">
@@ -224,7 +224,7 @@ export function Facts({ items }: { items: Array<[ReactNode, ReactNode]> }) {
       {items.map(([k, v], i) => (
         <div key={i} className="min-w-0">
           <dt className="text-caption text-muted">{k}</dt>
-          <dd className="mt-0.5 break-words">{v ?? '—'}</dd>
+          <dd className="mt-0.5 wrap-break-word">{v ?? '—'}</dd>
         </div>
       ))}
     </dl>

@@ -53,12 +53,12 @@ function City() {
       </Link>
       <header className="flex flex-wrap items-center gap-4">
         {c.organization.logoUrl ? (
-          <div className="grid h-14 place-items-center rounded-xl bg-panel px-3 shadow-sm">
+          <div className="grid h-14 place-items-center rounded-xl bg-panel px-3 shadow-xs">
             <CityBrand org={c.organization} size="md" />
           </div>
         ) : null}
-        <div className="min-w-[14rem] flex-1">
-          <h1 className="text-title [text-wrap:balance]">{c.organization.name}</h1>
+        <div className="min-w-56 flex-1">
+          <h1 className="text-title text-balance">{c.organization.name}</h1>
           <p className="text-body text-muted">
             {t('platform.staffCount', { count: c.staff })} · {t('platform.facilityCount', { count: c.facilities.length })} · {t('platform.positionCount', { count: c.positions.length })}
           </p>

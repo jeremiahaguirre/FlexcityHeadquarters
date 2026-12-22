@@ -64,7 +64,7 @@ export function FeaturesPanel({ id, city, reload }: PanelProps) {
                         onClick={() => void toggle(k, !on)}
                         className={`relative mt-1 h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-60 ${on ? 'bg-brand' : 'bg-line'}`}
                       >
-                        <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-[left] ${on ? 'left-6' : 'left-1'}`} />
+                        <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow-sm transition-[left] ${on ? 'left-6' : 'left-1'}`} />
                       </button>
                     </li>
                   );

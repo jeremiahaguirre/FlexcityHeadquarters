@@ -38,7 +38,7 @@ export function InvoiceList({ invoices, showOrg = true }: { invoices: InvoiceRow
       ))}
     </ul>
     <div className="-mx-5 hidden overflow-x-auto md:block">
-      <table className="w-full min-w-[44rem] text-small">
+      <table className="w-full min-w-176 text-small">
         <thead>
           <tr className="text-left text-caption font-semibold text-muted">
             <th className="whitespace-nowrap px-5 py-2 font-semibold">{t('billing.invoice')}</th>

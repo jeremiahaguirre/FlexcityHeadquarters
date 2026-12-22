@@ -241,7 +241,7 @@ const chip = (on: boolean) => cn('min-h-[44px] rounded-full border px-3 text-sma
 function Kpi({ href, label, value, series, bad, extra }: { href: string; label: string; value: number; series: number[]; bad?: boolean; extra?: string }) {
   const alarm = bad && value > 0;
   return (
-    <Link href={href} className="group block rounded-xl2 focus-visible:outline-none">
+    <Link href={href} className="group block rounded-xl2 focus-visible:outline-hidden">
       <StatTile label={label} value={value} tone={alarm ? 'danger' : undefined} className="flex h-full flex-col group-hover:border-ink/30 group-focus-visible:ring-2 group-focus-visible:ring-brand">
         <div className="mt-2"><Sparkline values={series} tone={alarm ? 'danger' : 'brand'} /></div>
         {extra ? <p className="mt-1 text-caption font-semibold text-danger">{extra}</p> : null}

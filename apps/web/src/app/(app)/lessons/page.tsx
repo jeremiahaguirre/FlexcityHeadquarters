@@ -163,7 +163,7 @@ export default function LessonsPage() {
                               aria-checked={current === st}
                               onClick={() => void mark(s.sessionDate, r.enrollmentId, st)}
                               className={cn(
-                                'flex h-11 min-w-[2.75rem] items-center justify-center gap-1.5 rounded-xl border px-3 text-small font-semibold transition-colors',
+                                'flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl border px-3 text-small font-semibold transition-colors',
                                 current === st ? tone : 'border-line bg-panel text-muted hover:bg-surface',
                               )}
                             >

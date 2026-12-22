@@ -81,8 +81,8 @@ function Part({ n, title, hint, children, aside }: { n: number; title: string; h
 
 function Switch({ on, onChange, label }: { on: boolean; onChange: () => void; label: string }) {
   return (
-    <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={onChange} className={cn('inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand', on ? 'bg-brand' : 'bg-line')}>
-      <span className={cn('h-5 w-5 rounded-full bg-panel shadow transition-transform', on && 'translate-x-5')} />
+    <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={onChange} className={cn('inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand', on ? 'bg-brand' : 'bg-line')}>
+      <span className={cn('h-5 w-5 rounded-full bg-panel shadow-sm transition-transform', on && 'translate-x-5')} />
     </button>
   );
 }
@@ -560,7 +560,7 @@ function AccountEditor({ id, city, d, invoices, reload }: { id: string; city: Pa
             <Field label={t('billing.internalNotes')} hint={t('billing.internalNotesHint')}>{(fp) => <Textarea {...fp} name="notes" defaultValue={a?.notes ?? ''} />}</Field>
             </Part>
 
-            <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 -mx-5 -mb-5 flex md:bottom-0 flex-wrap items-center justify-between gap-3 rounded-b-xl2 border-t border-line bg-panel/95 px-5 py-3 backdrop-blur">
+            <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 -mx-5 -mb-5 flex md:bottom-0 flex-wrap items-center justify-between gap-3 rounded-b-xl2 border-t border-line bg-panel/95 px-5 py-3 backdrop-blur-sm">
               <div className="text-small">
                 <span className="text-muted">{t('billing.liveEstimate')}</span>{' '}
                 <span className="text-body-strong tabular-nums">{money(fixedAfter + overageCents)}</span>

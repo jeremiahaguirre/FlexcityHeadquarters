@@ -50,7 +50,7 @@ export function ScheduleMock({ m, className }: { m: M; className?: string }) {
               ) : c ? (
                 <span key={i} style={{ ['--d' as string]: d++ }} className={cn('pop grid h-7 place-items-center rounded-md sm:h-8', c[1])}>{c[0]}</span>
               ) : (
-                <span key={i} className="h-7 rounded-md bg-white/[0.05] sm:h-8" />
+                <span key={i} className="h-7 rounded-md bg-white/5 sm:h-8" />
               ),
             )}
           </div>
@@ -127,7 +127,7 @@ export function LoneMock({ m, className }: { m: M; className?: string }) {
         </span>
       </div>
       <div className="mt-3 flex items-center gap-3.5">
-        <span className="relative grid h-[4.5rem] w-[4.5rem] shrink-0 place-items-center">
+        <span className="relative grid h-18 w-18 shrink-0 place-items-center">
           <svg viewBox="0 0 40 40" className="absolute inset-0 h-full w-full -rotate-90" fill="none" strokeWidth="3.5" strokeLinecap="round">
             <circle cx="20" cy="20" r="17" className="ring-track" />
             <circle cx="20" cy="20" r="17" pathLength="100" className="ring-bar" />
@@ -209,7 +209,7 @@ export function HeroConsole({ m }: { m: M }) {
   return (
     <div role="img" aria-label={m.label} className="relative mx-auto w-full max-w-xl select-none lg:max-w-none">
       <ScheduleMock m={m} />
-      <RulesBadge m={m} className="absolute -top-[6.75rem] right-4 z-10 hidden w-52 sm:block" />
+      <RulesBadge m={m} className="absolute -top-27 right-4 z-10 hidden w-52 sm:block" />
       <div className="relative z-10 -mt-3 grid gap-3 px-2 sm:-mt-6 sm:grid-cols-2 sm:px-5">
         <SlideMock m={m} />
         <LoneMock m={m} />

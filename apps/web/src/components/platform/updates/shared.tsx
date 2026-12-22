@@ -16,7 +16,7 @@ export const fromLocalInput = (v: string) => new Date(v).toISOString();
 export const whenText = (iso: string, lang: string) => new Date(iso).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' });
 
 export const box = 'h-5 w-5 shrink-0 accent-[rgb(var(--brand))]';
-export const chip = 'flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-line px-3 text-small has-[:checked]:border-brand/50 has-[:checked]:bg-brand/5';
+export const chip = 'flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-line px-3 text-small has-checked:border-brand/50 has-checked:bg-brand/5';
 
 /** Organizations (and, once there are any, release rings) a notice is for: all, or the ones ticked. */
 export function AudiencePicker({ tenantIds, ringIds, onChange, rings = [] }: { tenantIds: string[]; ringIds: string[]; onChange: (v: { tenantIds: string[]; ringIds: string[] }) => void; rings?: Ring[] }) {

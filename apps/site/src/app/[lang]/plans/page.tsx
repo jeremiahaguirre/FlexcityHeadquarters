@@ -49,7 +49,7 @@ export default async function Plans(props: { params: Promise<{ lang: Lang }> }) 
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }} />
       {/* Header: a short title, the rest in the lead, and a drawing of the Billing page with sample data */}
-      <PageHero eyebrow={c.title} title={c.hero} lead={c.lead} aside={<div className="relative"><BrandShapes className="absolute -inset-x-[10%] -inset-y-[12%] h-[124%] w-[120%]" /><div className="duo-in relative"><PlanMock lang={params.lang} /></div></div>}>
+      <PageHero eyebrow={c.title} title={c.hero} lead={c.lead} aside={<div className="relative"><BrandShapes className="absolute inset-x-[-10%] inset-y-[-12%] h-[124%] w-[120%]" /><div className="duo-in relative"><PlanMock lang={params.lang} /></div></div>}>
         <ul className="mt-6 flex flex-wrap gap-2">
           {c.chips.map((chip) => (
             <li key={chip} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-3.5 py-1.5 text-small font-semibold">
@@ -83,14 +83,14 @@ export default async function Plans(props: { params: Promise<{ lang: Lang }> }) 
                   <h3 className="text-heading">{t.name}</h3>
                   {p.quoted ? <span className="rounded-full bg-new-bg px-2.5 py-0.5 text-[0.6875rem] font-bold uppercase tracking-wide text-new">{c.quoted}</span> : null}
                 </div>
-                <p className="mt-2 min-h-[3rem] text-small leading-6 text-muted">{t.desc}</p>
+                <p className="mt-2 min-h-12 text-small leading-6 text-muted">{t.desc}</p>
                 <p className="mt-5 text-label uppercase tracking-[0.14em] text-muted">{p.quoted ? c.from : '\u00a0'}</p>
                 <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
                   <span className="font-display text-[2.75rem] font-extrabold leading-none tracking-[-0.04em] tabular-nums group-data-[period=year]/period:hidden">{money(p.price)}</span>
                   <span className="hidden font-display text-[2.75rem] font-extrabold leading-none tracking-[-0.04em] tabular-nums group-data-[period=year]/period:inline">{money(yearlyMonthly(p.price))}</span>
                   <span className="text-small text-muted">{c.perFacility}</span>
                 </p>
-                <p className="mt-1 min-h-[1.25rem] text-caption text-muted">
+                <p className="mt-1 min-h-5 text-caption text-muted">
                   <span className="group-data-[period=year]/period:hidden">{c.billedMonthly}</span>
                   <span className="hidden group-data-[period=year]/period:inline">{c.billedYearly.replace('{price}', money(yearlyMonthly(p.price) * 12))}</span>
                 </p>
@@ -134,7 +134,7 @@ export default async function Plans(props: { params: Promise<{ lang: Lang }> }) 
         <article {...reveal()} className="mt-12 grid gap-8 rounded-3xl border border-line bg-panel p-7 shadow-card md:p-10 lg:grid-cols-[1fr_1.3fr]">
           <div>
             <Kicker n="02">{c.privateKicker}</Kicker>
-            <h3 className="text-heading [text-wrap:balance]">{c.privateTitle}</h3>
+            <h3 className="text-heading text-balance">{c.privateTitle}</h3>
             <p className="mt-3 max-w-lg text-body text-muted">{c.privateLead}</p>
             <p className="mt-6 flex flex-wrap items-baseline gap-x-2">
               <span className="font-display text-[3rem] font-extrabold leading-none tracking-[-0.04em] tabular-nums">{c.privatePrice}</span>
@@ -213,8 +213,8 @@ export default async function Plans(props: { params: Promise<{ lang: Lang }> }) 
       {/* Comparison: a real table, scrolling sideways on phones */}
       <Section id="included">
         <SectionHead n="04" eyebrow={c.compareKicker} title={c.compareTitle} lead={c.compareLead} />
-        <div role="region" aria-label={c.compareTitle} tabIndex={0} className="relative overflow-x-auto rounded-3xl border border-line bg-panel shadow-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
-          <table className="w-full min-w-[46rem] border-collapse text-left text-small">
+        <div role="region" aria-label={c.compareTitle} tabIndex={0} className="relative overflow-x-auto rounded-3xl border border-line bg-panel shadow-card focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+          <table className="w-full min-w-184 border-collapse text-left text-small">
             <caption className="sr-only">{c.compareTitle}</caption>
             <thead>
               <tr className="bg-surface">
@@ -351,7 +351,7 @@ export default async function Plans(props: { params: Promise<{ lang: Lang }> }) 
         <div className="grid gap-8 lg:grid-cols-[1fr_1.6fr] lg:gap-16">
           <div>
             <Kicker n="06">{c.billingKicker}</Kicker>
-            <h2 className="text-title [text-wrap:balance]">{c.faqTitle}</h2>
+            <h2 className="text-title text-balance">{c.faqTitle}</h2>
             <Link href={`/${params.lang}/faq/`} className="mt-5 inline-flex items-center gap-1.5 text-body font-semibold text-brand-text hover:underline">
               {copy(params.lang).faq.title}
               <ArrowRight className="nudge h-4 w-4" aria-hidden="true" />
@@ -375,7 +375,7 @@ export default async function Plans(props: { params: Promise<{ lang: Lang }> }) 
       <Section tone="brand">
         <div {...reveal()} className="grid items-center gap-8 md:grid-cols-[1.5fr_auto]">
           <div>
-            <h2 className="text-hero2 [text-wrap:balance]">{c.endTitle}</h2>
+            <h2 className="text-hero2 text-balance">{c.endTitle}</h2>
             <p className="mt-4 max-w-2xl text-[1.0625rem] leading-7 text-white/85">{c.endBody}</p>
           </div>
           <div>

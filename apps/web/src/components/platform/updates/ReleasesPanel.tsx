@@ -131,7 +131,7 @@ export function ReleasesPanel({ rings, reloadRings, features }: { rings: Ring[] 
                     <ol className="grid gap-2 border-t border-line pt-3">
                       {r.stages.map((s) => (
                         <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                          <span className="min-w-[6rem] text-body-strong">{ringName(s.ringId)}</span>
+                          <span className="min-w-24 text-body-strong">{ringName(s.ringId)}</span>
                           <StatusPill tone={TONE[s.status]}>{t(`releases.stageStatus.${s.status}`)}</StatusPill>
                           <span className="text-small text-muted">
                             {whenText(s.scheduledAt, lang)} · {t('releases.stageCounts', { applied: s.applied, count: s.organizations })}

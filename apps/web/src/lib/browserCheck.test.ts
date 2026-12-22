@@ -7,6 +7,7 @@ interface Fake {
   lookbehind?: boolean;
   trig?: boolean;
   containers?: boolean;
+  registered?: boolean;
   css?: 'missing' | 'throws';
   path?: string;
 }
@@ -20,7 +21,7 @@ function run(b: Fake = {}): string | null {
     if (prop === 'container-type') return b.containers ?? true;
     return false;
   };
-  const window = { CSS: b.css === 'missing' ? undefined : { supports } };
+  const window = { CSS: b.css === 'missing' ? undefined : { supports }, CSSPropertyRule: (b.registered ?? true) ? {} : undefined };
   const document = { documentElement: { setAttribute: (k: string, v: string) => (attrs[k] = v) } };
   const FakeRegExp = function (pattern: string) {
     if (pattern.includes('(?<') && !(b.lookbehind ?? true)) throw new SyntaxError('Invalid regular expression: invalid group specifier name');
@@ -41,7 +42,7 @@ const isEs5 = (src: string) => {
 };
 
 describe('browser check', () => {
-  it('leaves supported browsers alone (Chrome/Edge/Firefox 111+, Safari 16.4+)', () => {
+  it('leaves supported browsers alone (Chrome/Edge 111+, Firefox 128+, Safari 16.4+)', () => {
     expect(run()).toBeNull();
   });
 
@@ -55,6 +56,10 @@ describe('browser check', () => {
 
   it('marks Firefox before 110 (no CSS container queries)', () => {
     expect(run({ containers: false })).toBe('');
+  });
+
+  it('marks Firefox before 128 (no registered CSS properties)', () => {
+    expect(run({ registered: false })).toBe('');
   });
 
   it('marks browsers without CSS.supports', () => {

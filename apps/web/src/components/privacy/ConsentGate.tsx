@@ -110,7 +110,7 @@ export function ConsentGate() {
           <>
             <header>
               <p className="text-label uppercase text-brand-text">{t('consent.kicker')}</p>
-              <h1 className="mt-2 text-display [text-wrap:balance]">{data.agreement.title}</h1>
+              <h1 className="mt-2 text-display text-balance">{data.agreement.title}</h1>
               <p className="mt-3 text-muted">{data.agreement.intro}</p>
             </header>
             <section aria-label={t('consent.textLabel')} className="grid gap-5 rounded-2xl border border-line bg-panel p-5 shadow-card md:p-6">

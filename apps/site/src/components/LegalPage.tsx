@@ -27,7 +27,7 @@ export function LegalPage({ doc, lang }: { doc: LegalDocName; lang: Lang }) {
           <section key={s.heading} className="mt-10">
             <h2 className="text-heading">{s.heading}</h2>
             {s.body.map((p) => (
-              <p key={p} className="mt-3 text-body leading-7 text-muted [overflow-wrap:anywhere]">{p}</p>
+              <p key={p} className="mt-3 text-body leading-7 text-muted wrap-anywhere">{p}</p>
             ))}
           </section>
         ))}

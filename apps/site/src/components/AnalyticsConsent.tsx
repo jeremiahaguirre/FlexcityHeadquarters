@@ -24,7 +24,7 @@ export function AnalyticsConsent({ title, body, yes, no, more, moreHref }: { tit
     window.dispatchEvent(new Event(CHOICE_EVENT));
   };
   return (
-    <section aria-labelledby="analytics-consent-title" className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-panel/95 shadow-lift backdrop-blur">
+    <section aria-labelledby="analytics-consent-title" className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-panel/95 shadow-lift backdrop-blur-sm">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-4 md:px-6">
         <div className="min-w-0 flex-1 basis-72">
           <h2 id="analytics-consent-title" className="text-small font-semibold text-ink">{title}</h2>

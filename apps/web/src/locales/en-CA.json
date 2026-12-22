@@ -9,7 +9,7 @@
   },
   "oldBrowser": {
     "title": "Please update your browser",
-    "body": "This browser is too old for FlexcityHeadquarters, so the app can’t open. It needs Chrome, Edge or Firefox 111 or newer, or Safari 16.4 or newer (on iPhone and iPad: iOS or iPadOS 16.4 or newer).",
+    "body": "This browser is too old for FlexcityHeadquarters, so the app can’t open. It needs Chrome or Edge 111 or newer, Firefox 128 or newer, or Safari 16.4 or newer (on iPhone and iPad: iOS or iPadOS 16.4 or newer).",
     "update": "To update: on an iPhone or iPad, go to Settings › General › Software Update. On Android, update Chrome in the Play Store. On a computer, update the browser from its Help or About menu, or install the newest Chrome, Edge, Firefox or Safari. Then open this page again.",
     "kiosk": "This is your facility’s shared tablet: ask your supervisor to update it. Until then, punch in and out in the app on your phone, or ask your supervisor how to record your time."
   },

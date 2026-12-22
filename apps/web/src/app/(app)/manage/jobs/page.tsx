@@ -106,8 +106,8 @@ export default function JobsPage() {
             <Field label={t('jobs.jobTitle')}>{(p) => <Input {...p} name="title" required minLength={3} maxLength={120} defaultValue={current?.title ?? ''} placeholder="Lifeguard / Swim Instructor" />}</Field>
             <Field label={t('jobs.jobTitleFr')} hint={t('jobs.optional')}>{(p) => <Input {...p} name="titleFr" maxLength={120} defaultValue={current?.titleFr ?? ''} placeholder="Sauveteur / moniteur de natation" />}</Field>
           </div>
-          <Field label={t('jobs.jobDescription')} hint={t('jobs.descriptionHint')}>{(p) => <Textarea {...p} name="description" required minLength={20} maxLength={6000} defaultValue={current?.description ?? ''} className="min-h-[9rem]" />}</Field>
-          <Field label={t('jobs.jobDescriptionFr')} hint={t('jobs.optional')}>{(p) => <Textarea {...p} name="descriptionFr" maxLength={6000} defaultValue={current?.descriptionFr ?? ''} className="min-h-[6rem]" />}</Field>
+          <Field label={t('jobs.jobDescription')} hint={t('jobs.descriptionHint')}>{(p) => <Textarea {...p} name="description" required minLength={20} maxLength={6000} defaultValue={current?.description ?? ''} className="min-h-36" />}</Field>
+          <Field label={t('jobs.jobDescriptionFr')} hint={t('jobs.optional')}>{(p) => <Textarea {...p} name="descriptionFr" maxLength={6000} defaultValue={current?.descriptionFr ?? ''} className="min-h-24" />}</Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label={t('jobs.facility')}>
               {(p) => (

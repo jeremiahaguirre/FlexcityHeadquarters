@@ -215,7 +215,7 @@ export function MfaDialog() {
                 size="lg"
                 variant="secondary"
                 block
-                className="h-auto min-h-[3.25rem] whitespace-normal py-3 text-left"
+                className="h-auto min-h-13 whitespace-normal py-3 text-left"
                 icon={channelIcon(c.channel)}
                 loading={busy === c.channel}
                 disabled={busy !== null && busy !== c.channel}
@@ -248,7 +248,7 @@ export function MfaDialog() {
                   pattern="\d{6}"
                   maxLength={CODE_LENGTH + 2}
                   enterKeyHint="done"
-                  className="w-48 text-center font-mono text-[1.375rem] tracking-[0.35em]"
+                  className="w-48 text-center font-mono tracking-[0.35em]"
                 />
               )}
             </Field>

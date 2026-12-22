@@ -59,7 +59,7 @@ export default function BenchmarksPage() {
                   className="flex items-center gap-3 text-small font-semibold"
                 >
                   {t('benchmarks.share')}
-                  <span className={`relative h-7 w-12 rounded-full transition-colors ${d.optedIn ? 'bg-brand' : 'bg-line'}`}><span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-[left] ${d.optedIn ? 'left-6' : 'left-1'}`} /></span>
+                  <span className={`relative h-7 w-12 rounded-full transition-colors ${d.optedIn ? 'bg-brand' : 'bg-line'}`}><span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow-sm transition-[left] ${d.optedIn ? 'left-6' : 'left-1'}`} /></span>
                 </button>
               ) : null}
             </CardBody>

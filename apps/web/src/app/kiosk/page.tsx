@@ -140,7 +140,7 @@ export default function KioskPage() {
         <button type="button" lang={lng === 'fr-CA' ? 'en' : 'fr'} className="min-h-[44px] px-2 text-small font-semibold text-brand-text underline-offset-2 hover:underline" onClick={() => void i18n.changeLanguage(lng === 'fr-CA' ? 'en-CA' : 'fr-CA')}>{lng === 'fr-CA' ? 'English' : 'Français'}</button>
       </header>
       <div className="mx-auto grid w-full max-w-sm content-center gap-5 p-4">
-        <div aria-live="polite" className="min-h-[5.5rem]">
+        <div aria-live="polite" className="min-h-22">
           {result ? (
             'error' in result ? (
               <p className="rounded-2xl border border-danger/40 bg-danger/10 p-4 text-center text-body-strong text-ink">{t(`kiosk.errors.${result.error}`, { defaultValue: t('kiosk.errors.ERROR') })}</p>
@@ -154,14 +154,14 @@ export default function KioskPage() {
             <p className="text-center text-body text-muted">{step === 'number' ? t('kiosk.enterNumber') : t('kiosk.enterPin')}</p>
           )}
         </div>
-        <output aria-label={step === 'number' ? t('kiosk.number') : t('kiosk.pin')} className="block h-16 rounded-2xl border border-line bg-panel text-center text-[2rem] leading-[4rem] tracking-[0.3em] tabular-nums text-ink">{shown || ' '}</output>
+        <output aria-label={step === 'number' ? t('kiosk.number') : t('kiosk.pin')} className="block h-16 rounded-2xl border border-line bg-panel text-center text-[2rem] leading-16 tracking-[0.3em] tabular-nums text-ink">{shown || ' '}</output>
         <div className="grid grid-cols-3 gap-3">
           {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
             <button key={d} type="button" onClick={() => press(d)} className="h-16 rounded-2xl border border-line bg-panel text-[1.75rem] font-semibold text-ink active:scale-[0.97]">{d}</button>
           ))}
           <button type="button" onClick={back} aria-label={t('kiosk.back')} className="grid h-16 place-items-center rounded-2xl border border-line bg-surface text-ink"><Delete className="h-6 w-6" aria-hidden="true" /></button>
           <button type="button" onClick={() => press('0')} className="h-16 rounded-2xl border border-line bg-panel text-[1.75rem] font-semibold text-ink active:scale-[0.97]">0</button>
-          <Button size="lg" className="h-16" loading={busy} onClick={() => void go()} icon={step === 'number' ? <LogIn className="h-5 w-5" aria-hidden="true" /> : <LogOut className="h-5 w-5" aria-hidden="true" />}>{step === 'number' ? t('kiosk.next') : t('kiosk.punch')}</Button>
+          <Button size="lg" loading={busy} onClick={() => void go()} icon={step === 'number' ? <LogIn className="h-5 w-5" aria-hidden="true" /> : <LogOut className="h-5 w-5" aria-hidden="true" />}>{step === 'number' ? t('kiosk.next') : t('kiosk.punch')}</Button>
         </div>
         <p className="text-center text-caption text-muted">{t('kiosk.foot')}</p>
       </div>

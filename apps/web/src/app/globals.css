@@ -1,7 +1,119 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
 
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    &:not(:where([data-theme='light'], [data-theme='light'] *)) {
+      @slot;
+    }
+  }
+  &:where([data-theme='dark'], [data-theme='dark'] *) {
+    @slot;
+  }
+}
+
+/*
+ * Design tokens (Tailwind 4 reads them here, there is no tailwind.config). "inline" makes each class
+ * use the variable where it is used, so .fh-paper and a tenant's own colours reach every class.
+ * Named type styles (FH Typography doc): use these, never one-off sizes.
+ */
+@theme inline {
+  /* In px, like our own media queries: Tailwind 4's rem ones move with the browser's font size. */
+  --breakpoint-sm: 640px;
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 1024px;
+  --breakpoint-xl: 1280px;
+  --breakpoint-2xl: 1536px;
+
+  --text-display: var(--t-display);
+  --text-display--line-height: var(--t-display-lh);
+  --text-display--letter-spacing: -0.03em;
+  --text-display--font-weight: 800;
+  --text-stat: var(--t-stat);
+  --text-stat--line-height: var(--t-stat-lh);
+  --text-stat--letter-spacing: -0.02em;
+  --text-stat--font-weight: 700;
+  --text-title: var(--t-title);
+  --text-title--line-height: var(--t-title-lh);
+  --text-title--letter-spacing: -0.025em;
+  --text-title--font-weight: 800;
+  --text-heading: var(--t-heading);
+  --text-heading--line-height: var(--t-heading-lh);
+  --text-heading--letter-spacing: -0.015em;
+  --text-heading--font-weight: 700;
+  --text-subheading: 1.0625rem;
+  --text-subheading--line-height: 1.5rem;
+  --text-subheading--letter-spacing: -0.01em;
+  --text-subheading--font-weight: 700;
+  --text-body: 1rem;
+  --text-body--line-height: 1.5rem;
+  --text-body-strong: 1rem;
+  --text-body-strong--line-height: 1.5rem;
+  --text-body-strong--font-weight: 600;
+  --text-small: 0.875rem;
+  --text-small--line-height: 1.25rem;
+  --text-caption: 0.8125rem;
+  --text-caption--line-height: 1.125rem;
+  --text-caption--font-weight: 500;
+  --text-label: 0.75rem;
+  --text-label--line-height: 1rem;
+  --text-label--letter-spacing: 0.08em;
+  --text-label--font-weight: 600;
+
+  --shadow-card: 0 1px 2px rgb(11 31 34 / 0.04), 0 1px 3px rgb(11 31 34 / 0.06);
+  --shadow-lift: 0 8px 24px rgb(11 31 34 / 0.12);
+
+  --radius-xl2: 1.125rem;
+
+  --font-sans: var(--font-sans), system-ui, -apple-system, Segoe UI, sans-serif;
+  --font-display:
+    var(--font-sans), system-ui, -apple-system, Segoe UI, sans-serif;
+
+  --color-focus: rgb(var(--focus));
+  --color-field: rgb(var(--field-border));
+
+  --color-brand: rgb(var(--brand));
+  --color-brand-hover: rgb(var(--brand-hover));
+  --color-brand-contrast: rgb(var(--brand-contrast));
+  --color-brand-text: rgb(var(--brand-text));
+
+  --color-accent: rgb(var(--accent));
+  --color-page: rgb(var(--page));
+  --color-panel: rgb(var(--panel));
+  --color-surface: rgb(var(--surface));
+  --color-ink: rgb(var(--ink));
+  --color-muted: rgb(var(--muted));
+  --color-line: rgb(var(--line));
+
+  --color-ok: rgb(var(--ok));
+  --color-ok-bg: rgb(var(--ok-bg));
+
+  --color-warn: rgb(var(--warn));
+  --color-warn-bg: rgb(var(--warn-bg));
+
+  --color-danger: rgb(var(--danger));
+  --color-danger-bg: rgb(var(--danger-bg));
+
+  --color-new: rgb(var(--new));
+  --color-new-bg: rgb(var(--new-bg));
+
+  --color-chartreuse: rgb(var(--chartreuse));
+  --color-overlay: rgb(var(--overlay));
+}
+
+/* Tailwind 3's defaults that version 4 changed, kept so that nothing looks or feels different. */
+@layer base {
+  *, ::after, ::before, ::backdrop, ::file-selector-button { border-color: #e5e7eb; }
+  input::placeholder, textarea::placeholder { color: #9ca3af; }
+  button:not(:disabled), [role='button']:not(:disabled) { cursor: pointer; }
+  dialog { margin: auto; }
+  th, td { padding: 1px; }
+}
+
+/*
+ * Our own rules share the utilities' layer and come after them, so the more specific rule wins, as it
+ * always has. Outside a layer, even a weak rule here (:where(.grid), body) would beat every utility.
+ */
+@layer utilities {
 /*
  * FH colour tokens (see /brand/README.md). RGB triplets so Tailwind can apply opacity.
  * Brand tokens (--brand, --accent…) are injected per tenant in layout.tsx.
@@ -288,3 +400,7 @@ html[data-logo-seen] .fh-live:not([data-replay]) .fh-p { animation: none !import
   @keyframes fh-drift { 0%, 100% { transform: translate(0, 0) rotate(0deg); } 50% { transform: translate(-14px, -10px) rotate(-3deg); } }
   .fh-drift { animation: fh-drift 18s ease-in-out infinite; }
 }
+} /* @layer utilities */
+
+/* Next's built-in "not found" page adds its own black-and-white body colours outside any layer; ours win here. */
+:root body { background-color: rgb(var(--page)); color: rgb(var(--ink)); }

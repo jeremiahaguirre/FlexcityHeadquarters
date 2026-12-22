@@ -87,7 +87,7 @@ export function ImportPanel({ id, city, reload }: PanelProps) {
             <p className="mt-2 text-muted">{t('platform.import.columnsHelp')}</p>
             {city.positions.length ? <p className="mt-2 text-muted">{t('platform.import.positionsKnown', { list: city.positions.map((p) => p.name).join(', ') })}</p> : null}
           </details>
-          <Textarea aria-label={t('platform.import.paste')} placeholder={t('platform.import.paste')} value={csv} onChange={(e) => setCsv(e.target.value)} className="min-h-[7rem] font-mono text-caption" />
+          <Textarea aria-label={t('platform.import.paste')} placeholder={t('platform.import.paste')} value={csv} onChange={(e) => setCsv(e.target.value)} className="min-h-28 font-mono text-caption" />
           <Button variant="secondary" className="justify-self-start" disabled={!csv.trim()} loading={busy === 'preview'} onClick={() => void check()}>
             {t('platform.import.check')}
           </Button>
@@ -121,8 +121,8 @@ export function ImportPanel({ id, city, reload }: PanelProps) {
               <StatusPill tone="neutral">{t('platform.import.alreadyThere', { count: preview.summary.exists })}</StatusPill>
               <StatusPill tone="warn">{t('platform.import.toFix', { count: preview.summary.error })}</StatusPill>
             </div>
-            <div className="max-h-[28rem] overflow-auto rounded-xl border border-line">
-              <table className="w-full min-w-[40rem] text-left text-small">
+            <div className="max-h-112 overflow-auto rounded-xl border border-line">
+              <table className="w-full min-w-160 text-left text-small">
                 <thead className="sticky top-0 bg-surface text-caption font-semibold text-muted">
                   <tr>
                     <th className="px-3 py-2">{t('platform.import.line')}</th>

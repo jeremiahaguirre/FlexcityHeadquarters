@@ -400,7 +400,7 @@ function DeliveriesCard({ endpoints }: { endpoints: Endpoint[] }) {
                     {d.test ? ` · ${t('integrations.test')}` : ''}
                     {d.redelivery ? ` · ${t('integrations.again')}` : ''}
                   </p>
-                  <p className="break-words text-caption text-muted">
+                  <p className="wrap-break-word text-caption text-muted">
                     {name(d.endpointId)} · {when(d.createdAt, i18n.language)} · {t('integrations.tries', { count: d.attempts })}
                     {d.responseStatus ? ` · HTTP ${d.responseStatus}` : ''}
                     {d.error && d.status !== 'SUCCEEDED' ? ` · ${d.error}` : ''}

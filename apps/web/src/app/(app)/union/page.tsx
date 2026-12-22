@@ -148,7 +148,7 @@ function Threads({ local: l }: { local: Local }) {
       <Dialog open={starting} onClose={() => setStarting(false)} title={t('union.newThread')} description={t('union.newThreadHelp')} closeLabel={t('common.close')}>
         <form onSubmit={(e) => void start(e)} className="grid gap-4">
           <Field label={t('union.subject')}>{(p) => <Input {...p} name="title" required minLength={3} maxLength={140} />}</Field>
-          <Field label={t('union.firstMessage')}>{(p) => <Textarea {...p} name="body" required maxLength={8000} className="min-h-[8rem]" />}</Field>
+          <Field label={t('union.firstMessage')}>{(p) => <Textarea {...p} name="body" required maxLength={8000} className="min-h-32" />}</Field>
           <Button type="submit" loading={busy === 'start'}>
             {t('union.post')}
           </Button>
@@ -194,7 +194,7 @@ function ThreadView({ local: l, thread, onBack, onPosted }: { local: Local; thre
               return (
                 <li key={m.id} className={cn('flex gap-3', mine && 'flex-row-reverse')}>
                   <Avatar name={name} size="sm" />
-                  <div className={cn('max-w-[36rem] rounded-2xl px-4 py-3', mine ? 'bg-brand text-brand-contrast' : 'bg-surface')}>
+                  <div className={cn('max-w-xl rounded-2xl px-4 py-3', mine ? 'bg-brand text-brand-contrast' : 'bg-surface')}>
                     <p className={cn('mb-1 text-caption', mine ? 'text-brand-contrast/80' : 'text-muted')}>
                       <span className={cn('font-semibold', mine ? 'text-brand-contrast' : 'text-ink')}>{mine ? t('union.you') : name}</span> · {formatDate(local(m.createdAt), lng)} {formatTime(local(m.createdAt), lng)}
                     </p>
@@ -209,7 +209,7 @@ function ThreadView({ local: l, thread, onBack, onPosted }: { local: Local; thre
           <label htmlFor="reply" className="sr-only">
             {t('union.reply')}
           </label>
-          <Textarea id="reply" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={t('union.replyPlaceholder')} maxLength={8000} className="min-h-[5rem]" />
+          <Textarea id="reply" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={t('union.replyPlaceholder')} maxLength={8000} className="min-h-20" />
           <Button type="submit" className="justify-self-end" disabled={!draft.trim()} loading={busy === 'reply'} icon={<Send className="h-4 w-4" aria-hidden="true" />}>
             {t('union.send')}
           </Button>
@@ -229,7 +229,7 @@ function Seniority({ local: l }: { local: Local }) {
       <CardBody>
         <p className="mb-4 text-small text-muted">{t('union.seniorityHelp')}</p>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[32rem] text-left text-small">
+          <table className="w-full min-w-lg text-left text-small">
             <thead className="text-caption font-semibold text-muted">
               <tr>
                 <th className="py-2 pr-3">#</th>

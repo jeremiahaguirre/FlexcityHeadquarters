@@ -101,7 +101,7 @@ export default async function Why(props: { params: Promise<{ lang: Lang }> }) {
         <div {...reveal()} className="grid items-center gap-8 md:grid-cols-[1.4fr_1fr]">
           <div>
             <p className="text-label uppercase tracking-[0.14em] text-white/70">{h.pages.nextLead}</p>
-            <h2 className="mt-3 text-hero2 [text-wrap:balance]">{h.ctaTitle}</h2>
+            <h2 className="mt-3 text-hero2 text-balance">{h.ctaTitle}</h2>
           </div>
           <div className="flex flex-wrap gap-3 md:justify-end">
             <Link href={`/${params.lang}/plans/`} className={btnLight}>

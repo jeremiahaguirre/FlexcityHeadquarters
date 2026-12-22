@@ -11,7 +11,7 @@ export interface Organization {
  * name when it hasn't uploaded one.
  */
 export function CityBrand({ org, size = 'md', showName = false }: { org: Organization; size?: 'sm' | 'md' | 'lg'; showName?: boolean }) {
-  const h = { sm: 'h-6 max-w-[6.5rem]', md: 'h-8 max-w-[9rem]', lg: 'h-12 max-w-[12rem]' }[size];
+  const h = { sm: 'h-6 max-w-26', md: 'h-8 max-w-36', lg: 'h-12 max-w-48' }[size];
   if (!org.logoUrl) {
     return <span className={size === 'lg' ? 'text-subheading font-semibold text-ink' : 'truncate text-small font-semibold text-ink'}>{org.name}</span>;
   }
@@ -19,7 +19,7 @@ export function CityBrand({ org, size = 'md', showName = false }: { org: Organiz
     <span className="inline-flex min-w-0 items-center gap-2.5">
       {/* City logos are drawn for white paper: in dark mode they sit on a small light plate so navy lines stay visible. */}
       {/* eslint-disable-next-line @next/next/no-img-element -- uploaded at runtime, served by the API */}
-      <img src={org.logoUrl} alt={org.name} className={`${h} w-auto shrink-0 object-contain dark:box-content dark:rounded dark:bg-white dark:px-1 dark:py-0.5`} />
+      <img src={org.logoUrl} alt={org.name} className={`${h} w-auto shrink-0 object-contain dark:box-content dark:rounded-sm dark:bg-white dark:px-1 dark:py-0.5`} />
       {/* The name wraps rather than being cut off: the dark-mode plate makes the logo a little wider. */}
       {showName ? <span className="min-w-0 text-balance text-small font-semibold leading-snug text-ink">{org.name}</span> : null}
     </span>

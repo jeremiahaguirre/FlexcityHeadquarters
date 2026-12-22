@@ -70,7 +70,7 @@ export function NotificationBell() {
       >
         <Bell className="h-5 w-5" aria-hidden="true" />
         {unread ? (
-          <span key={unread} className="fh-badge absolute right-1.5 top-1.5 grid min-w-[1.125rem] place-items-center rounded-full bg-new px-1 text-[0.6875rem] font-bold leading-[1.125rem] text-white dark:text-page">
+          <span key={unread} className="fh-badge absolute right-1.5 top-1.5 grid min-w-4.5 place-items-center rounded-full bg-new px-1 text-[0.6875rem] font-bold leading-4.5 text-white dark:text-page">
             {unread > 9 ? '9+' : unread}
           </span>
         ) : null}

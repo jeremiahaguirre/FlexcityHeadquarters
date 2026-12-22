@@ -85,7 +85,7 @@ export function AppUpdates() {
     <div className="pointer-events-none fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-40 flex justify-center px-4 md:bottom-6 md:justify-end md:pr-6 print:hidden">
       <div role="status" className="animate-toast-in pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-2xl border border-line bg-panel py-2.5 pl-3 pr-2 text-small text-ink shadow-lift">
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand/10 text-brand-text">
-          <RefreshCw className="h-[1.125rem] w-[1.125rem]" aria-hidden="true" />
+          <RefreshCw className="h-4.5 w-4.5" aria-hidden="true" />
         </span>
         <p className="min-w-0 flex-1 font-semibold">{state.outdated ? t('appUpdate.outdated') : t('appUpdate.ready')}</p>
         <Button size="sm" onClick={() => reloadForUpdate()}>{t('appUpdate.refresh')}</Button>

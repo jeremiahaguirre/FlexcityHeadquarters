@@ -116,7 +116,7 @@ export function CommandMenu({ destinations, compact = false }: { destinations: D
               aria-activedescendant={results[i] ? optId(i) : undefined}
               aria-label={t('jump.placeholder')}
               placeholder={t('jump.placeholder')}
-              className="h-11 w-full rounded-xl border border-field bg-panel pl-9 pr-3 text-body outline-none focus:border-focus focus:ring-2 focus:ring-focus/30"
+              className="h-11 w-full rounded-xl border border-field bg-panel pl-9 pr-3 text-body outline-hidden focus:border-focus focus:ring-2 focus:ring-focus/30"
             />
           </div>
           <ul id={listId} role="listbox" aria-label={t('jump.title')} className="-mx-1 max-h-[50vh] overflow-y-auto">

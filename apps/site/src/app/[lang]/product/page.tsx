@@ -65,7 +65,7 @@ export default async function Product(props: { params: Promise<{ lang: Lang }> }
       <Section tone="panel">
         <SectionHead n="02" eyebrow={k.day} title={h.day.title} lead={h.day.lead} />
         <div className="relative">
-          <div aria-hidden="true" className="absolute bottom-2 left-[0.6875rem] top-2 w-0.5 rounded-full bg-line md:left-[1.1875rem]">
+          <div aria-hidden="true" className="absolute bottom-2 left-2.75 top-2 w-0.5 rounded-full bg-line md:left-4.75">
             <span className="rail-fill block h-full w-full rounded-full bg-brand" />
           </div>
         <ol className="relative grid gap-14 md:gap-24">
@@ -80,7 +80,7 @@ export default async function Product(props: { params: Promise<{ lang: Lang }> }
                   {clock(s.time)[1] ? <span className="ml-2 text-[0.3em] font-bold tracking-normal text-muted">{clock(s.time)[1]}</span> : null}
                 </p>
                 <p className="mt-4 text-label uppercase tracking-[0.14em] text-muted">{s.who}</p>
-                <h3 className="mt-2 text-[1.5rem] font-extrabold leading-8 tracking-[-0.02em] md:text-[1.875rem] md:leading-10 [text-wrap:balance]">{s.title}</h3>
+                <h3 className="mt-2 text-[1.5rem] font-extrabold leading-8 tracking-[-0.02em] md:text-[1.875rem] md:leading-10 text-balance">{s.title}</h3>
                 <p className="mt-3 max-w-xl text-[1.0625rem] leading-7 text-muted">{s.body}</p>
               </div>
               <div {...reveal(1)} aria-hidden="true" className="night night-flat overflow-hidden rounded-3xl p-4 shadow-lift sm:p-8">
@@ -100,7 +100,7 @@ export default async function Product(props: { params: Promise<{ lang: Lang }> }
               <Kicker n="03" dark>{k.safety}</Kicker>
               <span className="mb-4 rounded-full bg-[#C5F23A] px-2.5 py-0.5 text-caption font-bold text-[#14210A]">{h.alone.badge}</span>
             </div>
-            <h2 className="text-hero2 [text-wrap:balance]">{h.alone.title}</h2>
+            <h2 className="text-hero2 text-balance">{h.alone.title}</h2>
             <p className="mt-5 max-w-xl text-[1.125rem] leading-8 text-white/85">{h.alone.lead}</p>
             <p className="mt-7 text-label uppercase tracking-[0.14em] text-white/70">{h.alone.placesTitle}</p>
             <ul className="mt-3 flex flex-wrap gap-2">
@@ -122,7 +122,7 @@ export default async function Product(props: { params: Promise<{ lang: Lang }> }
             </div>
             <ol className="grid gap-3 sm:grid-cols-2">
               {h.alone.steps.map((st, i) => (
-                <li key={st.title} className="rounded-2xl border border-white/15 bg-white/[0.06] p-5">
+                <li key={st.title} className="rounded-2xl border border-white/15 bg-white/6 p-5">
                   <span aria-hidden="true" className="kicker-num text-caption font-bold text-[#5EEAD4]">0{i + 1}</span>
                   <h3 className="mt-1.5 text-subheading text-white">{st.title}</h3>
                   <p className="mt-1.5 text-small leading-6 text-white/80">{st.body}</p>
@@ -151,11 +151,11 @@ export default async function Product(props: { params: Promise<{ lang: Lang }> }
         </div>
         {/* The schedule builder, as it looks with a real week in it */}
         <div className="mt-16">
-          <ShowRow title={captions(params.lang).buildTitle} body={captions(params.lang).buildBody} visual={<Laptop name="laptop-schedule" lang={params.lang} className="mx-auto max-w-[40rem]" />} />
+          <ShowRow title={captions(params.lang).buildTitle} body={captions(params.lang).buildBody} visual={<Laptop name="laptop-schedule" lang={params.lang} className="mx-auto max-w-160" />} />
         </div>
         {/* The everyday details: smaller features, grouped, kept compact */}
         <div className="mt-16" {...reveal()}>
-          <h3 className="text-title [text-wrap:balance]">{h.more.title}</h3>
+          <h3 className="text-title text-balance">{h.more.title}</h3>
           <p className="mt-3 max-w-2xl text-[1.0625rem] leading-7 text-muted">{h.more.lead}</p>
           <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {h.more.groups.map((g) => (
@@ -184,7 +184,7 @@ export default async function Product(props: { params: Promise<{ lang: Lang }> }
           </div>
           <div {...reveal(1)}>
             <p className="mb-3 text-label uppercase tracking-[0.14em] text-brand-text">{h.screensTitle}</p>
-            <h2 className="mb-7 text-title [text-wrap:balance]">{h.rolesTitle}</h2>
+            <h2 className="mb-7 text-title text-balance">{h.rolesTitle}</h2>
             <ul className="grid gap-0 divide-y divide-line border-y border-line">
               {h.roles.map((r) => (
                 <li key={r.who} className="grid gap-1 py-4 sm:grid-cols-[13rem_1fr] sm:gap-6">
@@ -202,7 +202,7 @@ export default async function Product(props: { params: Promise<{ lang: Lang }> }
         <div className="grid items-center gap-12 lg:grid-cols-[1fr_1.15fr] lg:gap-16">
           <div {...reveal()}>
             <Kicker n="05">{h.peopleEyebrow}</Kicker>
-            <h2 className="text-title [text-wrap:balance]">{h.peopleTitle}</h2>
+            <h2 className="text-title text-balance">{h.peopleTitle}</h2>
             <p className="mt-4 text-[1.0625rem] leading-7 text-muted">{h.peopleLead}</p>
             <ul className="mt-7 grid gap-5">
               {h.peoplePoints.map((pt) => (
@@ -226,7 +226,7 @@ export default async function Product(props: { params: Promise<{ lang: Lang }> }
             <p className="mt-4 text-caption text-muted">{h.peopleNote}</p>
           </div>
           <div {...reveal(1)} className="relative">
-            <Laptop name="laptop-casefile" lang={params.lang} className="tilt mx-auto max-w-[40rem]" />
+            <Laptop name="laptop-casefile" lang={params.lang} className="tilt mx-auto max-w-160" />
           </div>
         </div>
       </Section>
@@ -235,7 +235,7 @@ export default async function Product(props: { params: Promise<{ lang: Lang }> }
         <div {...reveal()} className="grid items-center gap-8 md:grid-cols-[1.4fr_1fr]">
           <div>
             <p className="text-label uppercase tracking-[0.14em] text-white/70">{h.pages.nextLead}</p>
-            <h2 className="mt-3 text-hero2 [text-wrap:balance]">{h.ctaTitle}</h2>
+            <h2 className="mt-3 text-hero2 text-balance">{h.ctaTitle}</h2>
           </div>
           <div className="flex flex-wrap gap-3 md:justify-end">
             <Link href={`/${params.lang}/why/`} className={btnLight}>

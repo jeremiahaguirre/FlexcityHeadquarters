@@ -56,7 +56,7 @@ export function Laptop({ name, lang, priority, className, night = false }: { nam
         </div>
       </div>
       {/* The base: a slim deck with a thumb notch, lit along its front edge. */}
-      <div aria-hidden="true" className="relative h-[0.85rem] rounded-b-[1.1rem_0.9rem] bg-gradient-to-b from-[#dfe7e5] via-[#c3cfcc] to-[#97a7a4] shadow-[0_18px_30px_-16px_rgb(11_31_34/0.55)] dark:from-[#3a4d4e] dark:via-[#273839] dark:to-[#152223] sm:h-[1.05rem]">
+      <div aria-hidden="true" className="relative h-[0.85rem] rounded-b-[1.1rem_0.9rem] bg-linear-to-b/srgb from-[#dfe7e5] via-[#c3cfcc] to-[#97a7a4] shadow-[0_18px_30px_-16px_rgb(11_31_34/0.55)] dark:from-[#3a4d4e] dark:via-[#273839] dark:to-[#152223] sm:h-[1.05rem]">
         <span className="absolute left-1/2 top-0 h-[38%] w-[14%] -translate-x-1/2 rounded-b-lg bg-[#aab9b6] dark:bg-[#1d2c2d]" />
       </div>
     </div>
@@ -69,12 +69,12 @@ export function Laptop({ name, lang, priority, className, night = false }: { nam
  */
 export function DeviceDuo({ laptop, phone, lang, priority = false, flip = false, night = false, className, phoneNode }: { laptop: ScreenName; phone?: ScreenName; lang: Lang; priority?: boolean; flip?: boolean; night?: boolean; className?: string; phoneNode?: ReactNode }) {
   return (
-    <div className={cn('relative mx-auto w-full max-w-[40rem] pb-[7%]', flip ? 'pl-[8%]' : 'pr-[8%]', className)}>
-      <BrandShapes night={night} className={cn('absolute inset-x-0 -top-[10%] bottom-0 lg:-inset-x-[6%]', flip && '-scale-x-100')} />
+    <div className={cn('relative mx-auto w-full max-w-160 pb-[7%]', flip ? 'pl-[8%]' : 'pr-[8%]', className)}>
+      <BrandShapes night={night} className={cn('absolute inset-x-0 top-[-10%] bottom-0 lg:inset-x-[-6%]', flip && '-scale-x-100')} />
       <div className="duo-in relative">
         <Laptop name={laptop} lang={lang} priority={priority} night={night} />
       </div>
-      <div className={cn('duo-in duo-in-2 absolute bottom-0 w-[27%] min-w-[6.5rem]', flip ? 'left-0' : 'right-0')}>
+      <div className={cn('duo-in duo-in-2 absolute bottom-0 w-[27%] min-w-26', flip ? 'left-0' : 'right-0')}>
         <div className="par-lift">
           <div className="float-y">{phoneNode ?? (phone ? <Phone name={phone} lang={lang} priority={priority} /> : null)}</div>
         </div>
@@ -86,8 +86,8 @@ export function DeviceDuo({ laptop, phone, lang, priority = false, flip = false,
 /** Two or three phones side by side, the middle one raised. */
 export function PhoneRow({ names, lang, className }: { names: ScreenName[]; lang: Lang; className?: string }) {
   return (
-    <div className={cn('relative mx-auto grid w-full max-w-[34rem] items-start gap-[5%]', names.length === 3 ? 'grid-cols-3' : 'grid-cols-2 max-w-[26rem]', className)}>
-      <BrandShapes className="absolute inset-x-0 -inset-y-[6%] lg:-inset-x-[8%]" />
+    <div className={cn('relative mx-auto grid w-full max-w-136 items-start gap-[5%]', names.length === 3 ? 'grid-cols-3' : 'grid-cols-2 max-w-104', className)}>
+      <BrandShapes className="absolute inset-x-0 inset-y-[-6%] lg:inset-x-[-8%]" />
       {names.map((n, i) => (
         <div key={n} className={cn('duo-in relative', (names.length === 3 ? i === 1 : i === 0) ? 'mt-0' : 'mt-[18%]')} style={{ '--i': i } as CSSProperties}>
           <Phone name={n} lang={lang} />
@@ -103,8 +103,8 @@ export function PhoneRow({ names, lang, className }: { names: ScreenName[]; lang
  */
 export function BrandShapes({ className, night = false }: { className?: string; night?: boolean }) {
   const fill = night ? 'fill-[#5EEAD4]/[0.07]' : 'fill-brand/[0.07] dark:fill-[#2DD4BF]/[0.07]';
-  const ribbon = night ? 'fill-[#5EEAD4]/[0.09]' : 'fill-brand/[0.10] dark:fill-[#5EEAD4]/[0.08]';
-  const arm = night ? 'fill-[#5EEAD4]/[0.12]' : 'fill-brand/[0.12] dark:fill-[#5EEAD4]/[0.10]';
+  const ribbon = night ? 'fill-[#5EEAD4]/9' : 'fill-brand/10 dark:fill-[#5EEAD4]/8';
+  const arm = night ? 'fill-[#5EEAD4]/12' : 'fill-brand/12 dark:fill-[#5EEAD4]/10';
   const ring = night ? 'stroke-[#5EEAD4]/30' : 'stroke-brand/25 dark:stroke-[#5EEAD4]/25';
   return (
     <svg aria-hidden="true" viewBox="0 0 640 480" preserveAspectRatio="xMidYMid slice" className={cn('pointer-events-none', className)}>
@@ -129,7 +129,7 @@ export function BrandShapes({ className, night = false }: { className?: string; 
  */
 export function HeroMotif({ className }: { className?: string }) {
   return (
-    <svg aria-hidden="true" viewBox="0 0 120 120" className={cn('pointer-events-none absolute -right-16 -top-10 h-[18rem] w-[18rem] text-brand-text opacity-[0.16] md:-right-6 md:-top-16 md:h-[26rem] md:w-[26rem] dark:opacity-[0.2]', className)}>
+    <svg aria-hidden="true" viewBox="0 0 120 120" className={cn('pointer-events-none absolute -right-16 -top-10 h-72 w-[18rem] text-brand-text opacity-[0.16] md:-right-6 md:-top-16 md:h-104 md:w-104 dark:opacity-[0.2]', className)}>
       <g fill="none" stroke="currentColor" strokeWidth="0.55" strokeLinejoin="round">
         <path d="M37 110C24 88 19 60 26 40 33 20 53 10 76 8.5 87 8 95 9.5 101 12.5 85 14.5 69 18.5 58 25.5 47.5 32.5 42.5 44 42.5 58 42.5 76 41.5 94 37 110Z" />
         <path transform="translate(-5 -4)" strokeDasharray="1.2 2.4" d="M37 110C24 88 19 60 26 40 33 20 53 10 76 8.5 87 8 95 9.5 101 12.5 85 14.5 69 18.5 58 25.5 47.5 32.5 42.5 44 42.5 58 42.5 76 41.5 94 37 110Z" />
@@ -150,7 +150,7 @@ export function ShowRow({ kicker, title, body, visual, flip = false, children }:
     <div className="grid items-center gap-10 lg:grid-cols-2 lg:gap-16">
       <div {...reveal()} className={cn('max-w-xl', flip && 'lg:order-2')}>
         {kicker ? <p className="mb-3 text-label uppercase tracking-[0.14em] text-brand-text">{kicker}</p> : null}
-        <h3 className="text-[1.5rem] font-extrabold leading-8 tracking-[-0.02em] md:text-[1.875rem] md:leading-10 [text-wrap:balance]">{title}</h3>
+        <h3 className="text-[1.5rem] font-extrabold leading-8 tracking-[-0.02em] md:text-[1.875rem] md:leading-10 text-balance">{title}</h3>
         <p className="mt-3 text-[1.0625rem] leading-7 text-muted">{body}</p>
         {children}
       </div>

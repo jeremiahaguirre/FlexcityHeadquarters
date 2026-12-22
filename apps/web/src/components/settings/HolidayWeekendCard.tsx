@@ -47,7 +47,7 @@ export function HolidayWeekendCard() {
           <fieldset className="grid gap-2">
             <legend className="mb-1.5 text-small font-semibold text-ink">{t('holidayWeekend.observance')}</legend>
             {options.map((o) => (
-              <label key={o.value} className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-line p-3 text-small text-ink has-[:checked]:border-[rgb(var(--brand))]">
+              <label key={o.value} className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-line p-3 text-small text-ink has-checked:border-[rgb(var(--brand))]">
                 <input type="radio" name="observance" value={o.value} checked={observance === o.value} onChange={() => setObservance(o.value)} className="mt-0.5 h-5 w-5 shrink-0 accent-[rgb(var(--brand))]" />
                 <span>
                   <span className="font-semibold">{o.label}</span>

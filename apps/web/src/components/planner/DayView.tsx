@@ -121,7 +121,7 @@ export function DayView(p: ViewProps & { rows: Row[]; day: string; preview: BarP
                   ))}
                   {p.preview && p.preview.row === r.key ? (
                     <div className={cn('pointer-events-none absolute rounded-lg border-2 border-dashed', dropTone[p.preview.status])} style={{ left: minutesToX(p.preview.start, axis), width: minutesToX(p.preview.end, axis) - minutesToX(p.preview.start, axis), top: 6 + (lane[p.preview.shiftId] ?? count) * LANE, height: LANE - 6 }}>
-                      <span className="absolute -top-0.5 left-1 rounded bg-panel px-1 text-[0.7rem] font-bold tabular-nums">{`${formatTime(`2000-01-01T${hhmm(p.preview.start)}:00`, lng)}–${formatTime(`2000-01-01T${hhmm(p.preview.end)}:00`, lng)}`}</span>
+                      <span className="absolute -top-0.5 left-1 rounded-sm bg-panel px-1 text-[0.7rem] font-bold tabular-nums">{`${formatTime(`2000-01-01T${hhmm(p.preview.start)}:00`, lng)}–${formatTime(`2000-01-01T${hhmm(p.preview.end)}:00`, lng)}`}</span>
                     </div>
                   ) : null}
                   {showNow ? <div className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-danger/70" style={{ left: minutesToX(now, axis) }} aria-hidden="true" /> : null}
@@ -188,8 +188,8 @@ const Bar = memo(function Bar({
         <span className="hidden truncate text-[0.7rem] text-muted sm:inline">{when}</span>
       </button>
       {/* Resize handles: mouse and pen only (keyboard and phones change times in the shift sheet). */}
-      <span aria-hidden="true" onPointerDown={(e) => onPointerDown(e, shift, 'start')} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize rounded-l-lg hover:bg-brand/40 [@media(pointer:coarse)]:hidden" />
-      <span aria-hidden="true" onPointerDown={(e) => onPointerDown(e, shift, 'end')} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize rounded-r-lg hover:bg-brand/40 [@media(pointer:coarse)]:hidden" />
+      <span aria-hidden="true" onPointerDown={(e) => onPointerDown(e, shift, 'start')} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize rounded-l-lg hover:bg-brand/40 pointer-coarse:hidden" />
+      <span aria-hidden="true" onPointerDown={(e) => onPointerDown(e, shift, 'end')} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize rounded-r-lg hover:bg-brand/40 pointer-coarse:hidden" />
     </div>
   );
 });

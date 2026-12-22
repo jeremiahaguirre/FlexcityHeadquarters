@@ -16,7 +16,7 @@ export function DemoBanner() {
   return (
     <div data-demo-banner className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 bg-brand px-4 py-2 text-center text-sm font-medium text-brand-contrast">
       {back ? (
-        <a href={back} className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-white/15 px-3 font-semibold hover:bg-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+        <a href={back} className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-white/15 px-3 font-semibold hover:bg-white/25 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           {t('demo.back')}
         </a>

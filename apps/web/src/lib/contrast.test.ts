@@ -8,10 +8,11 @@ import { describe, expect, it } from 'vitest';
 const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
 const block = (selector: string) => {
   const i = css.indexOf(selector);
+  if (i < 0) throw new Error(`globals.css has no block "${selector}"`);
   const body = css.slice(css.indexOf('{', i) + 1, css.indexOf('}', i));
   return Object.fromEntries([...body.matchAll(/--([\w-]+):\s*(\d+) (\d+) (\d+)/g)].map((m) => [m[1]!, [Number(m[2]), Number(m[3]), Number(m[4])] as const]));
 };
-const light = block(':root {\n  /* Softer');
+const light = block('.fh-paper {\n  /* Softer');
 const dark = block(':root[data-theme="dark"]');
 const lum = ([r, g, b]: readonly number[]) => {
   const f = (v: number) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);

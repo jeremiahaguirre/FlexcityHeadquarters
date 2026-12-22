@@ -65,7 +65,7 @@ export function PayPeople() {
         <CardHeader title={t('payroll.peopleTitle')} description={t('payroll.peopleHelp')} />
         <CardBody className="pt-2">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[42rem] text-small">
+            <table className="w-full min-w-2xl text-small">
               <thead className="text-left text-caption text-muted"><tr><th className="py-2 font-semibold">{t('payroll.employee')}</th><th className="py-2 font-semibold">{t('payroll.directDeposit')}</th><th className="py-2 font-semibold">TD1</th><th className="py-2 font-semibold">SIN</th><th className="relative"><span className="sr-only">{t('common.actions')}</span></th></tr></thead>
               <tbody className="divide-y divide-line">
                 {people.map((p) => {

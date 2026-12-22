@@ -5,7 +5,7 @@ import { type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, ty
 import { cn } from '@/lib/cn';
 
 const control =
-  'block w-full rounded-xl border border-field bg-panel px-3.5 text-body text-ink placeholder:text-muted transition-colors hover:border-ink/50 disabled:border-line disabled:bg-surface aria-[invalid=true]:border-warn';
+  'block w-full rounded-xl border border-field bg-panel px-3.5 text-body text-ink placeholder:text-muted transition-colors hover:border-ink/50 disabled:border-line disabled:bg-surface aria-invalid:border-warn';
 
 /**
  * Label above, optional hint, error below with an icon. Inputs are 16px so phones
@@ -81,14 +81,22 @@ function keyboardFor(p: InputHTMLAttributes<HTMLInputElement>): InputHTMLAttribu
 }
 const plainCode = { autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false } as const;
 
+/** A height or a smaller text size from the caller replaces the default: cn() only joins class names, and the stylesheet's own order would decide. */
+function fieldClass(defaults: string, className?: string): string {
+  let out = defaults;
+  if (/(^|\s)h-/.test(className ?? '')) out = out.replace(/(^|\s)h-11(?=\s|$)/, '');
+  if (/(^|\s)text-(small|caption)(\s|$)/.test(className ?? '')) out = out.replace(/(^|\s)text-body(?=\s|$)/, '');
+  return cn(out, className);
+}
+
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input({ className, ...rest }, ref) {
-  return <input ref={ref} className={cn(control, 'h-11', className)} {...keyboardFor(rest)} {...rest} />;
+  return <input ref={ref} className={fieldClass(`${control} h-11`, className)} {...keyboardFor(rest)} {...rest} />;
 });
 
 export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement>>(function Select({ className, ...rest }, ref) {
-  return <select ref={ref} className={cn(control, 'h-11 pr-9', className)} {...rest} />;
+  return <select ref={ref} className={fieldClass(`${control} h-11 pr-9`, className)} {...rest} />;
 });
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(function Textarea({ className, ...rest }, ref) {
-  return <textarea ref={ref} className={cn(control, 'min-h-[6rem] py-2.5', className)} {...rest} />;
+  return <textarea ref={ref} className={fieldClass(`${control} min-h-24 py-2.5`, className)} {...rest} />;
 });
