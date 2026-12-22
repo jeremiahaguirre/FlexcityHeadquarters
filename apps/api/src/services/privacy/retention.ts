@@ -65,6 +65,7 @@ export async function applyRetention(tx: Tx, now = new Date()): Promise<number> 
   const wh = await tx.webhookDelivery.deleteMany({ where: { status: { not: 'PENDING' }, createdAt: { lt: old } } });
   const ik = await tx.apiIdempotencyKey.deleteMany({ where: { expiresAt: { lt: now } } });
   const s = await tx.refreshToken.deleteMany({ where: { OR: [{ expiresAt: { lt: old } }, { revokedAt: { lt: old } }] } });
+  await tx.userSession.deleteMany({ where: { OR: [{ startedAt: { lt: old } }, { endedAt: { lt: old } }] } });
   await tx.trustedDevice.deleteMany({ where: { OR: [{ expiresAt: { lt: now } }, { revokedAt: { lt: now } }] } });
   const l = await tx.authToken.deleteMany({ where: { OR: [{ expiresAt: { lt: old } }, { usedAt: { lt: old } }] } });
   // Sign-in codes are useless once expired; kept 30 days only so a wrong-try lockout can be looked into.

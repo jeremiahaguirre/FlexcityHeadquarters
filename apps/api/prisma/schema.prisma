@@ -653,6 +653,7 @@ model User {
   accommodations      AccommodationCase[]
   refreshTokens       RefreshToken[]
   trustedDevices      TrustedDevice[]
+  sessions            UserSession[]
   managesDepartments  DepartmentManager[]
   payProfile          PayProfile?
   bankAccounts        BankAccount[]
@@ -699,6 +700,24 @@ model RefreshToken {
   user User @relation(fields: [userId], references: [id], onDelete: Restrict)
 
   @@index([familyId])
+}
+
+/// One sign-in, from start to sign-out (auth/sessions.ts). Its id is the refresh tokens' familyId and
+/// the access token's `sid`.
+model UserSession {
+  id           String    @id @db.Uuid
+  tenantId     String    @db.Uuid
+  userId       String    @db.Uuid
+  startedAt    DateTime  @db.Timestamptz(3)
+  /// When the person last used the app (a tap, a key, a scroll), to within half a minute.
+  lastActiveAt DateTime  @db.Timestamptz(3)
+  endedAt      DateTime? @db.Timestamptz(3)
+  /// 'idle', 'absolute', 'signed_out', 'ended' or 'reused' (EndReason, auth/sessions.ts).
+  endedReason  String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, userId])
 }
 
 /// A device the person has fully signed in on: there, a passkey or the kiosk PIN reopens punches and

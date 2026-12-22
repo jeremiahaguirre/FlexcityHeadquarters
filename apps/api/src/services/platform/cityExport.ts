@@ -36,7 +36,7 @@ import { anonymousResults, type Answers, type Question } from '../surveys/result
 import { isClosed } from '../surveys/surveys.js';
 
 /** Sign-in secrets and FH's own records: never in the export. */
-const SKIP_TABLES = new Set(['AuthToken', 'RefreshToken', 'MfaCode', 'Passkey', 'WebAuthnChallenge', 'PlatformAudit', 'SupportSession', 'BillingAccount', 'PadAgreement', 'PadDebit', 'TenantLogo', 'RateLimitHit', 'PushSubscription', 'TrustedDevice']);
+const SKIP_TABLES = new Set(['AuthToken', 'RefreshToken', 'MfaCode', 'Passkey', 'WebAuthnChallenge', 'PlatformAudit', 'SupportSession', 'BillingAccount', 'PadAgreement', 'PadDebit', 'TenantLogo', 'RateLimitHit', 'PushSubscription', 'TrustedDevice', 'UserSession']);
 /** Columns that are secrets or only the machinery of encryption, by name (secretColumn() catches the rest by shape). */
 const SKIP_COLUMNS = new Set(['nameCiphertext', 'nameIv', 'nameAuthTag', 'passwordHash', 'tokenHash', 'signupKey', 'ssoSubject', 'failedLoginCount', 'lockedUntil', 'lastFailedLoginAt', 'lockoutLevel', 'lastLockedAt', 'knownNetworks', 'oidcSecret', 'ciphertext', 'iv', 'authTag', 'wrappedDataKey', 'wrappedKey', 'kekId', 'sinCiphertext', 'sinIv', 'sinAuthTag', 'sinWrappedKey', 'sinKekId', 'accountCiphertext', 'accountIv', 'accountAuthTag', 'accountWrappedKey', 'accountKekId', 'publicKey', 'originalCiphertext', 'originalIv', 'originalAuthTag', 'p256dh', 'auth']);
 /**

@@ -152,6 +152,6 @@ mfaCodeRouter.post(
       throw new HttpError(400, out.code, 'This code has expired or was already used. Ask for a new one.');
     }
     // Where every role needs a passkey, the code only opens the first one: say so, so the screen goes on to it.
-    res.json({ accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(now), mfa: true, ...(a.ssoStrength ? { sso: a.ssoStrength } : {}), sv: a.sessionsVersion }), ...(a.passkeyEveryone ? { passkeyNext: true } : {}) });
+    res.json({ accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(now), mfa: true, ...(a.ssoStrength ? { sso: a.ssoStrength } : {}), sid: a.session?.id, sv: a.sessionsVersion }), ...(a.passkeyEveryone ? { passkeyNext: true } : {}) });
   }),
 );

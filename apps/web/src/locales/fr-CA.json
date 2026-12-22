@@ -13,6 +13,15 @@
     "update": "Pour le mettre à jour : sur iPhone ou iPad, allez à Réglages › Général › Mise à jour logicielle. Sur Android, mettez Chrome à jour dans le Play Store. Sur un ordinateur, mettez le navigateur à jour depuis son menu Aide ou À propos, ou installez la dernière version de Chrome, Edge, Firefox ou Safari. Rouvrez ensuite cette page.",
     "kiosk": "C’est la tablette partagée de votre installation : demandez à votre superviseur de la mettre à jour. D’ici là, pointez dans l’application sur votre téléphone, ou demandez à votre superviseur comment enregistrer vos heures."
   },
+  "sessionTimeout": {
+    "idleTitle": "Êtes-vous toujours là?",
+    "idleBody": "Personne n’a utilisé l’application depuis un moment. Votre session se fermera dans {{time}}; tout ce qui n’est pas enregistré sera perdu.",
+    "stay": "Rester connecté",
+    "signOut": "Se déconnecter",
+    "endingTitle": "Votre session se fermera bientôt",
+    "endingBody": "À {{time}}, votre session atteindra la durée maximale permise. Enregistrez votre travail, puis reconnectez-vous.",
+    "ok": "OK"
+  },
   "login": {
     "title": "Connexion",
     "email": "Courriel",
@@ -33,6 +42,10 @@
     "ssoTitle": "Connexion en cours",
     "ssoFinishing": "Finalisation de l’authentification unique…",
     "backToSignIn": "Retour à la connexion",
+    "ended": {
+      "idle": "Votre session s’est fermée parce que l’application n’a pas été utilisée pendant un certain temps. Connectez-vous pour continuer.",
+      "limit": "Votre session avait atteint la durée maximale permise. Reconnectez-vous pour continuer."
+    },
     "ssoErrors": {
       "generic": "L’authentification unique n’a pas fonctionné. Réessayez ou communiquez avec les RH.",
       "SSO_REQUIRED": "Votre organisation utilise l’authentification unique. Utilisez le bouton ci-dessus.",
@@ -540,6 +553,8 @@
     "ALREADY_SET_UP": "Cette personne a déjà configuré sa connexion. Elle peut utiliser « Mot de passe oublié » sur la page de connexion.",
     "KEY_CANNOT_CHANGE_EMAIL": "Une clé d’API ne peut pas modifier le courriel de connexion d’une personne ayant un accès de supervision ou d’administration.",
     "MFA_CODE_FIRST": "Confirmez d’abord avec un code de connexion, puis ajoutez une clé d’accès.",
+    "SESSION_IDLE": "Votre session s’est fermée parce que l’application n’a pas été utilisée pendant un certain temps. Reconnectez-vous.",
+    "SESSION_EXPIRED": "Votre session a atteint la durée maximale permise. Reconnectez-vous.",
     "SESSION_ENDED": "Cette session a été déconnectée parce que le mot de passe a changé ou qu’une clé d’accès a été retirée. Reconnectez-vous.",
     "WHOLE_ORGANIZATION_ONLY": "Ce réglage vaut pour toute l’organisation et revient à une personne dont l’accès n’est pas limité à un service.",
     "HR_ONLY": "Seul un administrateur RH peut faire ceci.",

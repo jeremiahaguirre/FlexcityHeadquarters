@@ -41,8 +41,10 @@ export const unionAccessOf = (a: AuthContext): UnionAccess => ({
   mfa: a.mfa,
 });
 
+/** Seconds since the person last tapped, typed or scrolled in the app (auth/sessions.ts). */
+export const IDLE_HEADER = 'x-fh-idle';
 /** Headers passed on from the browser's request: the token, the organization's host, the app version. */
-const PASSED = ['authorization', 'x-tenant-subdomain', 'x-fh-client'] as const;
+const PASSED = ['authorization', 'x-tenant-subdomain', 'x-fh-client', IDLE_HEADER] as const;
 
 export interface UnionAccessOptions {
   /** The main API's private address, e.g. http://api.fh-production.internal:4000 (API_URL). */

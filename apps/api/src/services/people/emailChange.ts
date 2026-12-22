@@ -8,6 +8,7 @@
  *   email waits for the person to confirm it from the new address. The old address is told at
  *   once, and again when it changes. A never-used account (a fresh invitation) changes directly.
  */
+import { endSessions } from '../../auth/sessions.js';
 import type { User } from '../../generated/prisma/client.js';
 import type { AuthContext } from '../../auth/middleware.js';
 import { appUrl, consumeAuthToken, issueAuthToken } from '../../auth/authTokens.js';
@@ -51,7 +52,7 @@ export async function hasSignedIn(tx: Tx, u: Pick<User, 'id' | 'passwordHash' | 
 export async function applyEmail(tx: Tx, tenantId: string, before: Pick<User, 'id' | 'email' | 'locale'>, email: string) {
   await lockSessions(tx, before.id, 'end');
   await tx.user.update({ where: { id: before.id }, data: { email, pendingEmail: null, pendingEmailAt: null, sessionsVersion: { increment: 1 } } });
-  await tx.refreshToken.updateMany({ where: { userId: before.id, revokedAt: null }, data: { revokedAt: new Date() } });
+  await endSessions(tx, { userId: before.id }, 'ended');
   await tx.authToken.updateMany({ where: { userId: before.id, usedAt: null }, data: { usedAt: new Date() } });
   await tx.emailOutbox.create({ data: { tenantId, toEmail: before.email, template: 'email_changed', locale: before.locale, params: { newEmail: masked(email) } } });
   // Every API process drops the cached sessions version, announced when this commits.

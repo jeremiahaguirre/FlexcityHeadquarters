@@ -7,6 +7,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { HttpError, forbidden } from '../lib/errors.js';
 import type { Permission } from './permissions.js';
 import { type SsoStrength, verifyAccessToken } from './tokens.js';
+import { ADMIN_LIMITS, type SessionLimits, STAFF_LIMITS, idleMsOf, useSession } from './sessions.js';
 import { CUSTOM_ROLE_PERMISSIONS, type Scope, customAccess, scopeOf, sessionState, stillActive, wholeOrganizationPermissions } from '../services/people/customRoles.js';
 import { managedScope } from '../services/people/departments.js';
 import { type FeatureKey, tenantFeatures, tenantSettings, withoutDisabled } from '../services/platform/features.js';
@@ -14,7 +15,7 @@ import { permissionsWithOverrides } from '../services/platform/roleOverrides.js'
 import { type Module, allowedWhileSuspended, hasModule } from '../services/billing/entitlements.js';
 import { SETUP_PERMISSIONS, supportStillAllowed } from '../services/platform/support.js';
 import { audit, withTenant } from '../lib/db.js';
-import { CREDENTIAL_EXPIRED_HEADER } from '../lib/unionAccess.js';
+import { CREDENTIAL_EXPIRED_HEADER, IDLE_HEADER } from '../lib/unionAccess.js';
 import { canonicalPath, routedPath } from '../lib/canonicalPath.js';
 
 export interface AuthContext {
@@ -42,6 +43,8 @@ export interface AuthContext {
   codeConfirmed?: boolean;
   /** What single sign-on proved, if this is an SSO session no passkey has confirmed yet ('legacy': open at the release). */
   ssoStrength?: SsoStrength;
+  /** This sign-in (UserSession): how long it has lasted, when it was last used, and the limits it's held to. */
+  session?: { id: string; startedAt: Date; lastActiveAt: Date; limits: SessionLimits };
   /** The sessions version the access token carries (User.sessionsVersion); a re-issued token keeps it. */
   sessionsVersion?: number;
   /** Where supervisory capabilities reach: null = the whole organization, else a department. */
@@ -53,7 +56,7 @@ export interface AuthContext {
 }
 
 /** What someone who still owes a second factor may reach: enough to give it (a passkey or a code), or set up a passkey. */
-const MFA_EXEMPT = [/^\/api\/me$/, /^\/api\/me\/passkeys(\/|$)/, /^\/api\/auth\/passkey-reset$/, /^\/api\/auth\/passkeys$/, /^\/api\/auth\/step-up(\/|$)/, /^\/api\/auth\/mfa\/(options|code|code\/verify)$/];
+const MFA_EXEMPT = [/^\/api\/me(\/session)?$/, /^\/api\/me\/passkeys(\/|$)/, /^\/api\/auth\/passkey-reset$/, /^\/api\/auth\/passkeys$/, /^\/api\/auth\/step-up(\/|$)/, /^\/api\/auth\/mfa\/(options|code|code\/verify)$/];
 /** Powers that need the same second factor as HR. */
 export const ADMIN_LEVEL: ReadonlySet<string> = new Set<string>(['users.write', 'tenant.configure', 'payroll.approve', 'payroll.export', 'roles.manage', 'documents.manage', 'billing.manage', 'audit.read']);
 /**
@@ -111,7 +114,7 @@ const QUICK_PERMISSIONS: ReadonlySet<string> = new Set(['timeclock.punch', 'lone
 export const quickMayOpen = (method: string, url: string) => QUICK_ALLOWED.has(`${method} ${canonicalPath(url)}`);
 
 /** All a closed organization's administrators can reach: who they are, their passkeys or a sign-in code, and the export. */
-const CLOSED_EXPORT = /^\/api\/(me|me\/passkeys(\/.*)?|auth\/passkeys|auth\/step-up(\/options)?|auth\/mfa\/(options|code|code\/verify)|data-export(\/.*)?)$/;
+const CLOSED_EXPORT = /^\/api\/(me|me\/session|me\/passkeys(\/.*)?|auth\/passkeys|auth\/step-up(\/options)?|auth\/mfa\/(options|code|code\/verify)|data-export(\/.*)?)$/;
 const mfaExempt = (url: string) => MFA_EXEMPT.some((r) => r.test(url.split('?')[0]!));
 
 declare global {
@@ -159,6 +162,21 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       const exportOnly = exportUntil && exportUntil > new Date() && granted.has('tenant.configure') && !claims.sup && CLOSED_EXPORT.test(req.originalUrl.split('?')[0]!);
       if (!exportOnly) throw new HttpError(403, 'ORG_DISABLED', 'This organization’s account is closed. Contact FlexcityHeadquarters.');
     }
+    // Automatic sign-out: the session's own limits, the shorter ones for HR-level powers, judged on
+    // every request. (A token without `sid` is from the version before this one and lasts 15 minutes
+    // at most; support visits and quick punch have their own, shorter ends.)
+    const limits = isAdminLevel(granted) ? ADMIN_LIMITS : STAFF_LIMITS;
+    const times =
+      claims.sid && !claims.sup && !claims.quick
+        ? await useSession({ tenantId: claims.tid, userId: claims.sub, id: claims.sid, limits, idleMs: idleMsOf(req.header(IDLE_HEADER)) }).catch((e: unknown) => {
+            // Signed in properly and out by time: like an expired token, not a failure of this address.
+            if (e instanceof HttpError && e.status === 401) {
+              res.locals.credentialExpired = true;
+              res.setHeader(CREDENTIAL_EXPIRED_HEADER, '1');
+            }
+            throw e;
+          })
+        : null;
     const permissions = withoutDisabled(granted, features);
     // Single sign-on without the proof these powers need never counts as the second factor, whenever
     // the powers were given: checked here, not once at sign-in.
@@ -185,6 +203,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       passkeyEveryone: everyone,
       codeConfirmed: claims.mfa === true && claims.pk !== true && !claims.sso,
       ...(claims.sso ? { ssoStrength: claims.sso } : {}),
+      ...(times ? { session: { id: claims.sid!, ...times, limits } } : {}),
       sessionsVersion: claims.sv ?? 0,
       scope,
       wholeOrg: wholeOrganizationPermissions(builtIn, custom, scope, claims.roles),

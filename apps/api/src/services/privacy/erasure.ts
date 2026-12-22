@@ -16,6 +16,7 @@
  *
  * Hard deletes never happen; FK relations are ON DELETE RESTRICT.
  */
+import { endSessions } from '../../auth/sessions.js';
 import { forgetPreferences } from '../scheduling/preferences.js';
 import { forgetMessages } from '../messaging/records.js';
 import { forgetSurveys } from '../surveys/surveys.js';
@@ -44,7 +45,7 @@ export async function requestErasure(tx: Tx, tenantId: string, actorId: string, 
   forgetActive(userId);
   // Remove from future work immediately.
   await tx.shift.updateMany({ where: { userId, startsAt: { gt: now } }, data: { userId: null, conflictReason: 'Staff member left' } });
-  await tx.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } });
+  await endSessions(tx, { userId }, 'ended');
   await tx.trustedDevice.deleteMany({ where: { userId } });
   await tx.user.update({ where: { id: userId }, data: { calendarTokenHash: null, calendarTokenAt: null } });
   // Other people's details, kept only for emergencies: no reason to keep them.

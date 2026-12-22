@@ -55,6 +55,6 @@ passkeyResetUseRouter.post(
       return { removed, ended, sv };
     });
     await forgetSessions(a.userId);
-    res.json({ removed: out.removed, sessionsEnded: out.ended, accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: true, ...(a.ssoStrength ? { sso: a.ssoStrength } : {}), sv: out.sv }) });
+    res.json({ removed: out.removed, sessionsEnded: out.ended, accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: true, ...(a.ssoStrength ? { sso: a.ssoStrength } : {}), sid: a.session?.id, sv: out.sv }) });
   }),
 );

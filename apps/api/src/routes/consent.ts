@@ -24,7 +24,7 @@ export async function consentRequired(tx: Parameters<Parameters<typeof withTenan
  */
 const OPEN = [
   /^\/me$/,
-  /^\/me\/consent$/,
+  /^\/me\/(consent|session)$/,
   /^\/me\/(passkeys|password|push)(\/|$)/,
   /^\/push\/key$/,
   // Safety never waits on paperwork: working-alone check-ins, help, and the people monitoring them.

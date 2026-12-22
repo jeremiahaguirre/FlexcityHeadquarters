@@ -1,9 +1,11 @@
 /** Signing in to an organization: password sign-in, refreshing and ending a session, password reset. */
+import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { appUrl, consumeAuthToken, issueAuthToken } from '../auth/authTokens.js';
 import { allow, reserve } from '../auth/rateLimit.js';
 import { refuseBreached } from '../auth/breachedPasswords.js';
+import { STAFF_LIMITS, endSessions, forgetSessionClock, sessionRefusal } from '../auth/sessions.js';
 import { epochSeconds, hashPassword, signAccessToken, issueRefreshToken, rotateRefreshToken, revokeRefreshFamily, verifyPassword, lockSessions } from '../auth/tokens.js';
 import { forgetSessions } from '../services/people/customRoles.js';
 import { config } from '../config.js';
@@ -45,12 +47,13 @@ export function checkPasswordWords(password: string, about: Parameters<typeof is
   if (hasBlockedWord(password, cities)) throw new HttpError(400, 'PASSWORD_BLOCKED_WORD', 'Don’t use a job word (such as supervisor or guard), a city’s name or “FlexCity” in your password.');
 }
 
-export const cookieOpts = () => ({
+/** The refresh cookie, for no longer than a session can last. */
+export const cookieOpts = (startedAt = new Date()) => ({
   httpOnly: true,
   secure: config().NODE_ENV === 'production',
   sameSite: 'strict' as const,
   path: '/api/auth',
-  maxAge: config().REFRESH_TOKEN_TTL_DAYS * 86_400_000,
+  maxAge: Math.max(0, startedAt.getTime() + STAFF_LIMITS.absoluteMs - Date.now()),
 });
 
 export const authRouter = Router();
@@ -172,8 +175,9 @@ authRouter.post(
       // A sign-in from a known network during a whole-account lock leaves the lock for everyone else.
       const stillLocked = !!user.lockedUntil && user.lockedUntil > now;
       await tx.user.update({ where: { id: user.id }, data: { knownNetworks: rememberNetwork(user.knownNetworks, attempt!.network, policy, now.getTime()), ...(stillLocked ? {} : { failedLoginCount: 0, lockedUntil: null, lockoutLevel: 0 }) } });
-      const refresh = await issueRefreshToken(tx, tenantId, user.id);
-      return { kind: 'ok' as const, user, refresh };
+      const sid = randomUUID();
+      const refresh = await issueRefreshToken(tx, tenantId, user.id, sid);
+      return { kind: 'ok' as const, user, refresh, sid };
     });
     // A right password isn't a failure: its places are given back, whatever the outcome.
     if (ok) {
@@ -193,7 +197,7 @@ authRouter.post(
       throw INVALID_LOGIN();
     }
     const result = outcome;
-    const accessToken = await signAccessToken({ sub: result.user.id, tid: tenantId, roles: result.user.roles, aat: epochSeconds(), sv: result.user.sessionsVersion });
+    const accessToken = await signAccessToken({ sub: result.user.id, tid: tenantId, roles: result.user.roles, aat: epochSeconds(), sid: result.sid, sv: result.user.sessionsVersion });
     res.cookie(COOKIE, result.refresh, cookieOpts());
     res.json({
       accessToken,
@@ -210,18 +214,22 @@ authRouter.post(
     const tenantId = req.tenantId!;
     const rotated = await withTenant(tenantId, async (tx) => {
       const r = await rotateRefreshToken(tx, raw);
-      if (!r) return null;
+      if (!r || r.ended) return r;
       const user = await tx.user.findUniqueOrThrow({ where: { id: r.userId } });
       if (user.status !== 'ACTIVE' || user.processingRestrictedAt) return null;
       // Read after the rotation's lock: a change that ended this session has committed or waits for this one.
       return { ...r, roles: user.roles, sv: user.sessionsVersion };
     });
-    if (!rotated) {
+    if (!rotated || rotated.ended) {
       res.clearCookie(COOKIE, { path: '/api/auth' });
+      if (rotated) {
+        res.locals.credentialExpired = true;
+        throw sessionRefusal(rotated.ended);
+      }
       throw new HttpError(401, 'UNAUTHENTICATED', 'Session expired');
     }
-    res.cookie(COOKIE, rotated.token, cookieOpts());
-    res.json({ accessToken: await signAccessToken({ sub: rotated.userId, tid: tenantId, roles: rotated.roles, aat: epochSeconds(rotated.authenticatedAt), mfa: rotated.mfa, ...(rotated.passkey ? { pk: true } : {}), ...(rotated.ssoStrength ? { sso: rotated.ssoStrength } : {}), sv: rotated.sv }) });
+    res.cookie(COOKIE, rotated.token, cookieOpts(rotated.startedAt));
+    res.json({ accessToken: await signAccessToken({ sub: rotated.userId, tid: tenantId, roles: rotated.roles, aat: epochSeconds(rotated.authenticatedAt), mfa: rotated.mfa, ...(rotated.passkey ? { pk: true } : {}), ...(rotated.ssoStrength ? { sso: rotated.ssoStrength } : {}), sid: rotated.sessionId, sv: rotated.sv }) });
   }),
 );
 
@@ -229,7 +237,9 @@ authRouter.post(
   '/auth/logout',
   h(async (req, res) => {
     const raw = req.cookies?.[COOKIE] as string | undefined;
-    if (raw) await withTenant(req.tenantId!, (tx) => revokeRefreshFamily(tx, raw));
+    const ended = raw ? await withTenant(req.tenantId!, (tx) => revokeRefreshFamily(tx, raw)) : null;
+    // The access token still in hand stops working too.
+    if (ended) await forgetSessionClock(ended);
     res.clearCookie(COOKIE, { path: '/api/auth' });
     res.status(204).end();
   }),
@@ -305,7 +315,7 @@ authRouter.post(
       // Every session ends, refreshes in progress included, and access tokens issued before now stop working.
       await lockSessions(tx, t.userId, 'end');
       await tx.user.update({ where: { id: t.userId }, data: { sessionsVersion: { increment: 1 } } });
-      await tx.refreshToken.updateMany({ where: { userId: t.userId, revokedAt: null }, data: { revokedAt: new Date() } });
+      await endSessions(tx, { userId: t.userId }, 'ended');
       await notify(tx, tenantId, [{ userId: t.userId, type: t.purpose === 'INVITE' ? 'welcome' : 'password_changed', link: '/profile' }]);
       return t.userId;
     });

@@ -8,6 +8,7 @@ import type { AccessRole } from '../generated/prisma/client.js';
 import { SignJWT, jwtVerify } from 'jose';
 import { config } from '../config.js';
 import type { Tx } from '../lib/db.js';
+import { STAFF_LIMITS, endSessions, ensureSession, pastLimit } from './sessions.js';
 
 const scryptAsync = promisify(scrypt) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
 
@@ -21,6 +22,8 @@ export interface AccessClaims {
   mfa?: boolean;
   /** This session proved a passkey (RefreshToken.passkeyAt): the factor every city staff role needs (D-38). */
   pk?: boolean;
+  /** The session it belongs to (UserSession, RefreshToken.familyId): its limits and end apply on every request. */
+  sid?: string;
   /** An FH support visit (SupportSession id): read-only, consent-based. */
   sup?: string;
   /** Quick punch (routes/quick.ts): opens punches and working-alone check-ins only. */
@@ -44,7 +47,7 @@ export const asSsoStrength = (v: unknown): SsoStrength | undefined => (typeof v 
 const secret = () => new TextEncoder().encode(config().JWT_SECRET);
 
 export async function signAccessToken(claims: AccessClaims, ttlSeconds?: number): Promise<string> {
-  return new SignJWT({ tid: claims.tid, roles: claims.roles, ...(claims.aat ? { aat: claims.aat } : {}), ...(claims.mfa ? { mfa: true } : {}), ...(claims.pk ? { pk: true } : {}), ...(claims.sup ? { sup: claims.sup } : {}), ...(claims.quick ? { quick: true } : {}), ...(claims.sso ? { sso: claims.sso } : {}), ...(claims.sv ? { sv: claims.sv } : {}) })
+  return new SignJWT({ tid: claims.tid, roles: claims.roles, ...(claims.aat ? { aat: claims.aat } : {}), ...(claims.mfa ? { mfa: true } : {}), ...(claims.pk ? { pk: true } : {}), ...(claims.sid ? { sid: claims.sid } : {}), ...(claims.sup ? { sup: claims.sup } : {}), ...(claims.quick ? { quick: true } : {}), ...(claims.sso ? { sso: claims.sso } : {}), ...(claims.sv ? { sv: claims.sv } : {}) })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(claims.sub)
     .setIssuedAt()
@@ -57,12 +60,15 @@ export async function verifyAccessToken(token: string): Promise<AccessClaims> {
   if (typeof payload.sub !== 'string' || typeof payload.tid !== 'string' || !Array.isArray(payload.roles)) {
     throw new Error('Malformed token');
   }
-  return { sub: payload.sub, tid: payload.tid, roles: payload.roles as AccessRole[], aat: typeof payload.aat === 'number' ? payload.aat : undefined, mfa: payload.mfa === true, ...(payload.pk === true ? { pk: true } : {}), ...(typeof payload.sup === 'string' ? { sup: payload.sup } : {}), ...(payload.quick !== undefined ? { quick: true } : {}), ...(asSsoStrength(payload.sso) ? { sso: asSsoStrength(payload.sso) } : {}), ...(typeof payload.sv === 'number' ? { sv: payload.sv } : {}) };
+  return { sub: payload.sub, tid: payload.tid, roles: payload.roles as AccessRole[], aat: typeof payload.aat === 'number' ? payload.aat : undefined, mfa: payload.mfa === true, ...(payload.pk === true ? { pk: true } : {}), ...(typeof payload.sid === 'string' ? { sid: payload.sid } : {}), ...(typeof payload.sup === 'string' ? { sup: payload.sup } : {}), ...(payload.quick !== undefined ? { quick: true } : {}), ...(asSsoStrength(payload.sso) ? { sso: asSsoStrength(payload.sso) } : {}), ...(typeof payload.sv === 'number' ? { sv: payload.sv } : {}) };
 }
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
-/** Issue an opaque refresh token. Only its hash is stored. */
+/**
+ * Issue an opaque refresh token. Only its hash is stored. A new `familyId` starts a session
+ * (sessions.ts); no refresh token outlives its session's longest possible time.
+ */
 export async function issueRefreshToken(
   tx: Tx,
   tenantId: string,
@@ -74,6 +80,7 @@ export async function issueRefreshToken(
   passkeyAt: Date | null = null,
 ): Promise<string> {
   const raw = randomBytes(32).toString('base64url');
+  const { startedAt } = await ensureSession(tx, tenantId, userId, familyId);
   await tx.refreshToken.create({
     data: {
       tenantId,
@@ -84,7 +91,7 @@ export async function issueRefreshToken(
       ssoStrength,
       passkeyAt,
       tokenHash: sha256(raw),
-      expiresAt: new Date(Date.now() + config().REFRESH_TOKEN_TTL_DAYS * 86_400_000),
+      expiresAt: new Date(startedAt.getTime() + STAFF_LIMITS.absoluteMs),
     },
   });
   return raw;
@@ -93,11 +100,13 @@ export async function issueRefreshToken(
 /**
  * Rotate a refresh token. Presenting an already-revoked token means it was
  * stolen and replayed: the whole family is revoked and the user must log in again.
+ * A session past everyone's limits ends here (`ended`). The shorter ones for HR-level powers are
+ * requireAuth's: refreshing isn't activity, so nothing is lost by the time it looks.
  */
 export async function rotateRefreshToken(
   tx: Tx,
   raw: string,
-): Promise<{ userId: string; tenantId: string; token: string; authenticatedAt: Date; mfa: boolean; passkey: boolean; ssoStrength: SsoStrength | null } | null> {
+): Promise<{ ended: 'idle' | 'absolute' } | { ended?: undefined; userId: string; tenantId: string; sessionId: string; startedAt: Date; token: string; authenticatedAt: Date; mfa: boolean; passkey: boolean; ssoStrength: SsoStrength | null } | null> {
   const found = await tx.refreshToken.findUnique({ where: { tokenHash: sha256(raw) }, select: { userId: true } });
   if (!found) return null;
   // Waits for an "end other sessions" in progress, then reads the token as it left it: a rotation
@@ -107,15 +116,21 @@ export async function rotateRefreshToken(
   if (!existing) return null;
   if (existing.revokedAt || existing.expiresAt < new Date()) {
     if (existing.revokedAt) {
-      await tx.refreshToken.updateMany({ where: { familyId: existing.familyId, revokedAt: null }, data: { revokedAt: new Date() } });
+      await endSessions(tx, { id: existing.familyId }, 'reused');
     }
     return null;
+  }
+  const session = await ensureSession(tx, existing.tenantId, existing.userId, existing.familyId);
+  const over = pastLimit(session, STAFF_LIMITS);
+  if (over || session.endedAt) {
+    await endSessions(tx, { id: existing.familyId }, over ?? 'ended');
+    return over ? { ended: over } : null;
   }
   // The row as it is once locked: a step-up or second factor that committed meanwhile is carried over.
   const current = await tx.refreshToken.update({ where: { id: existing.id }, data: { revokedAt: new Date() } });
   // Rotation keeps the original sign-in time and second factor: refreshing is not proving who you are.
   const token = await issueRefreshToken(tx, current.tenantId, current.userId, current.familyId, current.authenticatedAt, current.mfaAt, asSsoStrength(current.ssoStrength) ?? null, current.passkeyAt);
-  return { userId: current.userId, tenantId: current.tenantId, token, authenticatedAt: current.authenticatedAt, mfa: !!current.mfaAt, passkey: !!current.passkeyAt, ssoStrength: asSsoStrength(current.ssoStrength) ?? null };
+  return { userId: current.userId, tenantId: current.tenantId, sessionId: current.familyId, startedAt: session.startedAt, token, authenticatedAt: current.authenticatedAt, mfa: !!current.mfaAt, passkey: !!current.passkeyAt, ssoStrength: asSsoStrength(current.ssoStrength) ?? null };
 }
 
 /**
@@ -133,8 +148,7 @@ export async function revokeOtherSessions(tx: Tx, userId: string, current: { raw
   const byCookie = current.raw ? live.find((t) => t.tokenHash === sha256(current.raw!)) : undefined;
   const sec = (d: Date | null | undefined) => (d ? Math.floor(d.getTime() / 1000) : null);
   const keep = new Set(byCookie ? [byCookie.familyId] : live.filter((t) => current.authenticatedAt && sec(t.authenticatedAt) === sec(current.authenticatedAt)).map((t) => t.familyId));
-  const ended = await tx.refreshToken.updateMany({ where: { userId, revokedAt: null, familyId: { notIn: [...keep] } }, data: { revokedAt: new Date() } });
-  return ended.count;
+  return endSessions(tx, { userId, id: { notIn: [...keep] } }, 'ended');
 }
 
 /**
@@ -147,11 +161,12 @@ export async function lockSessions(tx: Tx, userId: string, mode: 'rotate' | 'end
   else await tx.$queryRaw`SELECT 1 FROM "User" WHERE id = ${userId}::uuid FOR KEY SHARE`;
 }
 
-export async function revokeRefreshFamily(tx: Tx, raw: string): Promise<void> {
+/** Signs out the session behind this refresh token, and returns its id. */
+export async function revokeRefreshFamily(tx: Tx, raw: string): Promise<string | null> {
   const existing = await tx.refreshToken.findUnique({ where: { tokenHash: sha256(raw) } });
-  if (existing) {
-    await tx.refreshToken.updateMany({ where: { familyId: existing.familyId, revokedAt: null }, data: { revokedAt: new Date() } });
-  }
+  if (!existing) return null;
+  await endSessions(tx, { id: existing.familyId }, 'signed_out');
+  return existing.familyId;
 }
 
 export async function hashPassword(password: string): Promise<string> {
@@ -192,5 +207,7 @@ export async function markReauthenticated(tx: Tx, userId: string, raw: string | 
 export async function liveSession(tx: Tx, raw: string): Promise<{ userId: string; tenantId: string; familyId: string; authenticatedAt: Date; mfaAt: Date | null; passkeyAt: Date | null } | null> {
   const s = await tx.refreshToken.findUnique({ where: { tokenHash: sha256(raw) }, select: { userId: true, tenantId: true, familyId: true, authenticatedAt: true, mfaAt: true, passkeyAt: true, revokedAt: true, expiresAt: true } });
   if (!s || s.revokedAt || s.expiresAt < new Date()) return null;
+  const session = await tx.userSession.findUnique({ where: { id: s.familyId } });
+  if (session && (session.endedAt || pastLimit(session, STAFF_LIMITS))) return null;
   return { userId: s.userId, tenantId: s.tenantId, familyId: s.familyId, authenticatedAt: s.authenticatedAt, mfaAt: s.mfaAt, passkeyAt: s.passkeyAt };
 }

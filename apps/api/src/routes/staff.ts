@@ -121,6 +121,13 @@ staffRouter.get(
   }),
 );
 
+/** How long before this sign-in ends by itself (auth/sessions.ts), in seconds. Asking isn't activity: the idle header says when the person last was. */
+staffRouter.get('/me/session', (req, res) => {
+  const s = authOf(req).session;
+  const left = (from: Date, ms: number) => Math.max(0, Math.round((from.getTime() + ms - Date.now()) / 1000));
+  res.json(s ? { idleLeft: left(s.lastActiveAt, s.limits.idleMs), left: left(s.startedAt, s.limits.absoluteMs), idleMinutes: s.limits.idleMs / 60_000 } : null);
+});
+
 staffRouter.patch(
   '/me',
   h(async (req, res) => {

@@ -13,6 +13,15 @@
     "update": "To update: on an iPhone or iPad, go to Settings › General › Software Update. On Android, update Chrome in the Play Store. On a computer, update the browser from its Help or About menu, or install the newest Chrome, Edge, Firefox or Safari. Then open this page again.",
     "kiosk": "This is your facility’s shared tablet: ask your supervisor to update it. Until then, punch in and out in the app on your phone, or ask your supervisor how to record your time."
   },
+  "sessionTimeout": {
+    "idleTitle": "Are you still there?",
+    "idleBody": "Nobody has used the app for a while. You’ll be signed out in {{time}}; anything you haven’t saved will be lost.",
+    "stay": "Stay signed in",
+    "signOut": "Sign out",
+    "endingTitle": "You’ll be signed out soon",
+    "endingBody": "At {{time}} you’ll have been signed in for the longest time allowed. Save your work, then sign in again.",
+    "ok": "OK"
+  },
   "login": {
     "title": "Sign in",
     "email": "Email",
@@ -33,6 +42,10 @@
     "ssoTitle": "Signing you in",
     "ssoFinishing": "Finishing single sign-on…",
     "backToSignIn": "Back to sign-in",
+    "ended": {
+      "idle": "You were signed out because the app wasn’t used for a while. Sign in to carry on.",
+      "limit": "You’d been signed in for the longest time allowed. Sign in again to carry on."
+    },
     "ssoErrors": {
       "generic": "Single sign-on didn’t work. Try again, or ask HR.",
       "SSO_REQUIRED": "Your organization signs in with single sign-on. Use the button above.",
@@ -540,6 +553,8 @@
     "ALREADY_SET_UP": "This person has already set up their sign-in. They can use “Forgot password” on the sign-in page.",
     "KEY_CANNOT_CHANGE_EMAIL": "An API key can’t change the sign-in email of someone with supervisory or administrator access.",
     "MFA_CODE_FIRST": "Confirm with a sign-in code first, then add a passkey.",
+    "SESSION_IDLE": "You were signed out because the app wasn’t used for a while. Sign in again.",
+    "SESSION_EXPIRED": "You’ve been signed in for the longest time allowed. Sign in again.",
     "SESSION_ENDED": "This session was signed out because the password changed or a passkey was removed. Sign in again.",
     "WHOLE_ORGANIZATION_ONLY": "This is set for the whole organization, by someone whose access isn’t limited to a department.",
     "HR_ONLY": "Only an HR administrator can do this.",

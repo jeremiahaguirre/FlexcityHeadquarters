@@ -1,5 +1,6 @@
 import type { Tx } from '../lib/db.js';
 import { forgetSessions } from '../services/people/customRoles.js';
+import { endSessions } from './sessions.js';
 import { lockSessions } from './tokens.js';
 
 /**
@@ -11,7 +12,7 @@ import { lockSessions } from './tokens.js';
 export async function endAllSignIns(tx: Tx, userId: string): Promise<void> {
   await lockSessions(tx, userId, 'end');
   await tx.user.update({ where: { id: userId }, data: { sessionsVersion: { increment: 1 } } });
-  await tx.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
+  await endSessions(tx, { userId }, 'ended');
   await tx.authToken.updateMany({ where: { userId, usedAt: null }, data: { usedAt: new Date() } });
   await forgetSessions(userId, tx);
 }

@@ -2,6 +2,7 @@
  * Passkey sign-in, setup and the "confirm it's you" second step for
  * organization users. See services/auth/passkeys.ts.
  */
+import { randomUUID } from 'node:crypto';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import { Router } from 'express';
 import { notify, usersWithPermission } from '../services/notifications/notifier.js';
@@ -81,12 +82,13 @@ passkeyAuthRouter.post(
       await tx.user.update({ where: { id: user.id }, data: { knownNetworks, ...(stillLocked ? {} : { failedLoginCount: 0, lockedUntil: null, lockoutLevel: 0 }) } });
       // A passkey is something you have, unlocked by something you are or know: both factors.
       const now = new Date();
-      return { user, refresh: await issueRefreshToken(tx, tenantId, user.id, undefined, now, now, null, now) };
+      const sid = randomUUID();
+      return { user, sid, refresh: await issueRefreshToken(tx, tenantId, user.id, sid, now, now, null, now) };
     });
     await slot();
     res.cookie(COOKIE, out.refresh, cookieOpts());
     res.json({
-      accessToken: await signAccessToken({ sub: out.user.id, tid: tenantId, roles: out.user.roles, aat: epochSeconds(), mfa: true, pk: true, sv: out.user.sessionsVersion }),
+      accessToken: await signAccessToken({ sub: out.user.id, tid: tenantId, roles: out.user.roles, aat: epochSeconds(), mfa: true, pk: true, sid: out.sid, sv: out.user.sessionsVersion }),
       user: { id: out.user.id, firstName: out.user.firstName, lastName: out.user.lastName, roles: out.user.roles, locale: out.user.locale },
     });
   }),
@@ -125,7 +127,7 @@ passkeyAuthRouter.post(
     const raw = req.cookies?.[COOKIE] as string | undefined;
     await withTenant(a.tenantId, (tx) => markReauthenticated(tx, a.userId, raw, new Date(), usedPasskey, usedPasskey));
     // A password step-up doesn't settle what single sign-on didn't prove; the token keeps it (so does the refresh row).
-    res.json({ accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: a.mfa || usedPasskey, ...(usedPasskey || a.passkey ? { pk: true } : {}), ...(!usedPasskey && a.ssoStrength ? { sso: a.ssoStrength } : {}), sv: a.sessionsVersion }) });
+    res.json({ accessToken: await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: a.mfa || usedPasskey, ...(usedPasskey || a.passkey ? { pk: true } : {}), ...(!usedPasskey && a.ssoStrength ? { sso: a.ssoStrength } : {}), sid: a.session?.id, sv: a.sessionsVersion }) });
   }),
 );
 
@@ -225,7 +227,7 @@ const addPasskey = h(async (req, res) => {
   if (a.mfaPending) {
     const raw = req.cookies?.[COOKIE] as string | undefined;
     await withTenant(a.tenantId, (tx) => markReauthenticated(tx, a.userId, raw, new Date(), true, true));
-    const accessToken = await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: true, pk: true, sv: a.sessionsVersion });
+    const accessToken = await signAccessToken({ sub: a.userId, tid: a.tenantId, roles: a.roles, aat: epochSeconds(), mfa: true, pk: true, sid: a.session?.id, sv: a.sessionsVersion });
     return void res.status(201).json({ id: p.id, name: p.name, accessToken });
   }
   res.status(201).json({ id: p.id, name: p.name });

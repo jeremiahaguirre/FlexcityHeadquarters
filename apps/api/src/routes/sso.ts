@@ -3,6 +3,7 @@
  * (mounted with resolveTenant); the settings ones need tenant.configure to look, and an HR
  * administrator for the whole organization to change.
  */
+import { randomUUID } from 'node:crypto';
 import { addressKey } from '../lib/address.js';
 import express, { Router } from 'express';
 import { z } from 'zod';
@@ -97,11 +98,12 @@ ssoAuthRouter.post(
       // An older code without a recorded strength (issued before this change) counts as weak.
       const sso = asSsoStrength(t.ssoStrength) ?? 'weak';
       const now = new Date();
-      const refresh = await issueRefreshToken(tx, tenantId, user.id, undefined, now, mfa ? now : null, sso);
-      return { user, refresh, mfa, sso };
+      const sid = randomUUID();
+      const refresh = await issueRefreshToken(tx, tenantId, user.id, sid, now, mfa ? now : null, sso);
+      return { user, refresh, mfa, sso, sid };
     });
     if (!out) throw new HttpError(400, 'LINK_EXPIRED', 'This sign-in has expired. Try again.');
-    const accessToken = await signAccessToken({ sub: out.user.id, tid: tenantId, roles: out.user.roles, aat: epochSeconds(), mfa: out.mfa, sso: out.sso, sv: out.user.sessionsVersion });
+    const accessToken = await signAccessToken({ sub: out.user.id, tid: tenantId, roles: out.user.roles, aat: epochSeconds(), mfa: out.mfa, sso: out.sso, sid: out.sid, sv: out.user.sessionsVersion });
     res.cookie(COOKIE, out.refresh, cookieOpts());
     res.json({ accessToken, user: { id: out.user.id, firstName: out.user.firstName, lastName: out.user.lastName, roles: out.user.roles, locale: out.user.locale } });
   }),

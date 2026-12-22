@@ -1,5 +1,6 @@
 'use client';
 
+import { idleHeader } from './activity';
 import { ApiError } from './apiError';
 import { DEMO } from './demo';
 import { demoApi } from './demoApi';
@@ -37,12 +38,23 @@ export function tenantHeader(): Record<string, string> {
   return host.includes('.') && sub ? { 'x-tenant-subdomain': sub } : {};
 }
 
+/** This sign-in is over (`detail`: 'idle' or 'limit' when it ended by itself). lib/session.tsx goes to the sign-in page. */
+export const SIGNED_OUT_EVENT = 'fh:signed-out';
+const OVER: Record<string, 'idle' | 'limit'> = { SESSION_IDLE: 'idle', SESSION_EXPIRED: 'limit' };
+function signedOut(code: string | undefined) {
+  accessToken = null;
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(SIGNED_OUT_EVENT, { detail: OVER[code ?? ''] ?? null }));
+}
+
 async function refresh(): Promise<boolean> {
   // A support visit isn't renewed (when it ends, it ends): a reload only gets its token back.
   const support = isSupportVisit();
   refreshing ??= fetch(support ? '/api/auth/support/resume' : '/api/auth/refresh', { method: 'POST', credentials: 'include', headers: { ...CLIENT_HEADERS, ...tenantHeader(), ...(support ? { 'x-fh-support': '1' } : {}) } })
     .then(async (r) => {
-      if (!r.ok) return false;
+      if (!r.ok) {
+        if (r.status === 401 && !support) signedOut(((await r.json().catch(() => ({}))) as { code?: string }).code);
+        return false;
+      }
       accessToken = ((await r.json()) as { accessToken: string }).accessToken;
       return true;
     })
@@ -63,6 +75,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
       credentials: 'include',
       headers: {
         ...CLIENT_HEADERS,
+        ...idleHeader(),
         ...tenantHeader(),
         ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
         ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
@@ -79,7 +92,9 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     if (body.code === 'STEP_UP_REQUIRED' && !steppedUp && stepUpHandler && (await stepUpHandler())) return api<T>(path, init, retry, true);
     // The organization needs a passkey for this account: give it (or set one up), then try once more.
     if (body.code === 'MFA_REQUIRED' && !steppedUp && (await secondFactor())) return api<T>(path, init, retry, true);
-    if (res.status === 401 && body.code !== 'STEP_UP_REQUIRED' && retry && !path.startsWith('/api/auth/')) {
+    // Past its time limits: refreshing can't bring it back.
+    if (res.status === 401 && OVER[body.code ?? '']) signedOut(body.code);
+    else if (res.status === 401 && body.code !== 'STEP_UP_REQUIRED' && retry && !path.startsWith('/api/auth/')) {
       if (await refresh()) return api<T>(path, init, false, steppedUp);
     }
     // A new version of the agreement to sign: the app reloads the session and shows it.
@@ -129,13 +144,14 @@ export async function apiDownload(path: string, retry = true, body?: unknown): P
   const res = await fetch(path, {
     credentials: 'include',
     ...(body !== undefined ? { method: 'POST', body: JSON.stringify(body) } : {}),
-    headers: { ...CLIENT_HEADERS, ...tenantHeader(), ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}) },
+    headers: { ...CLIENT_HEADERS, ...idleHeader(), ...tenantHeader(), ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}) },
   });
   if (!res.ok) {
     const error = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (error.code === 'STEP_UP_REQUIRED' && retry && stepUpHandler && (await stepUpHandler())) return apiDownload(path, false, body);
     if (error.code === 'MFA_REQUIRED' && retry && (await secondFactor())) return apiDownload(path, false, body);
-    if (res.status === 401 && error.code !== 'STEP_UP_REQUIRED' && retry && (await refresh())) return apiDownload(path, false, body);
+    if (res.status === 401 && OVER[String(error.code)]) signedOut(String(error.code));
+    else if (res.status === 401 && error.code !== 'STEP_UP_REQUIRED' && retry && (await refresh())) return apiDownload(path, false, body);
     return { ok: false, status: res.status, error };
   }
   return { ok: true, blob: await res.blob(), headers: res.headers };
@@ -190,7 +206,11 @@ export async function logout() {
   } catch {
     /* fine */
   }
-  // Shared deck phones: don't leave rosters (children's names) or cached pages behind.
+  await clearCached();
+}
+
+/** Shared deck phones: don't leave rosters (children's names) or cached pages behind, however the sign-in ended. */
+export async function clearCached() {
   try {
     localStorage.removeItem('fh-lessons-cache');
     if ('caches' in window) for (const k of await caches.keys()) if (k.startsWith('fh-')) await caches.delete(k);
@@ -260,7 +280,7 @@ export function streamNotifications(onSignal: () => void): () => void {
         if (!accessToken) await refresh();
         controller = new AbortController();
         const res = await fetch('/api/notifications/stream', {
-          headers: { ...CLIENT_HEADERS, ...tenantHeader(), ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}) },
+          headers: { ...CLIENT_HEADERS, ...idleHeader(), ...tenantHeader(), ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}) },
           signal: controller.signal,
         });
         if (res.status === 401) await refresh();

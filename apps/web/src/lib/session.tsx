@@ -3,7 +3,8 @@
 import { usePathname, useRouter } from 'next/navigation';
 import { type ReactNode, createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ApiError, CONSENT_EVENT, api, logout } from './api';
+import { SessionTimeout } from '@/components/auth/SessionTimeout';
+import { ApiError, CONSENT_EVENT, SIGNED_OUT_EVENT, api, clearCached, logout } from './api';
 import { setTimeFormat } from './format';
 import { LOCALE_COOKIE } from './i18n';
 
@@ -86,6 +87,17 @@ export function SessionProvider({ children, fallback }: { children: ReactNode; f
     window.addEventListener(CONSENT_EVENT, again);
     return () => window.removeEventListener(CONSENT_EVENT, again);
   }, [reload]);
+  // Signed out by the API (not used for a while, the longest sign-in allowed, or ended elsewhere). This
+  // device keeps its notifications and quick punch: only signing out by hand gives those up.
+  useEffect(() => {
+    const over = (e: Event) => {
+      const why = (e as CustomEvent<string | null>).detail;
+      void clearCached();
+      router.replace(`/login?next=${encodeURIComponent(pathname)}${why ? `&ended=${why}` : ''}`);
+    };
+    window.addEventListener(SIGNED_OUT_EVENT, over);
+    return () => window.removeEventListener(SIGNED_OUT_EVENT, over);
+  }, [pathname, router]);
   // This device's push subscription follows whoever is signed in.
   const meId = me?.id;
   useEffect(() => {
@@ -106,7 +118,12 @@ export function SessionProvider({ children, fallback }: { children: ReactNode; f
       router.replace('/login');
     },
   };
-  return <Ctx.Provider value={value}>{me ? children : fallback}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={value}>
+      {me ? children : fallback}
+      {me && !me.support ? <SessionTimeout onSignOut={value.signOut} /> : null}
+    </Ctx.Provider>
+  );
 }
 
 export const useSession = () => useContext(Ctx);
