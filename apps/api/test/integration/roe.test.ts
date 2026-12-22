@@ -424,10 +424,9 @@ describe('the pay periods on a Record of Employment', () => {
     await owner.payRun.deleteMany({ where: { tenantId: t.tenant.id, periodStart: new Date('2024-01-15') } });
     await run('2024-01-15', 2, { hours: 40, insurable: 900 }, { paidIn: a! });
     expect(amounts((await as().file({ lastDay: '2024-02-08' })).body)).toEqual([[1, 0], [2, 900], [3, 1000]]);
-    // Without one there (a one-time payment larger than their wages), it's the department that paid them before.
+    // Without one there (a one-time payment larger than their wages), the department that paid them before is no proof:
+    // they may have left it since.
     await owner.payStatement.updateMany({ where: { tenantId: t.tenant.id, departmentId: a! }, data: { departmentId: null } });
-    expect(await code({ lastDay: '2024-02-08' })).toBeNull();
-    await owner.payRun.deleteMany({ where: { tenantId: t.tenant.id, periodStart: new Date('2024-01-29'), departmentId: b! } });
     expect(await code({ lastDay: '2024-02-08' })).toBe('ROE_FINAL_PAY_MISSING');
   });
 
