@@ -7,7 +7,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { platformOf, requirePlatformStepUp } from '../../auth/platform.js';
 import { platformDb } from '../../lib/db.js';
-import { HttpError, notFound } from '../../lib/errors.js';
+import { HttpError, conflict, notFound } from '../../lib/errors.js';
 import { ensureTaxTables } from '../../services/payroll/taxTables.js';
 import { h } from '../context.js';
 
@@ -88,12 +88,14 @@ payrollTaxRouter.post(
     const p = platformOf(req);
     const y = year.parse(req.params.year);
     const j = z.enum(JURISDICTIONS).parse(req.params.jurisdiction);
-    const body = z.object({ attest: z.literal(true), source: z.string().trim().min(5).max(300) }).parse(req.body);
+    const body = z.object({ attest: z.literal(true), source: z.string().trim().min(5).max(300), seen: z.iso.datetime() }).parse(req.body);
     const row = await platformDb().payrollTaxTable.findUnique({ where: { year_jurisdiction: { year: y, jurisdiction: j } } });
     if (!row) throw notFound('Payroll table');
     // Without them the remittance and the RL-1 summary leave the employer's share out, and nothing would say so.
     if (j === 'QC' && !(row.data as { employer?: unknown }).employer) throw new HttpError(400, 'QUEBEC_EMPLOYER_RATES_MISSING', 'Add the employer’s contributions (health services fund, labour standards, workforce skills) before verifying Quebec’s table.');
-    const out = await platformDb().payrollTaxTable.update({ where: { id: row.id }, data: { verifiedAt: new Date(), verifiedBy: `${p.name} <${p.email}>`, note: `Checked against: ${body.source}` } });
+    // Only the table they compared: `seen` is its `updatedAt` when they opened it, checked again in the write itself.
+    const [out] = await platformDb().payrollTaxTable.updateManyAndReturn({ where: { id: row.id, updatedAt: new Date(body.seen) }, data: { verifiedAt: new Date(), verifiedBy: `${p.name} <${p.email}>`, note: `Checked against: ${body.source}` } });
+    if (!out) throw conflict('TAX_TABLE_CHANGED', 'This table changed after you opened it. Compare its numbers again before verifying it.');
     await platformDb().platformAudit.create({ data: { adminId: p.adminId, action: 'payroll_tax.verify', detail: { year: y, jurisdiction: j, source: body.source } } });
     res.json(out);
   }),

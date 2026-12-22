@@ -182,8 +182,9 @@ describe('payroll tax tables', () => {
     const at = { year_jurisdiction: { year: 2027, jurisdiction: 'QC' } };
     try {
       await owner.payrollTaxTable.deleteMany({ where: { year: 2027 } });
-      const listed = (await dev().get('/api/platform/payroll-tax?year=2027')).body.tables as Array<{ jurisdiction: string; data: object }>;
-      const verify = (j: string) => dev().post(`/api/platform/payroll-tax/2027/${j}/verify`, { attest: true, source: 'TP-1015.F 2027' });
+      let listed = (await dev().get('/api/platform/payroll-tax?year=2027')).body.tables as Array<{ jurisdiction: string; data: object; updatedAt: string }>;
+      const seen = (j: string) => listed.find((x) => x.jurisdiction === j)!.updatedAt;
+      const verify = (j: string) => dev().post(`/api/platform/payroll-tax/2027/${j}/verify`, { attest: true, source: 'TP-1015.F 2027', seen: seen(j) });
       // A table saved before the starting values had them, or edited without them.
       const { employer: started, ...without } = listed.find((x) => x.jurisdiction === 'QC')!.data as { employer?: object };
       expect(started).toBeDefined();
@@ -193,6 +194,11 @@ describe('payroll tax tables', () => {
       expect((await owner.payrollTaxTable.findUniqueOrThrow({ where: at })).verifiedAt).toBeNull();
       const employer = { hsf: { publicRate: 0.01, minRate: 0.01, maxRate: 0.02, minUpTo: 1, maxFrom: 2 }, cntRate: 0.01, wsdrf: { rate: 0.01, threshold: 1 } }; // made up
       expect((await dev().put('/api/platform/payroll-tax/2027/QC', { data: { ...listed.find((x) => x.jurisdiction === 'QC')!.data, employer } })).status).toBe(200);
+      // The table changed after this person opened it: they'd be vouching for numbers they never compared.
+      const stale = await verify('QC');
+      expect([stale.status, stale.body.code]).toEqual([409, 'TAX_TABLE_CHANGED']);
+      expect((await owner.payrollTaxTable.findUniqueOrThrow({ where: at })).verifiedAt).toBeNull();
+      listed = (await dev().get('/api/platform/payroll-tax?year=2027')).body.tables;
       expect((await verify('QC')).status).toBe(200);
       expect((await verify('BC')).status).toBe(200);
     } finally {
