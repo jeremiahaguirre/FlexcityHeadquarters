@@ -397,6 +397,31 @@ describe('the pay periods on a Record of Employment', () => {
     expect(await code({ lastDay: '2024-01-12' })).toBe('ROE_HIRE_DATE');
   });
 
+  it('are made for each season of someone who comes back, with a period off or a departure recorded a little later', async () => {
+    const leftOn = (d: string) => owner.offboarding.create({ data: { tenantId: t.tenant.id, userId: person, lastDay: new Date(d), reason: 'END_OF_SEASON', checklist: [], createdById: t.users[1]!.id, completedAt: new Date(d) } });
+    await owner.user.update({ where: { id: person }, data: { hireDate: new Date('2025-06-02') } });
+    await run('2023-07-03', 2, { hours: 40, insurable: 1000 });
+    await leftOn('2023-07-14');
+    await run('2024-05-06', 2, { hours: 40, insurable: 900 });
+    await run('2024-06-03', 2, { hours: 40, insurable: 900 }); // nothing from May 20
+    await leftOn('2024-06-21'); // the period after the last one worked
+    expect(amounts((await as().file({ lastDay: '2023-07-14' })).body)).toEqual([[1, 1000]]);
+    // The same when the second job began soon after the first, before the current one.
+    await run('2023-07-31', 2, { hours: 40, insurable: 800 });
+    await run('2023-08-28', 2, { hours: 40, insurable: 800 }); // nothing from August 14
+    expect(await code({ lastDay: '2023-07-14' })).toBe('ROE_HIRE_DATE');
+    await leftOn('2023-09-15');
+    expect(amounts((await as().file({ lastDay: '2023-07-14' })).body)).toEqual([[1, 1000]]);
+  });
+
+  it('don’t leave out hours paid after leave that followed the departure', async () => {
+    await owner.offboarding.create({ data: { tenantId: t.tenant.id, userId: person, lastDay: new Date('2024-01-12'), reason: 'END_OF_SEASON', checklist: [], createdById: t.users[1]!.id, completedAt: new Date('2024-01-13') } });
+    await run('2024-01-01', 2, { hours: 40, insurable: 1000 });
+    await run('2024-01-15', 2, { hours: 30, insurable: 750 });
+    await run('2024-01-29', 2, { hours: 5, insurable: 125 }); // approved late
+    expect(await code({ lastDay: '2024-01-26' })).toBe('ROE_HIRE_DATE');
+  });
+
   it('don’t leave out hours paid after a departure when the hire date doesn’t say they came back', async () => {
     await run('2024-01-01', 2, { hours: 40, insurable: 1000 });
     await run('2024-01-15', 2, { hours: 5, insurable: 125 });
