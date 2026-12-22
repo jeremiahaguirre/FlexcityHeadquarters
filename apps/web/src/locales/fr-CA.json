@@ -307,6 +307,9 @@
     "EMPLOYEE": "Employé (général)"
   },
   "notifications": {
+    "sso_link_cleared": "Votre compte a été dissocié de l’authentification unique de votre organisation, car le lien datait d’avant une règle plus sûre, et vous avez été déconnecté partout. Connectez-vous avec votre mot de passe et un deuxième facteur, puis utilisez de nouveau l’authentification unique pour le relier.",
+    "sso_link_cleared_relink": "Votre compte a été dissocié de l’authentification unique de votre organisation, car le lien datait d’avant une règle plus sûre, et vous avez été déconnecté partout. Votre prochaine authentification unique le reliera de nouveau.",
+    "staff_sso_link_cleared": "Le compte de {{name}} a été dissocié de l’authentification unique : le lien datait d’avant la règle actuelle. La personne le reliera à sa prochaine authentification unique.",
     "generic": "Vous avez une nouvelle mise à jour.",
     "shift_available": "Un quart que vous pouvez prendre a été affiché au tableau.",
     "shift_assigned": "Un quart a été ajouté à votre horaire.",

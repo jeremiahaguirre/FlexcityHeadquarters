@@ -27,6 +27,7 @@ import { safeNext } from '../../lib/safeNext.js';
 import { keys, tenantKekId } from '../../routes/context.js';
 import { open, seal } from '../crypto/envelope.js';
 import { ADMIN_LEVEL, accessOf, needsPasskey, ssoNeedsPasskey } from '../../auth/middleware.js';
+import { endAllSignIns } from '../../auth/endSignIns.js';
 import type { SsoStrength } from '../../auth/tokens.js';
 
 export const STATE_COOKIE = 'fc_sso';
@@ -397,11 +398,19 @@ export async function finishSso(tenantId: string, sub: string, p: State['p'], ra
   const out: { code: string } | { refused: string; userId: string | null } = await withTenant(tenantId, async (tx) => {
     const user = await tx.user.findUnique({ where: { tenantId_email: { tenantId, email } } });
     if (!user || user.status !== 'ACTIVE' || user.processingRestrictedAt) return { refused: 'SSO_NO_ACCOUNT', userId: user?.id ?? null };
-    if (user.ssoSubject && user.ssoSubject !== who.subject) return { refused: 'SSO_SUBJECT_CHANGED', userId: user.id };
+    // A link made before the linking rule and not yet checked (services/auth/ssoLinks.ts) doesn't count
+    // for an account the rule protects: it links again under the rule, from now, not from the daily run.
+    const linked = user.ssoSubject && (user.ssoLinkCheckedAt || !mustLinkFirst(user.roles)) ? user.ssoSubject : null;
+    if (linked && linked !== who.subject) return { refused: 'SSO_SUBJECT_CHANGED', userId: user.id };
     // Whoever controls the provider can assert any email (SEC-06): an administrator's account is
     // linked only from their own recent sign-in with a second factor, never by the provider's word.
-    if (!user.ssoSubject && mustLinkFirst(user.roles) && st.lu !== user.id) return { refused: 'SSO_LINK_FIRST', userId: user.id };
-    if (!user.ssoSubject) await tx.user.update({ where: { id: user.id }, data: { ssoSubject: who.subject } });
+    if (!linked && mustLinkFirst(user.roles) && st.lu !== user.id) return { refused: 'SSO_LINK_FIRST', userId: user.id };
+    // Replacing an unchecked link ends what it may have opened, as the daily run would have: once stamped, that run skips the account.
+    if (!linked && user.ssoSubject) {
+      await endAllSignIns(tx, user.id);
+      await audit(tx, { tenantId, actorId: user.id, action: 'auth.sso.link_cleared', entity: 'User', entityId: user.id, after: { reason: 'linked_again' } });
+    }
+    if (!linked) await tx.user.update({ where: { id: user.id }, data: { ssoSubject: who.subject, ssoLinkCheckedAt: new Date() } });
     await tx.ssoConnection.update({ where: { id: c.id }, data: { lastUsedAt: new Date() } });
     const { mfa, passkeyRequired, strength } = factor;
     await audit(tx, { tenantId, actorId: user.id, action: 'auth.sso', entity: 'SsoConnection', entityId: c.id, after: { protocol: p, mfa, passkeyRequired, phishingResistant: who.phishingResistant, strength } });
