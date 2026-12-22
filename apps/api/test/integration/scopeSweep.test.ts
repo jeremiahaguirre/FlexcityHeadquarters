@@ -133,6 +133,7 @@ const BODIES: Record<string, () => Record<string, unknown>> = {
  * needs (BODIES, a seeded id) instead. A listed route the sweep reaches fails until it's removed.
  */
 const UNREACHED: Array<{ route: string; why: string }> = [
+  { route: 'POST /api/quick/unlock', why: 'needs a remembered device’s cookie and its owner’s PIN or passkey; the caller’s own access never counts (quick.test.ts)' },
   { route: 'DELETE /api/coverage/rules/:id', why: 'needs a coverage rule or kiosk the sweep doesn’t seed (coverage.test.ts, kiosk.test.ts)' },
   { route: 'DELETE /api/kiosks/:id', why: 'needs a coverage rule or kiosk the sweep doesn’t seed (coverage.test.ts, kiosk.test.ts)' },
   { route: 'DELETE /api/messages/:id', why: 'needs a conversation or message the sweep doesn’t seed (the rule of two is tested in messagingSecurity.test.ts)' },
