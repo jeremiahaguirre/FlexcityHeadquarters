@@ -6,6 +6,9 @@
 /** An HR administrator, possibly limited to some departments: may send passkey resets (D-35). */
 export const isHrAdmin = (roles: readonly string[]) => roles.includes('HR_ADMIN');
 
+/** The same as a database filter on people. */
+export const hrAdminFilter = { roles: { has: 'HR_ADMIN' as const } };
+
 /** An HR administrator for the whole organization: the built-in role, with no department limit. */
 export const isWholeOrgHrAdmin = (a: { roles: readonly string[]; scope?: unknown }) => a.roles.includes('HR_ADMIN') && !a.scope;
 

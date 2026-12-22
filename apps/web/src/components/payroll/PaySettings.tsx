@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
@@ -12,7 +13,7 @@ import { useAction, useQuery } from '@/lib/useQuery';
 import { AddressFields, type MailingAddress, readAddress } from './AddressFields';
 
 interface BankLinkView { configured: boolean; host?: string; port?: number; username?: string; remoteDir?: string; hostKeySha256?: string; pgpFingerprint?: string | null; autoSend?: boolean; credentialKind?: 'password' | 'privateKey' }
-interface Settings { bank: BankLinkView; businessNumber?: string; quebecNumber?: string; rqPreparerNumber?: string; rqCertificationNumber?: string; rl1FirstSlip?: number; quebecSector?: 'public' | 'private'; transmitterNumber?: string; filingContact?: { name: string; phone: string; email?: string | null } | null; employerMailing?: MailingAddress | null; originatorId?: string; originatorShortName?: string; originatorLongName?: string; destinationDataCentre?: string; returnsInstitution?: string; returnsTransit?: string; returnsAccount: string | null; employerAddress?: string; twoPersonApproval: boolean; requirePasskey: boolean; lieu?: { enabled?: boolean; capHours?: number; takeWithinMonths?: number }; mileage?: { centsPerKm?: number; centsAfter?: number; tierKm?: number; receiptOver?: number } }
+interface Settings { twoPersonOffAsked?: boolean; bank: BankLinkView; businessNumber?: string; quebecNumber?: string; rqPreparerNumber?: string; rqCertificationNumber?: string; rl1FirstSlip?: number; quebecSector?: 'public' | 'private'; transmitterNumber?: string; filingContact?: { name: string; phone: string; email?: string | null } | null; employerMailing?: MailingAddress | null; originatorId?: string; originatorShortName?: string; originatorLongName?: string; destinationDataCentre?: string; returnsInstitution?: string; returnsTransit?: string; returnsAccount: string | null; employerAddress?: string; twoPersonApproval: boolean; requirePasskey: boolean; lieu?: { enabled?: boolean; capHours?: number; takeWithinMonths?: number }; mileage?: { centsPerKm?: number; centsAfter?: number; tierKm?: number; receiptOver?: number } }
 
 /** CRA payroll account and the direct deposit details the city's bank provides. */
 export function PaySettings() {
@@ -21,6 +22,8 @@ export function PaySettings() {
   const data = useQuery<Settings>('/api/payroll/settings');
   const { run, busy } = useAction();
   const editable = can('payroll.approve');
+  /** Switching two-person approval off only asks for it: the box goes back to how things are. */
+  const [saves, setSaves] = useState(0);
   const [lieuOn, setLieuOn] = useState<boolean | null>(null);
   if (!data.data) return <Skeleton className="h-64" />;
   const s = data.data;
@@ -33,7 +36,7 @@ export function PaySettings() {
     const r = await run(
       'save',
       () =>
-        api('/api/payroll/settings', {
+        api<{ approval: unknown }>('/api/payroll/settings', {
           method: 'PUT',
           body: {
             businessNumber: v('businessNumber'),
@@ -59,9 +62,12 @@ export function PaySettings() {
             lieu: { enabled: f.get('lieuOn') === 'on', capHours: Number(f.get('lieuCap') || 80), takeWithinMonths: Number(f.get('lieuMonths') || 12) },
           },
         }),
-      t('profile.saved'),
+      (x) => t(x.approval ? 'payroll.twoPersonAsked' : 'profile.saved'),
     );
-    if (r !== undefined) await data.reload();
+    if (r !== undefined) {
+      await data.reload();
+      setSaves((n) => n + 1);
+    }
   }
   const field = (name: keyof Settings, label: string, props: Record<string, unknown> = {}) => (
     <Field label={label}>{(p) => <Input {...p} name={name} defaultValue={(s[name] as string | undefined) ?? ''} disabled={!editable} autoCorrect="off" spellCheck={false} {...props} />}</Field>
@@ -116,7 +122,8 @@ export function PaySettings() {
       <Card>
         <CardHeader title={t('payroll.safeguards')} />
         <CardBody className="grid gap-3 pt-2 text-small">
-          <label className="flex items-start gap-2"><input type="checkbox" name="twoPerson" defaultChecked={s.twoPersonApproval} disabled={!editable} className="mt-0.5 h-5 w-5 accent-[rgb(var(--brand))]" /><span><span className="font-semibold">{t('payroll.twoPerson')}</span><span className="block text-caption text-muted">{t('payroll.twoPersonHelp')}</span></span></label>
+          <label className="flex items-start gap-2"><input key={saves} type="checkbox" name="twoPerson" defaultChecked={s.twoPersonApproval} disabled={!editable} className="mt-0.5 h-5 w-5 accent-[rgb(var(--brand))]" /><span><span className="font-semibold">{t('payroll.twoPerson')}</span><span className="block text-caption text-muted">{t('payroll.twoPersonHelp')}</span></span></label>
+          {s.twoPersonOffAsked ? <p className="text-caption text-warn">{t('payroll.twoPersonOffAsked')} <Link href="/second-approvals" className="font-semibold underline">{t('payroll.twoPersonOffLink')}</Link></p> : null}
           <label className="flex items-start gap-2"><input type="checkbox" name="passkey" defaultChecked={s.requirePasskey} disabled={!editable} className="mt-0.5 h-5 w-5 accent-[rgb(var(--brand))]" /><span><span className="font-semibold">{t('payroll.passkey')}</span><span className="block text-caption text-muted">{t('payroll.passkeyHelp')}</span></span></label>
         </CardBody>
       </Card>

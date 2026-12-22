@@ -445,7 +445,11 @@
     "time_off_revoked": "Votre congé approuvé a été annulé : {{reason}}",
     "time_off_shortened": "Votre congé approuvé se termine maintenant plus tôt : {{reason}}",
     "punch_corrected": "Un superviseur a corrigé un de vos pointages : {{reason}}",
-    "punch_added": "Un superviseur a ajouté du temps pour vous : {{reason}}"
+    "punch_added": "Un superviseur a ajouté du temps pour vous : {{reason}}",
+    "approval_requested": "Un changement pour votre organisation exige une deuxième personne : approuvez-le ou refusez-le.",
+    "approval_approved": "Le changement que vous avez demandé a été approuvé.",
+    "approval_declined": "Le changement que vous avez demandé a été refusé.",
+    "second_approver_named": "Vous pouvez maintenant approuver des changements pour votre organisation à titre de deuxième approbateur."
   },
   "today": {
     "morning": "Bonjour",
@@ -958,7 +962,17 @@
     "QUICK_FORGOTTEN": "Trop de NIP erronés : cet appareil a été oublié. Connectez-vous ci-dessous.",
     "QUICK_LOCKED": "Trop de NIP erronés. Utilisez votre clé d’accès ou connectez-vous, ou réessayez plus tard.",
     "QUICK_NO_PIN": "Vous n’avez pas défini de NIP de borne. Utilisez votre clé d’accès ou connectez-vous.",
-    "QUICK_WRONG_PIN": "Ce NIP n’est pas le bon."
+    "QUICK_WRONG_PIN": "Ce NIP n’est pas le bon.",
+    "APPROVAL_PENDING": "Ce changement attend déjà une deuxième personne.",
+    "APPROVAL_CLOSED": "Cette demande a déjà été traitée ou annulée, ou elle est expirée.",
+    "OWN_APPROVAL": "Quelqu’un d’autre doit approuver ce que vous avez demandé.",
+    "NOT_AN_APPROVER": "Seul un autre administrateur RH, ou le deuxième approbateur nommé par votre organisation, peut trancher.",
+    "REQUESTER_CHANGED": "La personne qui a fait cette demande ne peut plus faire ce changement. Refusez-la; quelqu’un d’autre peut la refaire.",
+    "NOTHING_TO_CHANGE": "C’est déjà le cas.",
+    "APPROVER_IS_YOU": "Choisissez quelqu’un d’autre que vous.",
+    "APPROVER_NOT_ACTIVE": "Choisissez une personne qui travaille ici actuellement.",
+    "APPROVER_IS_HR": "Les administrateurs RH peuvent déjà approuver. Choisissez quelqu’un d’autre.",
+    "APPROVER_NO_PASSKEY": "Cette personne doit d’abord configurer sa propre clé d’accès."
   },
   "timeclock": {
     "title": "Horodateur",
@@ -2119,7 +2133,10 @@
       "employee": "Employés",
       "employer": "Employeur",
       "total": "À verser"
-    }
+    },
+    "twoPersonAsked": "Enregistré. Les paies exigent toujours deux personnes tant qu’une deuxième n’a pas approuvé la désactivation.",
+    "twoPersonOffAsked": "La désactivation attend une deuxième personne.",
+    "twoPersonOffLink": "Voir la demande"
   },
   "settings": {
     "title": "Paramètres",
@@ -2822,6 +2839,46 @@
     "forgotten": "Le pointage rapide est désactivé sur l’autre appareil",
     "endOthers": "Déconnecter tous les autres",
     "endedOthers": "Sessions fermées sur tous les autres appareils"
+  },
+  "secondApprovals": {
+    "title": "Approbations à deux",
+    "help": "Certains changements touchent toute l’organisation. Une personne les demande et une autre les approuve, avec une clé d’accès, avant que quoi que ce soit change.",
+    "none": "Rien n’a encore exigé une deuxième personne.",
+    "someone": "quelqu’un",
+    "asked": "Demandé par {{name}}, {{date}}",
+    "decided": "Réponse : {{name}}, {{date}}",
+    "until": "Ouverte jusqu’au {{date}}",
+    "note": "Note (facultatif)",
+    "noteLine": "Note : {{note}}",
+    "nobody": "Personne d’autre ne peut encore l’approuver. Un autre administrateur RH qui a une clé d’accès le peut.",
+    "approve": "Approuver",
+    "decline": "Refuser",
+    "cancel": "Annuler la demande",
+    "approveTitle": "Approuver ce changement?",
+    "declineTitle": "Refuser ce changement?",
+    "approveHelp": "Demandé par {{name}}. Il se fait dès que vous approuvez.",
+    "declineHelp": "Rien ne change. {{name}} en sera avisé.",
+    "approved": "Approuvé. Le changement est fait.",
+    "declined": "Refusé. Rien n’a changé.",
+    "cancelled": "Demande annulée",
+    "sent": "Envoyé. Le changement se fera quand une deuxième personne l’approuvera.",
+    "approver": "Deuxième approbateur",
+    "approverHelp": "Une personne qui peut approuver en plus de vos administrateurs RH. Il lui faut sa propre clé d’accès, et la nommer exige aussi une deuxième personne.",
+    "approverNone": "Personne : seulement les administrateurs RH",
+    "approverGone": "{{name}} ne travaille plus ici. Choisissez quelqu’un d’autre.",
+    "askChange": "Demander ce changement",
+    "status": {
+      "PENDING": "En attente",
+      "APPROVED": "Approuvée",
+      "DECLINED": "Refusée",
+      "CANCELLED": "Annulée",
+      "EXPIRED": "Expirée"
+    },
+    "kind": {
+      "payroll_two_person_off": "Ne plus exiger une deuxième personne pour approuver les paies",
+      "second_approver": "Nommer {{name}} comme deuxième approbateur",
+      "second_approver_none": "N’avoir aucun deuxième approbateur en plus des administrateurs RH"
+    }
   },
   "passkeys": {
     "title": "Clés d’accès",

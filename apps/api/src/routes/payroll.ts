@@ -18,6 +18,7 @@ import { HttpError, badRequest, conflict, forbidden, notFound } from '../lib/err
 import { CONSENT, addBankAccount, bankView, profileView, revealSin, savePayProfile, verifyBankAccount } from '../services/payroll/bank.js';
 import { linkView, testBankLink } from '../services/payroll/bankLink.js';
 import { bankLinkBody, buildBankLink } from '../services/payroll/setup.js';
+import { isWaiting, requestApproval } from '../services/approvals/approvals.js';
 import { type PayrollSettings, SEND_SETTLE_MS, approveRun, assertNotOwnPay, bankHasIt, buildRun, depositFile, lockRun, prepareBankFile, readSettings, runFingerprint, runInput, sealReturnsAccount, sendToBank } from '../services/payroll/payRuns.js';
 import type { Deductions } from '../services/payroll/tax.js';
 import { lastDayOf, remittance, rl1s, roeFigures, type RoeProblem, t4s } from '../services/payroll/yearEnd.js';
@@ -883,8 +884,8 @@ payrollRouter.get(
   requirePermission('payroll.export'),
   h(async (req, res) => {
     const a = authOf(req);
-    const out = await withTenant(a.tenantId, async (tx) => ({ settings: await settingsOf(tx), payWeekStartDay: (await tx.tenant.findFirstOrThrow({ select: { payWeekStartDay: true } })).payWeekStartDay }));
-    res.json({ ...settingsView(out.settings), payWeekStartDay: out.payWeekStartDay });
+    const out = await withTenant(a.tenantId, async (tx) => ({ settings: await settingsOf(tx), payWeekStartDay: (await tx.tenant.findFirstOrThrow({ select: { payWeekStartDay: true } })).payWeekStartDay, twoPersonOffAsked: await isWaiting(tx, 'payroll_two_person_off') }));
+    res.json({ ...settingsView(out.settings), payWeekStartDay: out.payWeekStartDay, twoPersonOffAsked: out.twoPersonOffAsked });
   }),
 );
 
@@ -924,14 +925,18 @@ payrollRouter.put(
       const before = await settingsOf(tx);
       // Turning off the safeguards needs a passkey sign-in itself.
       if ((b.twoPersonApproval === false && before.twoPersonApproval !== false) || (b.requirePasskey === false && before.requirePasskey !== false)) requirePasskey(a, before);
-      const { returnsAccount, ...rest } = b;
+      // Pay runs stop needing two people only when two people say so (D-7): asked for here, made on approval.
+      const switchOff = b.twoPersonApproval === false && before.twoPersonApproval !== false;
+      const { returnsAccount, twoPersonApproval, ...others } = b;
+      const rest = { ...others, ...(switchOff || twoPersonApproval === undefined ? {} : { twoPersonApproval }) };
       const next: PayrollSettings = { ...before, ...Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, v ?? undefined])) };
       if (returnsAccount) next.returnsAccount = await sealReturnsAccount(a.tenantId, returnsAccount);
       await tx.tenant.update({ where: { id: a.tenantId }, data: { payrollSettings: JSON.parse(JSON.stringify(next)) } });
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'payroll.settings', entity: 'Tenant', entityId: a.tenantId, after: { ...rest, returnsAccount: returnsAccount ? `••••${returnsAccount.slice(-4)}` : undefined } });
-      return next;
+      const approval = switchOff ? await requestApproval(tx, a, 'payroll_two_person_off', {}, { again: true }) : null;
+      return { next, approval };
     });
-    res.json(settingsView(out));
+    res.json({ ...settingsView(out.next), approval: out.approval ? { id: out.approval.id, status: out.approval.status } : null });
   }),
 );
 

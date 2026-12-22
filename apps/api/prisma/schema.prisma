@@ -318,6 +318,9 @@ model Tenant {
   accountingSettings    Json               @default("{}")
   /// How long routine records are kept: { notificationsDays, emailLogDays }. Missing = the defaults.
   retentionSettings     Json               @default("{}")
+  /// Who may be the second person on changes to the whole organization, besides its HR administrators
+  /// (services/approvals). Changed only with a second person's approval.
+  secondApproverId      String?            @db.Uuid
   /// Feature switches set from the FH Dev console: { featureKey: boolean }.
   /// Missing keys use the defaults in src/services/platform/features.ts.
   features              Json               @default("{}")
@@ -3322,6 +3325,30 @@ model SupportGrant {
   createdAt   DateTime     @default(now()) @db.Timestamptz(3)
 
   @@index([tenantId, expiresAt])
+}
+
+/// A change to the whole organization that waits for a second person (SECURITY.md 2.1, decision 3).
+/// Kinds and what each payload holds: src/services/approvals/kinds.ts. Ids only, no names or secrets.
+model ApprovalRequest {
+  id                 String    @id @default(uuid()) @db.Uuid
+  tenantId           String    @db.Uuid
+  kind               String
+  /// What it is about, when a kind can wait for several at once (one open request each).
+  subject            String    @default("")
+  payload            Json      @default("{}")
+  /// PENDING, APPROVED (and applied), DECLINED or CANCELLED. Past expiresAt, a pending one is over.
+  status             String    @default("PENDING")
+  requestedById      String?   @db.Uuid
+  /// FH staff (PlatformAdmin), when FH asked or decided.
+  requestedByAdminId String?   @db.Uuid
+  decidedById        String?   @db.Uuid
+  decidedByAdminId   String?   @db.Uuid
+  decidedAt          DateTime? @db.Timestamptz(3)
+  note               String?
+  expiresAt          DateTime  @db.Timestamptz(3)
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([tenantId, status, createdAt])
 }
 
 /// One FH support visit under a grant: a one-time code exchanged in the city's app for a short, read-only session.
