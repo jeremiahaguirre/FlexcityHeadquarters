@@ -23,7 +23,7 @@ let tok = '';
 const DAY = 86_400_000;
 const ago = (days: number, hour: number) => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() - days, hour));
 // Monday 09:00 → Saturday 09:00 in Vancouver, in July: 12:00 in Toronto, so counted in Toronto time each day would be the next.
-const monday = DateTime.fromISO('2027-07-12T09:00', { zone: VAN });
+const monday = DateTime.fromISO('2038-07-12T09:00', { zone: VAN });
 const week = { startsAt: monday.toJSDate(), endsAt: monday.plus({ days: 5 }).toJSDate() };
 
 beforeAll(async () => {

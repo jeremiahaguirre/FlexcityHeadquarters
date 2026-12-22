@@ -58,24 +58,24 @@ describe('leave balances', () => {
     const shift = (start: string, hours: number) =>
       owner.shift.create({ data: { tenantId: t.tenant.id, facilityId: t.facility.id, positionId: t.position.id, userId: u, startsAt: new Date(start), endsAt: new Date(new Date(start).getTime() + hours * 3_600_000), status: 'PUBLISHED' } });
     // Saturday 10 h and Monday 6 h; Sunday off. By weekdays this would be 8 h (just the Monday).
-    await shift('2027-01-09T15:00:00Z', 10);
-    await shift('2027-01-11T16:00:00Z', 6);
-    const req = await owner.timeOffRequest.create({ data: { tenantId: t.tenant.id, userId: u, type: 'VACATION', startsAt: new Date('2027-01-09T08:00:00Z'), endsAt: new Date('2027-01-12T08:00:00Z') } });
-    const vac = async () => (await call(tok.emp2).get('/api/me/leave?year=2027')).body.types.find((x: { type: string }) => x.type === 'VACATION');
+    await shift('2038-01-09T15:00:00Z', 10);
+    await shift('2038-01-11T16:00:00Z', 6);
+    const req = await owner.timeOffRequest.create({ data: { tenantId: t.tenant.id, userId: u, type: 'VACATION', startsAt: new Date('2038-01-09T08:00:00Z'), endsAt: new Date('2038-01-12T08:00:00Z') } });
+    const vac = async () => (await call(tok.emp2).get('/api/me/leave?year=2038')).body.types.find((x: { type: string }) => x.type === 'VACATION');
     expect(await vac()).toMatchObject({ pending: 16, used: 0 });
     // Approving takes them off those shifts; the 16 hours are kept on the request.
     expect((await call(tok.sup).post(`/api/time-off/${req.id}/decision`, { decision: 'APPROVE' })).status).toBe(200);
-    expect(await owner.shift.count({ where: { userId: u, startsAt: { gte: new Date('2027-01-01') } } })).toBe(0);
+    expect(await owner.shift.count({ where: { userId: u, startsAt: { gte: new Date('2038-01-01') } } })).toBe(0);
     expect(await owner.timeOffRequest.findUniqueOrThrow({ where: { id: req.id } })).toMatchObject({ chargedBasis: 'SHIFTS' });
     expect(await vac()).toMatchObject({ pending: 0, used: 16 });
   });
 
   it('falls back to working days when nothing is scheduled', async () => {
     const u = t.users[1]!.id;
-    const req = await owner.timeOffRequest.create({ data: { tenantId: t.tenant.id, userId: u, type: 'SICK', startsAt: new Date('2027-02-01T08:00:00Z'), endsAt: new Date('2027-02-03T08:00:00Z') } });
+    const req = await owner.timeOffRequest.create({ data: { tenantId: t.tenant.id, userId: u, type: 'SICK', startsAt: new Date('2038-02-01T08:00:00Z'), endsAt: new Date('2038-02-03T08:00:00Z') } });
     expect((await call(tok.sup).post(`/api/time-off/${req.id}/decision`, { decision: 'APPROVE' })).status).toBe(200);
     expect(await owner.timeOffRequest.findUniqueOrThrow({ where: { id: req.id } })).toMatchObject({ chargedBasis: 'WEEKDAYS' });
-    expect((await call(tok.emp2).get('/api/me/leave?year=2027')).body.types.find((x: { type: string }) => x.type === 'SICK')).toMatchObject({ used: 16 });
+    expect((await call(tok.emp2).get('/api/me/leave?year=2038')).body.types.find((x: { type: string }) => x.type === 'SICK')).toMatchObject({ used: 16 });
   });
 
   it('shows a supervisor only their department', async () => {
@@ -166,10 +166,10 @@ describe('offboarding', () => {
     const u = t.users[1]!.id;
     // Back for another season.
     await owner.user.update({ where: { id: u }, data: { status: 'ACTIVE' } });
-    const again = await call(tok.hr).post(`/api/users/${u}/offboarding`, { lastDay: '2027-08-31', reason: 'END_OF_SEASON' });
+    const again = await call(tok.hr).post(`/api/users/${u}/offboarding`, { lastDay: '2038-08-31', reason: 'END_OF_SEASON' });
     expect(again.status).toBe(201);
-    expect((await call(tok.hr).post(`/api/users/${u}/offboarding`, { lastDay: '2027-09-30', reason: 'RESIGNATION' })).body.code).toBe('ALREADY_OFFBOARDING');
-    expect((await owner.offboarding.findMany({ where: { userId: u }, orderBy: { lastDay: 'asc' } })).map((o) => o.lastDay.toISOString().slice(0, 10))).toEqual(['2026-11-30', '2027-08-31']);
+    expect((await call(tok.hr).post(`/api/users/${u}/offboarding`, { lastDay: '2038-09-30', reason: 'RESIGNATION' })).body.code).toBe('ALREADY_OFFBOARDING');
+    expect((await owner.offboarding.findMany({ where: { userId: u }, orderBy: { lastDay: 'asc' } })).map((o) => o.lastDay.toISOString().slice(0, 10))).toEqual(['2026-11-30', '2038-08-31']);
     // Done with (as if the checklist were finished), so it doesn’t count as open further on.
     await owner.offboarding.update({ where: { id: again.body.id }, data: { completedAt: new Date() } });
   });

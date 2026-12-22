@@ -50,7 +50,9 @@ describe('maintenance notices', () => {
     expect(await owner.emailOutbox.count({ where: { tenantId: a.tenant.id, template: 'maintenance_scheduled' } })).toBe(1);
     expect(await count('maintenance_scheduled', b)).toBe(0);
     const n = await owner.notification.findFirstOrThrow({ where: { userId: hr[a.tenant.id]!, type: 'maintenance_scheduled' } });
-    expect(String((n.params as { whenFr: string }).whenFr)).toMatch(/2026|2027/);
+    // The year it starts in (two days from now; twelve hours earlier covers the city's clock at New Year).
+    const years = [48, 36].map((h) => new Date(Date.now() + h * 3_600_000).getUTCFullYear());
+    expect(String((n.params as { whenFr: string }).whenFr)).toMatch(new RegExp(years.join('|')));
     // Two days out: no banner yet.
     expect((await (await staff(a))('/api/maintenance')).body.banners).toEqual([]);
     expect((await (await staff(a))('/api/maintenance')).body.upcoming.map((w: { id: string }) => w.id)).toContain(id);
