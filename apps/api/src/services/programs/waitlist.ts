@@ -6,7 +6,11 @@
  * A request to add a guardian (SEC-27) that would have been waitlisted as a new sign-up stands in
  * the same line: skipping it would put the spot back on the public page, which only happens when
  * the named child was already enrolled.
+ *
+ * Member services may put a child ahead of the line on purpose, with a reason (passLine in
+ * routes/members.ts): into a spot a request holds, or else first in line for the next free one.
  */
+import type { GuardianRequest, LessonEnrollment, Prisma } from '../../generated/prisma/client.js';
 import { type Tx, audit } from '../../lib/db.js';
 import { notify, usersWithPermission } from '../notifications/notifier.js';
 
@@ -88,8 +92,23 @@ export async function registrationsOf(tx: Tx, classId: string, names: string[], 
   });
 }
 
+export type InLine = { reg: LessonEnrollment; ask?: undefined } | { ask: GuardianRequest; reg?: undefined };
+/** Registrations waiting, first in line first: one staff put ahead, the latest first, then by when they signed up. */
+export const LINE_ORDER: Prisma.LessonEnrollmentOrderByWithRelationInput[] = [{ passedLineAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'asc' }];
+
+/** Everyone waiting for a spot, first in line first: registrations and requests together. */
+export async function lineOf(tx: Tx, classId: string): Promise<InLine[]> {
+  const [regs, asks] = await Promise.all([
+    tx.lessonEnrollment.findMany({ where: { classId, status: 'WAITLISTED' }, orderBy: LINE_ORDER }),
+    tx.guardianRequest.findMany({ where: { classId, holdsSpot: false, holdUntil: { gt: new Date() } }, orderBy: { createdAt: 'asc' } }),
+  ]);
+  const rest: InLine[] = [...regs.filter((r) => !r.passedLineAt).map((reg) => ({ reg })), ...asks.map((ask) => ({ ask }))];
+  const since = (x: InLine) => (x.reg ?? x.ask).createdAt.getTime();
+  return [...regs.filter((r) => r.passedLineAt).map((reg) => ({ reg })), ...rest.sort((x, y) => since(x) - since(y))];
+}
+
 /**
- * Gives a free spot, if there is one, to the first in line, by when they signed up. A request keeps
+ * Gives a free spot, if there is one, to the first in line (lineOf). A request keeps
  * its place until it's approved or member services reject it (its hold then ends): the family's own
  * "no" doesn't take it out of the line, as nothing would take out a stranger's registration. Call
  * lockSpots first.
@@ -97,18 +116,15 @@ export async function registrationsOf(tx: Tx, classId: string, names: string[], 
 export async function promoteNext(tx: Tx, tenantId: string, classId: string, actorId: string | null): Promise<NextInLine> {
   const set = await tx.lessonClass.findUnique({ where: { id: classId }, select: { id: true, maxSwimmers: true } });
   if (!set || (await isFull(tx, set))) return NOBODY;
-  const [reg, ask] = await Promise.all([
-    tx.lessonEnrollment.findFirst({ where: { classId, status: 'WAITLISTED' }, orderBy: { createdAt: 'asc' } }),
-    tx.guardianRequest.findFirst({ where: { classId, holdsSpot: false, holdUntil: { gt: new Date() } }, orderBy: { createdAt: 'asc' } }),
-  ]);
-  if (ask && (!reg || ask.createdAt < reg.createdAt)) {
-    await tx.guardianRequest.update({ where: { id: ask.id }, data: { holdsSpot: true } });
+  const { reg, ask } = (await lineOf(tx, classId))[0] ?? {};
+  if (ask) {
+    await tx.guardianRequest.update({ where: { id: ask.id }, data: { holdsSpot: true, spotTakenAt: null } });
     await audit(tx, { tenantId, actorId, action: 'registration.guardian_request_spot', entity: 'GuardianRequest', entityId: ask.id });
     const child = await tx.lessonEnrollment.findUnique({ where: { id: ask.enrollmentId }, select: { swimmerName: true } });
     return { promoted: null, heldByRequest: { id: ask.id, requester: `${ask.firstName} ${ask.lastName}`, participant: child?.swimmerName ?? '' } };
   }
   if (!reg) return NOBODY;
-  await tx.lessonEnrollment.update({ where: { id: reg.id }, data: { status: 'ENROLLED', active: true } });
+  await tx.lessonEnrollment.update({ where: { id: reg.id }, data: { status: 'ENROLLED', active: true, passedLineAt: null } });
   await audit(tx, { tenantId, actorId, action: 'registration.promote', entity: 'LessonEnrollment', entityId: reg.id });
   return { promoted: { id: reg.id, swimmerName: reg.swimmerName, householdId: reg.householdId }, heldByRequest: null };
 }
