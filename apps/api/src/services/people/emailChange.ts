@@ -70,7 +70,7 @@ export async function requestEmailChange(tx: Tx, tenantId: string, before: Pick<
 
 /** The person confirms from the new address: it replaces the old one. False when the link is no good. */
 export async function confirmEmailChange(tx: Tx, tenantId: string, raw: string): Promise<boolean> {
-  const t = await consumeAuthToken(tx, raw, ['EMAIL_CHANGE']);
+  const t = await consumeAuthToken(tx, raw, ['EMAIL_CHANGE'], 'end');
   if (!t) return false;
   const u = await tx.user.findUnique({ where: { id: t.userId } });
   if (!u?.pendingEmail || u.status !== 'ACTIVE') return false;

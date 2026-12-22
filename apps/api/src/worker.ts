@@ -18,7 +18,8 @@
 import pg from 'pg';
 import { computeBenchmarks } from './services/platform/benchmarks.js';
 import { config } from './config.js';
-import { db, tenantIds, withTenant, platformDb } from './lib/db.js';
+import { db, platformDb } from './lib/db.js';
+import { captureJobError, eachTenant, perTenant } from './lib/perTenant.js';
 import { anonymizeDue, certificationReminders, accommodationReviews, detectNoShows, flagForReview, forgottenClockOuts, onboardingReminders, rotationAlerts, recomputeReliability } from './services/jobs/daily.js';
 import { loneWorkChecks } from './services/safety/loneWork.js';
 import { callOutTimeouts } from './services/winter/callOuts.js';
@@ -33,6 +34,7 @@ import { captureError, installProcessHandlers } from './lib/errorReporter.js';
 import { WORKER_APP_NAME, workerBeatName } from './lib/health.js';
 import { startSchedule } from './lib/workerSchedule.js';
 import { purgeRateLimitHits } from './auth/rateLimit.js';
+import { clearPreRuleSsoLinks } from './services/auth/ssoLinks.js';
 import { applyRetention } from './services/privacy/retention.js';
 import { surveyReminders } from './services/surveys/surveys.js';
 import { autoDraftTemplates } from './services/scheduling/shiftTemplates.js';
@@ -152,16 +154,10 @@ async function locked(name: string, fn: () => Promise<unknown>) {
     console.log(`[job] ${name} ok in ${Date.now() - started}ms`, counts);
   } catch (err) {
     await note({ lastErrorAt: new Date(), lastDurationMs: Date.now() - started });
-    captureError(err, { source: 'job', tags: { job: name } });
+    captureJobError(name, err);
   } finally {
     await lockClient.query('SELECT pg_advisory_unlock(hashtext($1))', [`fh-job:${name}`]);
   }
-}
-
-async function perTenant(fn: (tx: Parameters<Parameters<typeof withTenant>[1]>[0]) => Promise<number>) {
-  let total = 0;
-  for (const id of await tenantIds()) total += await withTenant(id, fn, { prisma: db() });
-  return total;
 }
 
 const minutely = async () => {
@@ -199,6 +195,9 @@ const hourly = async () => {
   await exclusive('people-review', () => perTenant((tx) => flagForReview(tx)));
   await exclusive('anonymize', () => perTenant((tx) => anonymizeDue(tx)));
   await exclusive('retention', () => perTenant((tx) => applyRetention(tx)));
+  // Once per organization, right after the release: single sign-on links from before the linking rule, and
+  // their holders' passkeys. A job of its own, after retention, which doesn't wait for it or fail with it.
+  await exclusive('sso-link-reset', () => eachTenant((tenantId) => clearPreRuleSsoLinks(tenantId)));
   await exclusive('survey-reminders', () => perTenant((tx) => surveyReminders(tx)));
   await exclusive('scheduled-reports', () => perTenant((tx) => sendScheduledReports(tx)));
   // Weekly shift templates: drafts N weeks ahead, only where the organization turned it on.

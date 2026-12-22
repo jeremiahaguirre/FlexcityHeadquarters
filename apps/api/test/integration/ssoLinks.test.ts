@@ -6,7 +6,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { issueAuthToken } from '../../src/auth/authTokens.js';
 import { issueRefreshToken, rotateRefreshToken } from '../../src/auth/tokens.js';
 import { withTenant } from '../../src/lib/db.js';
-import { applyRetention } from '../../src/services/privacy/retention.js';
 import { clearPreRuleSsoLinks } from '../../src/services/auth/ssoLinks.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
@@ -48,7 +47,7 @@ describe('single sign-on links made before the linking rule (SEC-06 follow-up)',
   const subject = async (name: string) => (await owner.user.findUniqueOrThrow({ where: { id: id[name]! }, select: { ssoSubject: true, ssoLinkCheckedAt: true } }));
 
   it('clears the links the rule would have refused, and custom-role administrators’, in the hourly run', async () => {
-    await withTenant(t.tenant.id, (tx) => applyRetention(tx), { prisma: appDb });
+    expect(await clearPreRuleSsoLinks(t.tenant.id)).toBe(3);
     expect((await subject('hr')).ssoSubject).toBeNull();
     expect((await subject('admin')).ssoSubject).toBeNull();
     // Everyone else keeps theirs, checked once.
@@ -83,8 +82,23 @@ describe('single sign-on links made before the linking rule (SEC-06 follow-up)',
 
   it('runs once: a second run removes nothing, and a link made again is kept', async () => {
     await owner.user.update({ where: { id: id.hr! }, data: { ssoSubject: 'idp|hr', ssoLinkCheckedAt: new Date() } });
-    expect(await withTenant(t.tenant.id, (tx) => clearPreRuleSsoLinks(tx, t.tenant.id), { prisma: appDb })).toBe(0);
+    expect(await clearPreRuleSsoLinks(t.tenant.id)).toBe(0);
     expect((await subject('hr')).ssoSubject).toBe('idp|hr');
     expect(await owner.auditLog.count({ where: { tenantId: t.tenant.id, action: 'auth.sso.link_cleared' } })).toBe(3);
   });
 });
+
+it('an organization with more linked staff than one query takes parameters is gone through (review of #193)', async () => {
+  // One query takes about 32,700 parameters.
+  const LINKED = 33_000;
+  const { tenant } = await seedTenant('ssolinksbig', 0);
+  await owner.$executeRaw`
+    INSERT INTO "User" (id, "tenantId", roles, "employmentStatus", "firstName", "lastName", email, "ssoSubject", "updatedAt")
+    SELECT gen_random_uuid(), ${tenant.id}::uuid, ARRAY['STAFF']::"AccessRole"[], 'FULL_TIME', 'Staff', 'Link', 'staff' || i || '@ssolinksbig.test', 'idp|' || i, now() FROM generate_series(1, ${LINKED}) AS i`;
+  const admin = await owner.user.create({ data: { tenantId: tenant.id, roles: ['HR_ADMIN'], employmentStatus: 'FULL_TIME', firstName: 'hr', lastName: 'Link', email: 'hr@ssolinksbig.test', ssoSubject: 'idp|hr' } });
+  expect(await clearPreRuleSsoLinks(tenant.id)).toBe(1);
+  expect((await owner.user.findUniqueOrThrow({ where: { id: admin.id } })).ssoSubject).toBeNull();
+  expect(await owner.user.count({ where: { tenantId: tenant.id, ssoSubject: { not: null }, ssoLinkCheckedAt: { not: null } } })).toBe(LINKED);
+  expect(await owner.auditLog.count({ where: { tenantId: tenant.id, entity: 'Tenant', action: 'auth.sso.passkeys_reset' } })).toBe(1);
+  await owner.user.deleteMany({ where: { tenantId: tenant.id, roles: { equals: ['STAFF'] } } }); // not left for the files after this one
+}, 60_000);
