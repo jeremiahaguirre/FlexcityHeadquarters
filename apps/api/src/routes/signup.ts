@@ -260,7 +260,11 @@ publicSignupRouter.post(
       // typed then, never with a file: files can be corrected in between, and the answer would show it.
       const key = signupKey(email, swimmerName, b.participant.dateOfBirth);
       const requests = onFile ? [] : (await tx.guardianRequest.findMany({ where: { classId: set.id, email, participantBirthDate: new Date(b.participant.dateOfBirth), OR: [{ holdUntil: { gt: now } }, { status: 'APPROVED' }] }, select: { enrollmentId: true, participantName: true, status: true } })).filter((r) => nameKey(r.participantName ?? '') === nameKey(swimmerName));
-      const own = onFile ? undefined : (await stillRegistered(tx, set.id, { signupKey: key }))[0];
+      // The form always makes a file of its own. A key on a family's own file is from before approvals
+      // stopped keeping it there: only the approved request, below, recognizes that person.
+      const signedUp = onFile ? [] : await stillRegistered(tx, set.id, { signupKey: key });
+      const theirs = await checkedFamilies(tx, signedUp.map((d) => d.householdId));
+      const own = signedUp.find((d) => !theirs.has(d.householdId));
       // Also once its request was approved, whatever birth date the file has now, so the child is never
       // registered twice. But only while the address is on that file: someone staff took off it is a
       // stranger again, and gets a new request, not an answer that shows the child is still registered.
@@ -631,7 +635,7 @@ interface Subject {
  * are then followed only with the birth date typed: another request for this child, under the other
  * spelling, may have been approved already.
  */
-async function subjectOf(tx: Tx, r: GuardianRequest, first: LessonEnrollment | null | undefined): Promise<Subject> {
+export async function subjectOf(tx: Tx, r: GuardianRequest, first: LessonEnrollment | null | undefined): Promise<Subject> {
   if (!first) return { current: null, otherChild: false };
   const file = first.memberId ? await tx.member.findUnique({ where: { id: first.memberId } }) : null;
   const otherChild = !!file?.dateOfBirth && !!r.participantBirthDate && file.dateOfBirth.getTime() !== r.participantBirthDate.getTime();
@@ -718,7 +722,7 @@ async function decideGuardianRequest(tx: Tx, tenantId: string, id: string, appro
     if (current?.status === 'WAITLISTED' && holds) {
       // Registered again since, behind the request: the child takes the request's place, not theirs.
       gaveSpot = r.holdsSpot;
-      if (r.holdsSpot || r.createdAt < current.createdAt) e = await tx.lessonEnrollment.update({ where: { id: current.id }, data: r.holdsSpot ? { status: 'ENROLLED', active: true } : { createdAt: r.createdAt } });
+      if (r.holdsSpot || r.createdAt < current.createdAt) e = await tx.lessonEnrollment.update({ where: { id: current.id }, data: r.holdsSpot ? { status: 'ENROLLED', active: true, passedLineAt: null } : { createdAt: r.createdAt } });
       if (r.holdsSpot) await audit(tx, { tenantId, actorId: by, action: 'registration.promote', entity: 'LessonEnrollment', entityId: e.id });
     }
     household = e.householdId!;
@@ -794,14 +798,14 @@ publicSignupRouter.post(
 
 signupRouter.use('/guardian-requests', requireFeature('registration'));
 
-/** Member services: requests to add a guardian still waiting, or refused by the family but keeping a place, newest first. */
+/** Member services: requests to add a guardian still waiting, or refused by the family but keeping a place: people to call first, then newest first. */
 signupRouter.get(
   '/guardian-requests',
   requirePermission('members.manage'),
   h(async (req, res) => {
     const a = authOf(req);
     const out = await withTenant(a.tenantId, async (tx) => {
-      const rows = await tx.guardianRequest.findMany({ where: undecided(new Date()), orderBy: { createdAt: 'desc' }, take: 200 });
+      const rows = await tx.guardianRequest.findMany({ where: undecided(new Date()), orderBy: [{ spotTakenAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }], take: 200 });
       const sets = await tx.lessonClass.findMany({ where: { id: { in: rows.map((r) => r.classId) } }, select: { id: true, name: true } });
       const first = await tx.lessonEnrollment.findMany({ where: { id: { in: rows.map((r) => r.enrollmentId) } } });
       const subjects: Subject[] = [];
@@ -830,6 +834,10 @@ signupRouter.get(
           differentChild: !e && otherChild,
           /** The registered child has no birth date on file: maybe another child with the same name. */
           birthDateMissing: !!e && !child?.dateOfBirth, holdsSpot: r.holdsSpot,
+          /** The desk gave the spot it held to another child: the person who asked was told the child is registered. */
+          spotTakenAt: r.spotTakenAt,
+          /** Whether the child has a spot of their own (ENROLLED), waits in line, or isn't registered (null). */
+          childStatus: e?.status ?? null,
           createdAt: r.createdAt, expiresAt: r.expiresAt,
         };
       });
