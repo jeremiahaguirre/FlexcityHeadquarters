@@ -19,12 +19,13 @@ import { formatDate, formatTime } from '@/lib/format';
 import { useSession } from '@/lib/session';
 import { cn } from '@/lib/cn';
 import { useAction, useQuery } from '@/lib/useQuery';
+import { useVocabulary } from '@/lib/useVocabulary';
 
 interface Local { id: string; name: string; isSteward: boolean }
 interface Thread { id: string; title: string; createdAt: string; messages: number; lastMessageAt: string | null }
 interface Message { id: string; authorUserId: string; authorName: string | null; createdAt: string; body: string }
 interface RosterRow { id: string; first_name: string; last_name: string; employment_status: string; seniority_date: string | null; seniority_hours: string }
-interface Person { id: string; name: string; member: boolean; isSteward: boolean; managesStaff?: boolean }
+interface Person { id: string; name: string; member: boolean; isSteward: boolean; managesStaff?: boolean; suspended?: boolean }
 
 type Tab = 'threads' | 'seniority' | 'members';
 
@@ -260,6 +261,7 @@ function Seniority({ local: l }: { local: Local }) {
 
 function Members({ local: l }: { local: Local }) {
   const { t } = useTranslation();
+  const vocab = useVocabulary();
   const people = useQuery<Person[]>(`/api/union/locals/${l.id}/directory`);
   const { run, busy } = useAction();
   const [q, setQ] = useState('');
@@ -274,9 +276,16 @@ function Members({ local: l }: { local: Local }) {
     await people.reload();
   };
   const shown = people.data?.filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase())) ?? [];
+  const held = people.data?.filter((p) => p.member && p.suspended).length ?? 0;
+  const reinstate = async (p: Person) => {
+    await run(`reinstate-${p.id}`, () => api(`/api/union/locals/${l.id}/members/${p.id}/reinstate`, { method: 'POST' }), t('union.reinstated', { name: p.name }));
+    await people.reload();
+  };
   return (
     <div className="grid max-w-3xl gap-4">
       <p className="text-small text-muted">{t('union.membersHelp')}</p>
+      {held ? <p role="status" className="rounded-lg bg-warn-bg px-3 py-2 text-small text-warn">{t('union.suspendedHelp', { count: held })}</p> : null}
+      {people.data?.some((p) => p.member && p.managesStaff) ? <p className="text-small text-muted">{t('union.managesStaffHelp', { hr: vocab.role('HR_ADMIN'), supervisor: vocab.role('AQUATIC_SUPERVISOR'), lead: vocab.role('HEAD_LIFEGUARD') })}</p> : null}
       <div className="max-w-sm">
         <Input aria-label={t('union.search')} placeholder={t('union.search')} value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
@@ -290,6 +299,12 @@ function Members({ local: l }: { local: Local }) {
               <span className="min-w-0 flex-1 text-body-strong">{p.name}</span>
               {p.isSteward ? <StatusPill tone="brand">{t('roles.UNION_STEWARD')}</StatusPill> : p.member ? <StatusPill tone="ok">{t('union.member')}</StatusPill> : null}
               {p.member && p.managesStaff ? <StatusPill tone="warn">{t('union.managesStaff')}</StatusPill> : null}
+              {p.member && p.suspended ? <StatusPill tone="danger">{t('union.suspended')}</StatusPill> : null}
+              {p.member && p.suspended && !p.managesStaff ? (
+                <Button size="sm" variant="secondary" loading={busy === `reinstate-${p.id}`} onClick={() => void reinstate(p)}>
+                  {t('union.reinstate')}
+                </Button>
+              ) : null}
               {!p.member ? (
                 <Button size="sm" variant="secondary" loading={busy === p.id} icon={<UserPlus className="h-4 w-4" aria-hidden="true" />} onClick={() => void set(p, false, t('union.added', { name: p.name }))}>
                   {t('union.add')}
