@@ -116,7 +116,7 @@ decisions.
 Every upload is checked by its first bytes against one list (PDF, PNG, JPEG, WebP; no SVG,
 `apps/api/src/lib/files.ts:12-21`), stored by a random id in Postgres (sealed with the city's key,
 except logos), and downloaded only as an attachment with `nosniff`, `no-store` and a sandbox CSP
-(`apps/api/src/lib/files.ts:119-125`). Files are not kept in S3. There is no antivirus scan, no
+(`apps/api/src/lib/files.ts:121-127`). Files are not kept in S3. There is no antivirus scan, no
 metadata stripping, no pixel cap and no per-person quota (gap; D-16).
 
 | Surface | Who uploads | Types | Stated limit | Effective limit today | Storage |
@@ -582,7 +582,7 @@ reason. Each is a deviation until the owner says otherwise.
 | Ed25519 / RFC 9421 signatures on all integrations (4.1.5) | Webhooks are HMAC-signed (section 5); bank and partner support is unknown | D-15 |
 | Per-user 30/min and per-city 300/min caps, 500 ms timing floor | Would refuse shift-change punches, offline queue flushes and lone-worker check-ins | D-4, D-5, D-6 |
 | Flat 365-day deletion of L2 data | Payroll and OHS records have legal retention periods | D-20e |
-| One page CSP on every response | JSON answers get a deny-all CSP (`apps/api/src/app.ts:104`) and files a sandboxed one (`apps/api/src/lib/files.ts:116`); the marketing site is a static export | - |
+| One page CSP on every response | JSON answers get a deny-all CSP (`apps/api/src/app.ts:104`) and files a sandboxed one (`apps/api/src/lib/files.ts:118`); the marketing site is a static export | - |
 | WebRTC, TURN, media, WebSocket and 3D requirements (V17, parts of V3 and V4) | Not applicable: FH has none of these (section 1) | - |
 
 ### 3.2 Open decisions

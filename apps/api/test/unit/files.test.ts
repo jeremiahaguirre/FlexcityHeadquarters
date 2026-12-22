@@ -32,6 +32,9 @@ const DAMAGED: Array<[string, Buffer]> = [
   ['20,000 × 20,000 declared in a few hundred bytes', png(20_000, 20_000, { rows: Buffer.alloc(100) })],
   ['a second header that declares 20,000 × 20,000', withParts(png(1, 1), headerOf(png(20_000, 20_000, { rows: Buffer.alloc(1) })))],
   ['a palette of the wrong length', withParts(png(4, 1, { colour: 3, rows: Buffer.alloc(5) }), chunk('PLTE', Buffer.alloc(4)))],
+  ['a header for 20,000 × 20,000 hidden in the transparency of a colour type that has none', withParts(png(40, 40), chunk('tRNS', Buffer.concat([Buffer.alloc(4), headerOf(png(20_000, 20_000, { rows: Buffer.alloc(1) })), Buffer.from([0, 0, 0, 0]), Buffer.from('abCd')])))],
+  ['transparency on a colour type that has none', withParts(png(40, 40), chunk('tRNS', Buffer.alloc(6)))],
+  ['more transparency than its palette has colours', withParts(png(4, 1, { colour: 3, rows: Buffer.alloc(5) }), chunk('PLTE', Buffer.alloc(6)), chunk('tRNS', Buffer.alloc(3)))],
   ['far more data than it declares', png(2, 2, { rows: Buffer.alloc(50_000_000) })],
 ];
 

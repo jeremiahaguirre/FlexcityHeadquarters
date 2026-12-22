@@ -71,7 +71,9 @@ export function drawablePng(b: Buffer, maxPixels: number): Buffer | null {
   if (!width || !height || width * height > maxPixels || !colour?.depths.includes(depth) || header[10] || header[11] || header[12]) return null;
   if (header[9] === 3 && !palette) return null;
   if (palette && (!palette.length || palette.length > 768 || palette.length % 3)) return null;
-  if (transparency && transparency.length > 256) return null;
+  // Transparency exists only for these colour types, at these lengths. PDFKit's reader doesn't skip any other, so
+  // what is inside would be read as more parts, a second header included.
+  if (transparency && !(header[9] === 3 ? transparency.length <= palette!.length / 3 : transparency.length === { 0: 2, 2: 6 }[header[9]!])) return null;
   const rowBytes = 1 + Math.ceil((width * depth * colour.channels) / 8);
   const packed = Buffer.concat(pixels);
   try {
