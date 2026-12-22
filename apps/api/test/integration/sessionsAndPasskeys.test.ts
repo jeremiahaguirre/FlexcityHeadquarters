@@ -99,7 +99,8 @@ describe('a changed password or a removed passkey ends every other session (SEC-
 });
 
 describe('ending sessions can’t be outrun (review of 2b96c6c)', () => {
-  const PW = ['amber lantern over quiet river 41', 'cobalt orchard beneath winter sky 58'];
+  // No word may be another test's subdomain (such as "winter"): a city's name is refused in passwords.
+  const PW = ['amber lantern over quiet river 41', 'cobalt orchard beneath copper sky 58'];
   const GUARD = `guard@${SUB}.test`;
   let guardId = '';
   /** The guard's password as the tests leave it. */
