@@ -13,9 +13,9 @@ import { audit, type Tx, withTenant, platformDb } from '../lib/db.js';
 import { HttpError, badRequest, conflict, forbidden, invalid, notFound } from '../lib/errors.js';
 import { addDays } from '../lib/time.js';
 import { assertNotPaid } from '../services/payroll/periodLock.js';
-import { checkPersonalPassword, passwordRule } from './auth.js';
+import { checkPasswordWords, passwordRule } from './auth.js';
 import { vocabularyOf } from '../services/people/vocabulary.js';
-import { h, subdomainOf } from './context.js';
+import { h, subdomainOf, tenantNames } from './context.js';
 import { FEATURES, type FeatureKey, tenantSettings } from '../services/platform/features.js';
 import { MENU } from '../auth/menu.js';
 import { permissionsWithOverrides } from '../services/platform/roleOverrides.js';
@@ -139,12 +139,13 @@ staffRouter.post(
     // A stolen session must not become a way to guess the current password.
     if (!(await allow(`pw-change:${a.userId}`, 10, 15 * 60_000))) throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'Too many attempts. Wait a few minutes.');
     await refuseBreached(body.newPassword);
+    const cities = await tenantNames();
     const hash = await hashPassword(body.newPassword);
     const ok = await withTenant(a.tenantId, async (tx) => {
       const u = await tx.user.findUniqueOrThrow({ where: { id: a.userId }, include: { tenant: { select: { name: true, subdomain: true } } } });
       if (!u.passwordHash || !(await verifyPassword(body.currentPassword, u.passwordHash))) return false;
       if (body.newPassword === body.currentPassword) throw new HttpError(400, 'PASSWORD_REUSED', 'Choose a password different from your current one.');
-      checkPersonalPassword(body.newPassword, { ...u, organization: u.tenant.name, subdomain: u.tenant.subdomain });
+      checkPasswordWords(body.newPassword, { ...u, organization: u.tenant.name, subdomain: u.tenant.subdomain }, cities);
       await tx.user.update({ where: { id: a.userId }, data: { passwordHash: hash } });
       // Every other session ends (SEC-31): someone holding an old session loses it with the old
       // password. This one stays signed in. The person is told by email.

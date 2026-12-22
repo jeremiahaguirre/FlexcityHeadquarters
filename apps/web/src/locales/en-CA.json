@@ -160,7 +160,7 @@
   "reset": {
     "title": "Choose a new password",
     "inviteTitle": "Welcome! Set your password",
-    "rule": "Use at least 12 characters, mixing letters with numbers or symbols. Avoid your name, your email and your organization’s name.",
+    "rule": "Use at least 12 characters, mixing letters with numbers or symbols. Avoid your name, your email, your organization’s name, any city’s name and job words such as guard.",
     "password": "New password",
     "confirm": "Confirm password",
     "submit": "Save password",
@@ -640,6 +640,7 @@
     "BUSY": "The service is very busy right now. Try again in a moment.",
     "INTERNAL": "Something went wrong on our side. Try again; if it keeps happening, contact your administrator.",
     "PASSWORD_PERSONAL": "Don’t use your name, your email or your organization’s name in your password.",
+    "PASSWORD_BLOCKED_WORD": "Don’t use a job word, such as supervisor or guard, or a city’s name in your password.",
     "PASSWORD_REUSED": "Choose a password different from your current one.",
     "MINOR_RULE": "One-to-one messages aren’t available with this person. A supervisor can start a group that includes you both.",
     "READ_ONLY": "This conversation is read-only.",

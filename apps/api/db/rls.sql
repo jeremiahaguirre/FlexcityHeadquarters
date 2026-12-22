@@ -104,6 +104,14 @@ $$ SELECT id FROM "Tenant" $$;
 REVOKE ALL ON FUNCTION all_tenant_ids() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION all_tenant_ids() TO flexcity_app;
 
+-- The password rules refuse every city's name and subdomain (auth/commonPasswords.ts). Both are public
+-- (each city's sign-in page shows them); nothing else is returned.
+CREATE OR REPLACE FUNCTION all_tenant_names() RETURNS TABLE (name text, subdomain text)
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS
+$$ SELECT name, subdomain FROM "Tenant" $$;
+REVOKE ALL ON FUNCTION all_tenant_names() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION all_tenant_names() TO flexcity_app;
+
 -- Readiness and metrics (lib/health.ts): how far behind the email and text outboxes are, across
 -- every organization. Counts and an age only: no addresses, no tenant ids, no contents.
 DROP FUNCTION IF EXISTS outbox_backlog();

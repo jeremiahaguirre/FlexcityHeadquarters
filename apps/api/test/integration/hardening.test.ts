@@ -12,6 +12,7 @@ import { issueAuthToken } from '../../src/auth/authTokens.js';
 import { withTenant } from '../../src/lib/db.js';
 import { hashPassword, signAccessToken } from '../../src/auth/tokens.js';
 import { forgetCustomPermissions } from '../../src/services/people/customRoles.js';
+import { forgetTenantLookup } from '../../src/routes/context.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
 process.env.LOCAL_KEK_BASE64 ||= randomBytes(32).toString('base64');
@@ -366,6 +367,23 @@ describe('access control basics', () => {
     const r = await request(server).post('/api/auth/reset').set('x-tenant-subdomain', SUB).send({ token: 'x'.repeat(30), password: 'Password2026!' });
     expect(r.status).toBe(400);
     expect(JSON.stringify(r.body)).toMatch(/too common/);
+  });
+
+  it('refuses job words and any city’s name, at a reset and at a change (decision 4)', async () => {
+    const other = await owner.tenant.create({ data: { name: 'City of Otterbrook', subdomain: `otterbrook-${Date.now()}` } });
+    await forgetTenantLookup(); // the names are kept for a minute
+    try {
+      const token = await withTenant(t.tenant.id, (tx) => issueAuthToken(tx, t.tenant.id, t.users[0]!.id, 'RESET'));
+      for (const password of ['river-supervisor-42', 'Otterbrook-paddle-42']) {
+        const r = await request(server).post('/api/auth/reset').set('x-tenant-subdomain', SUB).send({ token, password });
+        expect([r.status, r.body.code], password).toEqual([400, 'PASSWORD_BLOCKED_WORD']);
+        const c = await call(tok.staff).post('/api/me/password', { currentPassword: 'river-otter-paddle-42', newPassword: password });
+        expect([c.status, c.body.code], password).toEqual([400, 'PASSWORD_BLOCKED_WORD']);
+      }
+    } finally {
+      await owner.tenant.delete({ where: { id: other.id } });
+      await forgetTenantLookup();
+    }
   });
 
   it('HR can require a second factor for everyone; HR itself can’t be dropped', async () => {

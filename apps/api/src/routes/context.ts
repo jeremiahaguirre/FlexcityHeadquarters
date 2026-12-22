@@ -53,7 +53,17 @@ export async function lookupTenant(subdomain: string): Promise<PublicTenant | nu
 export const tenantLookupSize = () => cache.size;
 
 /** Branding changed (e.g. from the Dev console): look it up again next time. */
-export const forgetTenantLookup = sharedForget('tenantLookup', () => cache.clear());
+export const forgetTenantLookup = sharedForget('tenantLookup', () => {
+  cache.clear();
+  names = null;
+});
+
+let names: { at: number; rows: Array<{ name: string; subdomain: string }> } | null = null;
+/** Every city's name and subdomain, for the password rules (auth/commonPasswords.ts), kept for a minute. */
+export async function tenantNames(): Promise<Array<{ name: string; subdomain: string }>> {
+  if (!names || Date.now() - names.at >= TTL_MS) names = { at: Date.now(), rows: await db().$queryRaw`SELECT * FROM all_tenant_names()` };
+  return names.rows;
+}
 
 /** Resolves the tenant from the Host subdomain (kelowna.flexcity.ca → "kelowna"). */
 export function subdomainOf(req: Request): string | null {

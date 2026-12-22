@@ -7,7 +7,7 @@ import { refuseBreached } from '../auth/breachedPasswords.js';
 import { epochSeconds, hashPassword, signAccessToken, issueRefreshToken, rotateRefreshToken, revokeRefreshFamily, verifyPassword, lockSessions } from '../auth/tokens.js';
 import { forgetSessions } from '../services/people/customRoles.js';
 import { config } from '../config.js';
-import { isCommonPassword, isPersonalPassword } from '../auth/commonPasswords.js';
+import { hasBlockedWord, isCommonPassword, isPersonalPassword } from '../auth/commonPasswords.js';
 import { audit, type Tx, withTenant } from '../lib/db.js';
 import { authFailures, authIpBlocks, authLockouts } from '../lib/metrics.js';
 import { POLICIES, abandonAttempt, accountRule, afterFailure, beginAttempt, clearAccount, failedAttempt, ipBlocked, isKnownNetwork, networkId, noteFailure, rememberNetwork, succeededAttempt } from '../auth/bruteForce.js';
@@ -17,15 +17,15 @@ import { permissionsFor } from '../auth/permissions.js';
 import { connectionFor, publicSso, ready } from '../services/auth/sso.js';
 import { notify } from '../services/notifications/notifier.js';
 import { confirmEmailChange } from '../services/people/emailChange.js';
-import { h, lookupTenant, subdomainOf } from './context.js';
+import { h, lookupTenant, subdomainOf, tenantNames } from './context.js';
 
 export const COOKIE = 'fc_refresh';
 
 /**
  * Password rules (NIST SP 800-63B in spirit: length and a block list over composition tricks, no
  * forced expiry): at least 12 characters, letters with numbers or symbols, at least 5 different
- * characters, not a commonly used password. checkPersonalPassword() adds the person's own details
- * once they are known (reset and change).
+ * characters, not a commonly used password. checkPasswordWords() adds the person's own details,
+ * job words and cities' names (reset and change).
  */
 export const PASSWORD_MIN = 12;
 export const passwordRule = z
@@ -36,9 +36,13 @@ export const passwordRule = z
   .refine((p) => new Set(p).size >= 5, 'Use more different characters.')
   .refine((p) => !isCommonPassword(p), 'That password is too common. Choose something less predictable.');
 
-/** Refuses a password made from the person's own details or their organization's name. */
-export function checkPersonalPassword(password: string, about: Parameters<typeof isPersonalPassword>[1]): void {
+/**
+ * Refuses a password made from the person's own details or their organization's name, then job words,
+ * FH's name and every city's name or subdomain (owner decision 4; `cities` is tenantNames()).
+ */
+export function checkPasswordWords(password: string, about: Parameters<typeof isPersonalPassword>[1], cities: Parameters<typeof hasBlockedWord>[1]): void {
   if (isPersonalPassword(password, about)) throw new HttpError(400, 'PASSWORD_PERSONAL', 'Don’t use your name, email or your organization’s name in your password.');
+  if (hasBlockedWord(password, cities)) throw new HttpError(400, 'PASSWORD_BLOCKED_WORD', 'Don’t use a job word, such as supervisor or guard, or a city’s name in your password.');
 }
 
 export const cookieOpts = () => ({
@@ -287,13 +291,14 @@ authRouter.post(
     const tenantId = req.tenantId!;
     if (!await allow(`reset:${addressKey(req.ip)}:${tenantId}`, 10, 15 * 60_000)) throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'Too many attempts. Wait a few minutes.');
     await refuseBreached(body.password);
+    const cities = await tenantNames();
     const passwordHash = await hashPassword(body.password);
     const done = await withTenant(tenantId, async (tx) => {
       const t = await consumeAuthToken(tx, body.token, ['INVITE', 'RESET'], 'end');
       if (!t) return false;
       // Thrown inside the transaction, so a refused password leaves the link usable for another try.
       const who = await tx.user.findUniqueOrThrow({ where: { id: t.userId }, select: { email: true, firstName: true, lastName: true, tenant: { select: { name: true, subdomain: true } } } });
-      checkPersonalPassword(body.password, { ...who, organization: who.tenant.name, subdomain: who.tenant.subdomain });
+      checkPasswordWords(body.password, { ...who, organization: who.tenant.name, subdomain: who.tenant.subdomain }, cities);
       await tx.user.update({ where: { id: t.userId }, data: { passwordHash, failedLoginCount: 0, lockedUntil: null, lockoutLevel: 0 } });
       // Every network's failures and locks on the account are forgotten too.
       await clearAccount('org', `${tenantId}:${who.email.toLowerCase()}`);
