@@ -457,6 +457,24 @@ describe('administrators whose link from before the rule is already gone', () =>
     for (const u of people) expect([u.name, await resets(u)]).toEqual([u.name, 1]);
   });
 
+  it('when the run itself stops after resets that failed, each of those is still reported', async () => {
+    await atRelease();
+    const people = await inIdOrder([['stopone', true], ['stoptwo', true]]);
+    for (const u of people) await storePasskey(u);
+    // Everyone is on the first page, which is full, so there is a next one to read; reading it fails.
+    const everyone = await owner.user.count({ where: { tenantId: t.tenant.id } });
+    let pages = 0;
+    const o = { get pageSize() { if (++pages > 1) throw new Error('page not read'); return everyone; } };
+    const reported = errorsTotal.get({ source: 'other' });
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await failingFor(people, () => expect(run(o)).rejects.toThrow('page not read'));
+    quiet.mockRestore();
+    expect(errorsTotal.get({ source: 'other' })).toBe(reported + 2);
+    expect(await releaseRuns()).toBe(0);
+    await run();
+    for (const u of people) expect([u.name, await resets(u)]).toEqual([u.name, 1]);
+  });
+
   it('someone made an administrator after a run that failed loses their old link too, and is told so (review of #193)', async () => {
     await atRelease();
     const [stuck] = (await inIdOrder([['promotestuck', true]])) as [Person];
@@ -766,6 +784,21 @@ it('nothing that uses or removes a passkey deadlocks with the clearing: each tak
   await owner.user.update({ where: { id: u.id }, data: { passwordHash: pw } });
   expect(await owner.refreshToken.count({ where: { userId: u.id, ssoStrength: 'weak' } })).toBe(0);
   expect(await owner.user.findUniqueOrThrow({ where: { id: u.id }, select: { email: true, passwordHash: true } })).toEqual({ email: email('locks'), passwordHash: pw });
+});
+
+it('nor does a single sign-on with saving the settings by the same person: the person comes before the connection', async () => {
+  const u = await person('samesave', ['HR_ADMIN'], { linked: false });
+  await owner.user.update({ where: { id: u.id }, data: { ssoSubject: `${issuer}|${u.name}`, ssoLinkCheckedAt: new Date() } });
+  const back = await startSso(u);
+  let signingIn: Promise<string | null> | undefined;
+  // What a save does (routes/sso.ts): it holds who asked, then writes the connection.
+  await owner.$transaction(async (tx) => {
+    await lockSessions(tx as never, u.id, 'end');
+    signingIn = back();
+    await vi.waitFor(async () => expect(await lockWaits()).toBeGreaterThan(0), { timeout: 5000, interval: 50 });
+    await tx.ssoConnection.updateMany({ where: { tenantId: t.tenant.id }, data: { label: 'Entra' } });
+  }, { timeout: 15_000 });
+  expect(await signingIn).toBe('signed-in');
 });
 
 /** The one-time codes and links that take the person's lock, and what uses each. */

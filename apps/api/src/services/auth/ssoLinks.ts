@@ -77,25 +77,27 @@ async function everyPage(tenantId: string, now: Date, o: RunOptions, firstRun: b
   const failures: unknown[] = [];
   let reset = 0;
   let hr: string[] | undefined;
-  for (let after: string | undefined; ; ) {
-    const settings = await tenantSettings(tenantId);
-    const page = await withTenant(tenantId, (tx) => checkPage(tx, tenantId, { after, size: o.pageSize ?? PAGE, firstRun, settings, now }));
-    // Who hears of each reset, worked out once and before them: with many HR administrators that takes seconds.
-    if (page.admins.length) hr ??= await withTenant(tenantId, (tx) => usersWithPermission(tx, tenantId, 'users.write'), { timeoutMs: 120_000 });
-    for (const a of page.admins) {
-      try {
-        if (await withTenant(tenantId, (tx) => resetOne(tx, tenantId, a, { now, hr: hr ?? [], unlinking: o.unlinking }))) reset++;
-      } catch (e) {
-        failures.push(e);
+  try {
+    for (let after: string | undefined; ; ) {
+      const settings = await tenantSettings(tenantId);
+      const page = await withTenant(tenantId, (tx) => checkPage(tx, tenantId, { after, size: o.pageSize ?? PAGE, firstRun, settings, now }));
+      // Who hears of each reset, worked out once and before them: with many HR administrators that takes seconds.
+      if (page.admins.length) hr ??= await withTenant(tenantId, (tx) => usersWithPermission(tx, tenantId, 'users.write'), { timeoutMs: 120_000 });
+      for (const a of page.admins) {
+        try {
+          if (await withTenant(tenantId, (tx) => resetOne(tx, tenantId, a, { now, hr: hr ?? [], unlinking: o.unlinking }))) reset++;
+        } catch (e) {
+          failures.push(e);
+        }
       }
+      if (!page.last) break;
+      after = page.last;
     }
-    if (!page.last) break;
-    after = page.last;
-  }
-  if (failures.length) {
-    // The caller reports the one thrown; the others are reported here.
-    for (const e of failures.slice(1)) captureError(e, { source: 'other', tenantId, tags: { job: 'sso-link-reset' } });
-    throw failures[0];
+    if (failures.length) throw failures[0];
+  } catch (e) {
+    // The caller reports the one thrown; the failed resets it isn't about are reported here.
+    for (const f of failures) if (f !== e) captureError(f, { source: 'other', tenantId, tags: { job: 'sso-link-reset' } });
+    throw e;
   }
   return reset;
 }
