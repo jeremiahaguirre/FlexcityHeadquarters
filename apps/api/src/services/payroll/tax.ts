@@ -35,8 +35,8 @@ export interface ProvincialTable {
   surtax?: Array<{ threshold: number; rate: number }>;
   /** Ontario Health Premium by annual taxable income: base + rate × (income − over), capped at max. */
   healthPremium?: Array<{ over: number; base: number; rate: number; max: number }>;
-  /** Low-income reduction (BC; New Brunswick only in 2026’s starting values): max(0, amount − rate × (income − threshold)). */
-  reduction?: { amount: number; rate: number; threshold: number };
+  /** Low-income reduction (BC): max(0, amount − rate × (income − threshold)), and nothing above `endsAt` when the publication sets one. */
+  reduction?: { amount: number; rate: number; threshold: number; endsAt?: number };
   /** Ontario tax reduction (T4127 factor S): the lesser of the tax and 2 × basic − tax, never below zero. */
   ontarioReduction?: { basic: number };
 }
@@ -200,7 +200,9 @@ export function calculateDeductions(p: PayInput): Deductions {
   let premium = 0;
   for (const h of pv.healthPremium ?? []) if (A > h.over) premium = Math.min(h.max, h.base + h.rate * (A - h.over));
   const reduction = pv.reduction
-    ? Math.min(T4 + surtax, pos(pv.reduction.amount - pv.reduction.rate * pos(A - pv.reduction.threshold)))
+    ? A > (pv.reduction.endsAt ?? Infinity)
+      ? 0
+      : Math.min(T4 + surtax, pos(pv.reduction.amount - pv.reduction.rate * pos(A - pv.reduction.threshold)))
     : pv.ontarioReduction
       ? pos(Math.min(T4 + surtax, 2 * pv.ontarioReduction.basic - (T4 + surtax)))
       : 0;

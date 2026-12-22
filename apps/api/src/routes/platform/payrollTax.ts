@@ -29,7 +29,7 @@ const provincial = z.object({
   basicPersonal: money,
   surtax: z.array(z.object({ threshold: money, rate })).max(5).optional(),
   healthPremium: z.array(z.object({ over: money, base: money, rate, max: money })).max(10).optional(),
-  reduction: z.object({ amount: money, rate, threshold: money }).optional(),
+  reduction: z.object({ amount: money, rate, threshold: money, endsAt: money.optional() }).optional(),
   ontarioReduction: z.object({ basic: money }).optional(),
 });
 const quebec = z.object({

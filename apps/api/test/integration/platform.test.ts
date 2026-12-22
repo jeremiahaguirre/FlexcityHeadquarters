@@ -184,6 +184,10 @@ describe('payroll tax tables', () => {
       await owner.payrollTaxTable.deleteMany({ where: { year: 2027 } });
       const listed = (await dev().get('/api/platform/payroll-tax?year=2027')).body.tables as Array<{ jurisdiction: string; data: object }>;
       const verify = (j: string) => dev().post(`/api/platform/payroll-tax/2027/${j}/verify`, { attest: true, source: 'TP-1015.F 2027' });
+      // A table saved before the starting values had them, or edited without them.
+      const { employer: started, ...without } = listed.find((x) => x.jurisdiction === 'QC')!.data as { employer?: object };
+      expect(started).toBeDefined();
+      await owner.payrollTaxTable.update({ where: at, data: { data: without } });
       const refused = await verify('QC');
       expect([refused.status, refused.body.code]).toEqual([400, 'QUEBEC_EMPLOYER_RATES_MISSING']);
       expect((await owner.payrollTaxTable.findUniqueOrThrow({ where: at })).verifiedAt).toBeNull();

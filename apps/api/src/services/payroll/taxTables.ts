@@ -1,9 +1,10 @@
 /**
  * Payroll tax tables: one per year and jurisdiction ("CA" = federal, CPP and EI).
  *
- * The starting values below are UNVERIFIED. 2026's were entered from memory to
- * give each table its shape; 2027's were copied from the publications named
- * beside them. A pay run can't be approved until FH staff compare
+ * The starting values below are UNVERIFIED, copied from the publications named
+ * beside them. 2026's are those for pay dates from July 1 to December 31: CRA's
+ * July edition prorates what British Columbia, Newfoundland and Labrador and
+ * Prince Edward Island changed during the year. A pay run can't be approved until FH staff compare
  * every number with CRA's T4127 "Payroll Deductions Formulas" for that year
  * (and the January / July editions when rates change mid-year) and mark the
  * table verified in the Dev console.
@@ -12,6 +13,7 @@ import { db, type Tx, platformDb } from '../../lib/db.js';
 import type { FederalTable, ProvincialTable, QuebecTable } from './tax.js';
 
 export const STARTING_VALUES: Record<number, Record<string, FederalTable | ProvincialTable | QuebecTable>> = {
+  // Pay dates from July 1, 2026: CRA’s T4127, 123rd edition (July 1, 2026), tables 8.1 and 8.2; CPP, QPP, EI and QPIP: 124th edition, tables 8.24 to 8.29.
   2026: {
     CA: {
       cpp: { rate: 0.0595, basicExemption: 3500, ympe: 74600, baseRate: 0.0495 },
@@ -29,7 +31,7 @@ export const STARTING_VALUES: Record<number, Record<string, FederalTable | Provi
     } satisfies FederalTable,
     BC: {
       brackets: [
-        { upTo: 50363, rate: 0.0506 },
+        { upTo: 50363, rate: 0.0614 },
         { upTo: 100728, rate: 0.077 },
         { upTo: 115648, rate: 0.105 },
         { upTo: 140430, rate: 0.1229 },
@@ -38,7 +40,7 @@ export const STARTING_VALUES: Record<number, Record<string, FederalTable | Provi
         { upTo: null, rate: 0.205 },
       ],
       basicPersonal: 13216,
-      reduction: { amount: 575, rate: 0.0356, threshold: 25570 },
+      reduction: { amount: 805, rate: 0.0356, threshold: 25570, endsAt: 44952 },
     } satisfies ProvincialTable,
     ON: {
       brackets: [
@@ -87,7 +89,7 @@ export const STARTING_VALUES: Record<number, Record<string, FederalTable | Provi
         { upTo: 155805, rate: 0.125 },
         { upTo: null, rate: 0.145 },
       ],
-      basicPersonal: 19866,
+      basicPersonal: 20381,
     } satisfies ProvincialTable,
     NB: {
       brackets: [
@@ -97,17 +99,16 @@ export const STARTING_VALUES: Record<number, Record<string, FederalTable | Provi
         { upTo: null, rate: 0.195 },
       ],
       basicPersonal: 13664,
-      reduction: { amount: 833, rate: 0.03, threshold: 22805 },
     } satisfies ProvincialTable,
     NS: {
       brackets: [
-        { upTo: 31117, rate: 0.0879 },
-        { upTo: 62235, rate: 0.1495 },
-        { upTo: 97801, rate: 0.1667 },
-        { upTo: 157743, rate: 0.175 },
+        { upTo: 30995, rate: 0.0879 },
+        { upTo: 61991, rate: 0.1495 },
+        { upTo: 97417, rate: 0.1667 },
+        { upTo: 157124, rate: 0.175 },
         { upTo: null, rate: 0.21 },
       ],
-      basicPersonal: 11979,
+      basicPersonal: 11932,
     } satisfies ProvincialTable,
     PE: {
       brackets: [
@@ -115,22 +116,23 @@ export const STARTING_VALUES: Record<number, Record<string, FederalTable | Provi
         { upTo: 65820, rate: 0.1347 },
         { upTo: 106890, rate: 0.166 },
         { upTo: 142520, rate: 0.1762 },
-        { upTo: null, rate: 0.19 },
+        { upTo: 200000, rate: 0.19 },
+        { upTo: null, rate: 0.21 },
       ],
-      basicPersonal: 14650,
+      basicPersonal: 15000,
     } satisfies ProvincialTable,
     NL: {
       brackets: [
-        { upTo: 45076, rate: 0.087 },
-        { upTo: 90150, rate: 0.145 },
-        { upTo: 160948, rate: 0.158 },
-        { upTo: 225328, rate: 0.178 },
-        { upTo: 287858, rate: 0.198 },
-        { upTo: 575718, rate: 0.208 },
-        { upTo: 1151435, rate: 0.213 },
+        { upTo: 44678, rate: 0.087 },
+        { upTo: 89354, rate: 0.145 },
+        { upTo: 159528, rate: 0.158 },
+        { upTo: 223340, rate: 0.178 },
+        { upTo: 285319, rate: 0.198 },
+        { upTo: 570638, rate: 0.208 },
+        { upTo: 1141275, rate: 0.213 },
         { upTo: null, rate: 0.218 },
       ],
-      basicPersonal: 11288,
+      basicPersonal: 15000,
     } satisfies ProvincialTable,
     YT: {
       brackets: [
@@ -160,9 +162,9 @@ export const STARTING_VALUES: Record<number, Record<string, FederalTable | Provi
       ],
       basicPersonal: 19659,
     } satisfies ProvincialTable,
-    // Compare with Revenu Québec's TP-1015.F and the QPP / QPIP rate notices for the year.
+    // Income tax: Finances Québec’s Parameters of the Personal Income Tax System for 2026, table 3. Employer: Revenu Québec’s 2026 rates.
     QC: {
-      qpp: { rate: 0.064, basicExemption: 3500, ympe: 74600, baseRate: 0.054 },
+      qpp: { rate: 0.063, basicExemption: 3500, ympe: 74600, baseRate: 0.053 },
       qpp2: { rate: 0.04, yampe: 85000 },
       qpip: { employeeRate: 0.0043, employerRate: 0.00602, maxInsurable: 103000 },
       eiRate: 0.013,
@@ -176,7 +178,7 @@ export const STARTING_VALUES: Record<number, Record<string, FederalTable | Provi
       basicPersonal: 18952,
       employmentDeduction: { rate: 0.06, max: 1450 },
       employer: {
-        hsf: { publicRate: 0.0426, minRate: 0.0165, maxRate: 0.0426, minUpTo: 1_000_000, maxFrom: 7_500_000 },
+        hsf: { publicRate: 0.0426, minRate: 0.0165, maxRate: 0.0426, minUpTo: 1_000_000, maxFrom: 7_800_000 },
         cntRate: 0.0006,
         wsdrf: { rate: 0.01, threshold: 2_000_000 },
       },
@@ -332,7 +334,7 @@ export const STARTING_VALUES: Record<number, Record<string, FederalTable | Provi
       basicPersonal: 20170,
     } satisfies ProvincialTable,
     // QPP, QPIP and EI: T4127, tables 8.3 to 8.8. Income tax: Finances Québec, Parameters of the Personal
-    // Income Tax System for 2027, table 3. The employer’s contributions aren’t here: not confirmed yet.
+    // Income Tax System for 2027, table 3. Employer: health services fund, Revenu Québec’s changes for 2027; labour standards, CQLR c. N-1.1, r. 5; workforce skills, CQLR c. D-8.3.
     QC: {
       qpp: { rate: 0.063, basicExemption: 3500, ympe: 76700, baseRate: 0.053 },
       qpp2: { rate: 0.04, yampe: 87400 },
@@ -347,16 +349,27 @@ export const STARTING_VALUES: Record<number, Record<string, FederalTable | Provi
       ],
       basicPersonal: 19549,
       employmentDeduction: { rate: 0.06, max: 1495 },
+      employer: {
+        hsf: { publicRate: 0.0426, minRate: 0.0165, maxRate: 0.0426, minUpTo: 1_000_000, maxFrom: 7_800_000 },
+        cntRate: 0.0006,
+        wsdrf: { rate: 0.01, threshold: 2_000_000 },
+      },
     } satisfies QuebecTable,
   },
 };
 
-export const STARTING_NOTE = 'Unverified starting values. Compare every number with CRA’s T4127 for this year before verifying (and TP-1015.F for Quebec). Not modelled: Manitoba’s and Yukon’s phase-out of the basic personal amount for high earners, and provincial credits for dependants beyond the TD1 claim amount.';
-const NOTES_2027 = {
-  other: 'Unverified. Copied from CRA’s T4127, 124th edition (January 1, 2027): compare every number before verifying. Not modelled: Manitoba’s and Yukon’s phase-out of the basic personal amount for high earners, Alberta’s extra credit on large claims (K5P), Yukon’s employment credit (K4P), provincial credits for dependants beyond the TD1 claim amount, and the flat 15% on a bonus when the year’s taxable income is $5,000 or less.',
-  QC: 'Unverified. QPP, QPIP and EI: CRA’s T4127, 124th edition. Income tax: Finances Québec’s 2027 parameters. Still to compare with Revenu Québec’s TP-1015.F: the four tax rates and the 6% employment deduction (2026’s, kept). Missing: the employer’s contributions (health services fund, labour standards, workforce skills). Add them before verifying.',
+const NOT_MODELLED = 'Not modelled: Manitoba’s and Yukon’s phase-out of the basic personal amount for high earners, Alberta’s extra credit on large claims (K5P), Yukon’s employment credit (K4P), and provincial credits for dependants beyond the TD1 claim amount.';
+const NOTES: Record<number, { other: string; QC: string }> = {
+  2026: {
+    other: `Unverified. For pay dates from July 1 to December 31, 2026 only: copied from CRA’s T4127, 123rd edition (July 1, 2026), which prorates that year’s changes in BC, NL and PE. Compare every number before verifying. ${NOT_MODELLED}`,
+    QC: 'Unverified. QPP, QPIP and EI: CRA’s T4127, 124th edition, tables 8.24 to 8.29. Income tax: Finances Québec’s 2026 parameters. Employer’s contributions: Revenu Québec’s 2026 rates. Compare every number with TP-1015.F and TPZ-1015.R for 2026 before verifying.',
+  },
+  2027: {
+    other: `Unverified. Copied from CRA’s T4127, 124th edition (January 1, 2027): compare every number before verifying. ${NOT_MODELLED} Also not modelled: the flat 15% on a bonus when the year’s taxable income is $5,000 or less.`,
+    QC: 'Unverified. QPP, QPIP and EI: CRA’s T4127, 124th edition. Income tax: Finances Québec’s 2027 parameters. Health services fund: Revenu Québec’s changes for 2027. Still to compare with TP-1015.F and TPZ-1015.R for 2027: the four tax rates and the 6% employment deduction (2026’s, kept), and the labour standards (0.06%) and workforce skills (1% over $2 million) rates, taken from the regulations.',
+  },
 };
-export const startingNote = (year: number, jurisdiction: string) => (year !== 2027 ? STARTING_NOTE : jurisdiction === 'QC' ? NOTES_2027.QC : NOTES_2027.other);
+export const startingNote = (year: number, jurisdiction: string) => NOTES[year]![jurisdiction === 'QC' ? 'QC' : 'other'];
 
 /** Adds this year's starting tables (unverified) if they aren't there yet. */
 export async function ensureTaxTables(tx: Tx, year: number) {
