@@ -125,6 +125,16 @@ unionHubRoutes.delete(
   }),
 );
 
+/** A steward lifts a suspension (SEC-23), once the person no longer manages staff. */
+unionHubRoutes.post(
+  '/union/locals/:local/members/:user/reinstate',
+  h(async (req, res) => {
+    const a = authOf(req);
+    await getHub().reinstate(a.tenantId, uuid.parse(req.params.local), a.userId, uuid.parse(req.params.user));
+    res.status(204).end();
+  }),
+);
+
 export async function closeUnionHub(): Promise<void> {
   await hub?.close();
   hub = undefined;

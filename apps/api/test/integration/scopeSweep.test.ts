@@ -210,6 +210,7 @@ const UNREACHED: Array<{ route: string; why: string }> = [
   { route: 'POST /api/reviews/:id/acknowledge', why: 'needs a review cycle the sweep doesn’t seed (hr.test.ts)' },
   { route: 'POST /api/schedule/changes/:id/waive', why: 'needs a late schedule change the sweep doesn’t seed (workRules.test.ts)' },
   { route: 'POST /api/training/records', why: 'needs an HR record the sweep doesn’t seed (hr.test.ts, injury.test.ts)' },
+  { route: 'POST /api/union/locals/:local/members/:user/reinstate', why: 'the Union Hub isn’t configured in tests (no UNION_DATABASE_URL); membership, not employer roles, decides access' },
   { route: 'POST /api/union/locals/:local/members', why: 'the Union Hub isn’t configured in tests (no UNION_DATABASE_URL); membership, not employer roles, decides access' },
   { route: 'POST /api/union/locals/:local/threads', why: 'the Union Hub isn’t configured in tests (no UNION_DATABASE_URL); membership, not employer roles, decides access' },
   { route: 'POST /api/union/locals/:local/threads/:thread/messages', why: 'the Union Hub isn’t configured in tests (no UNION_DATABASE_URL); membership, not employer roles, decides access' },
