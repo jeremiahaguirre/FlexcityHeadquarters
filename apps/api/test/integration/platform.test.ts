@@ -172,3 +172,28 @@ describe('the Dev console sees no one’s personal information', () => {
     for (const key of ['"dateOfBirth"', '"phone"', '"hourlyRate"', '"sin"', '"passwordHash"', '"employeeNumber"']) expect(all, key).not.toContain(key);
   });
 });
+
+describe('payroll tax tables', () => {
+  it('Quebec’s can’t be verified without the employer’s contributions, which the remittance would leave out without a word', async () => {
+    const r = await request(server).post('/api/platform/auth/login').set('x-fh-platform', '1').send({ email: EMAIL, password: 'correct horse battery' });
+    cookie = String(r.headers['set-cookie']).split(';')[0]!;
+    // Tables are every city's: put 2027's back as they were for the other files.
+    const before = await owner.payrollTaxTable.findMany({ where: { year: 2027 } });
+    const at = { year_jurisdiction: { year: 2027, jurisdiction: 'QC' } };
+    try {
+      await owner.payrollTaxTable.deleteMany({ where: { year: 2027 } });
+      const listed = (await dev().get('/api/platform/payroll-tax?year=2027')).body.tables as Array<{ jurisdiction: string; data: object }>;
+      const verify = (j: string) => dev().post(`/api/platform/payroll-tax/2027/${j}/verify`, { attest: true, source: 'TP-1015.F 2027' });
+      const refused = await verify('QC');
+      expect([refused.status, refused.body.code]).toEqual([400, 'QUEBEC_EMPLOYER_RATES_MISSING']);
+      expect((await owner.payrollTaxTable.findUniqueOrThrow({ where: at })).verifiedAt).toBeNull();
+      const employer = { hsf: { publicRate: 0.01, minRate: 0.01, maxRate: 0.02, minUpTo: 1, maxFrom: 2 }, cntRate: 0.01, wsdrf: { rate: 0.01, threshold: 1 } }; // made up
+      expect((await dev().put('/api/platform/payroll-tax/2027/QC', { data: { ...listed.find((x) => x.jurisdiction === 'QC')!.data, employer } })).status).toBe(200);
+      expect((await verify('QC')).status).toBe(200);
+      expect((await verify('BC')).status).toBe(200);
+    } finally {
+      await owner.payrollTaxTable.deleteMany({ where: { year: 2027 } });
+      await owner.payrollTaxTable.createMany({ data: before.map((x) => ({ ...x, data: x.data as object })) });
+    }
+  });
+});
