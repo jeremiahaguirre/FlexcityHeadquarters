@@ -24,7 +24,7 @@ const as = () => ({
     res.on('end', () => cb(null, s));
   }),
 });
-type Figures = { periods: Array<{ periodStart: string; periodEnd: string; insurableEarnings: number; hours: number }>; totalInsurableHours: number; totalInsurableEarnings: number; firstDay: string; lastPaidDay: string };
+type Figures = { periods: Array<{ periodStart: string; periodEnd: string; insurableEarnings: number; hours: number }>; totalInsurableHours: number; totalInsurableEarnings: number; firstDay: string; lastPaidDay: string; problem: string | null; lengthChanged: boolean };
 const plus = (d: string, n: number) => new Date(Date.parse(d) + n * 86_400_000).toISOString().slice(0, 10);
 const amounts = (xml: string) => [...xml.matchAll(/<PP nbr="(\d+)"><AMT>([\d.]+)<\/AMT><\/PP>/g)].map((m) => [Number(m[1]), Number(m[2])]);
 const tag = (xml: string, name: string) => new RegExp(`<${name}>([^<]*)</${name}>`).exec(xml)?.[1];
@@ -78,24 +78,31 @@ describe('the pay periods on a Record of Employment', () => {
     expect((await as().figures()).periods).toHaveLength(53);
   });
 
-  it('include, as 0.00, those their payroll was run for without them, but never one no run covers', async () => {
+  it('follow one another: one without pay is listed as 0.00, whether or not a run was made for it', async () => {
     await run('2024-01-01', 2, { hours: 40, insurable: 1000 });
     await run('2024-01-15', 2, null);
-    // Nothing was run for January 29 to February 11, and February 12's run is still a draft.
-    await run('2024-02-12', 2, null, { status: 'DRAFT' });
+    // Nobody was paid for January 29 to February 25: no run was made.
     await run('2024-02-26', 2, { hours: 30, insurable: 750 });
     const f = await as().figures();
-    expect(f.periods.map((p) => [p.periodStart, p.insurableEarnings, p.hours])).toEqual([['2024-02-26', 750, 30], ['2024-01-15', 0, 0], ['2024-01-01', 1000, 40]]);
-    expect(amounts((await as().file()).body)).toEqual([[1, 750], [2, 0], [3, 1000]]);
+    expect(f.periods.map((p) => [p.periodStart, p.insurableEarnings, p.hours])).toEqual([['2024-02-26', 750, 30], ['2024-02-12', 0, 0], ['2024-01-29', 0, 0], ['2024-01-15', 0, 0], ['2024-01-01', 1000, 40]]);
+    expect(amounts((await as().file()).body)).toEqual([[1, 750], [2, 0], [3, 0], [4, 0], [5, 1000]]);
   });
 
-  it('leave out another department’s runs', async () => {
+  it('before the first paid one: from the hire date, and only where their own payroll was run', async () => {
     const [aquatics, roads] = await Promise.all(['Aquatics', 'Roads'].map((name) => owner.department.create({ data: { tenantId: t.tenant.id, name } })));
-    await run('2024-01-01', 2, { hours: 40, insurable: 1000 }, { departmentId: aquatics!.id });
+    await run('2023-12-18', 2, null, { departmentId: aquatics!.id });
+    await run('2024-01-01', 2, null, { departmentId: roads!.id });
     await run('2024-01-15', 2, null, { departmentId: aquatics!.id });
-    await run('2024-01-29', 2, null, { departmentId: roads!.id });
+    await run('2024-01-29', 2, null, { departmentId: aquatics!.id });
     await run('2024-02-12', 2, { hours: 20, insurable: 500 }, { departmentId: aquatics!.id });
-    expect((await as().figures()).periods.map((p) => p.periodStart)).toEqual(['2024-02-12', '2024-01-15', '2024-01-01']);
+    const starts = async () => (await as().figures()).periods.map((p) => p.periodStart);
+    expect(await starts()).toEqual(['2024-02-12', '2024-01-29', '2024-01-15']);
+    await owner.user.update({ where: { id: person }, data: { hireDate: new Date('2024-02-01') } });
+    expect(await starts()).toEqual(['2024-02-12', '2024-01-29']);
+    // Without a hire date, nothing from before the first pay, and block 10 is that period's first day.
+    await owner.user.update({ where: { id: person }, data: { hireDate: null } });
+    expect(await starts()).toEqual(['2024-02-12']);
+    expect(tag((await as().file()).body, 'B10')).toBe('2024-02-12');
   });
 
   it('are each listed once, with every run that paid the person for them', async () => {
@@ -113,6 +120,7 @@ describe('the pay periods on a Record of Employment', () => {
     await run('2024-01-15', 2, { hours: 30, insurable: 750 });
     await run('2024-01-29', 2, { hours: 0, insurable: 400 }); // vacation pay
     await run('2024-05-06', 2, { hours: 60, insurable: 1500 }); // back for the summer
+    await run('2024-05-20', 1, { hours: 0, insurable: 900 }, { kind: 'OFF_CYCLE' }); // a bonus for the summer's work
     const file = await as().file({ lastDay: '2024-01-24' });
     expect(amounts(file.body)).toEqual([[1, 1150], [2, 1000]]);
     expect([tag(file.body, 'B11'), tag(file.body, 'B12'), tag(file.body, 'B15A')]).toEqual(['2024-01-24', '2024-01-28', '70']);
@@ -135,5 +143,74 @@ describe('the pay periods on a Record of Employment', () => {
     // Their last run may be one that doesn't pay them.
     await run('2024-01-15', 2, null);
     expect(amounts((await as().file({ lastDay: '2024-01-17' })).body)).toEqual([[1, 0], [2, 1000]]);
+  });
+
+  it('count from a return to work: an old departure is dropped, with or without a new hire date', async () => {
+    await run('2023-07-03', 2, { hours: 40, insurable: 900 });
+    await run('2024-06-03', 2, { hours: 40, insurable: 1000 });
+    await run('2024-06-17', 2, { hours: 40, insurable: 1000 });
+    const off = await owner.offboarding.create({ data: { tenantId: t.tenant.id, userId: person, lastDay: new Date('2023-07-14'), reason: 'END_OF_SEASON', checklist: [], createdById: t.users[1]!.id } });
+    for (const completedAt of [null, new Date('2023-08-01')]) {
+      await owner.offboarding.update({ where: { id: off.id }, data: { completedAt } });
+      const f = await as().figures();
+      expect([f.lastPaidDay, f.totalInsurableHours]).toEqual(['2024-06-30', 120]);
+      expect(tag((await as().file()).body, 'B11')).toBe('2024-06-30');
+    }
+  });
+
+  it('of an earlier job can still be filed after a new hire date, before or after new pay', async () => {
+    await run('2023-06-05', 2, { hours: 40, insurable: 900 });
+    await run('2023-06-19', 2, { hours: 30, insurable: 700 });
+    await owner.user.update({ where: { id: person }, data: { hireDate: new Date('2024-06-03') } });
+    const old = async () => {
+      const file = (await as().file({ lastDay: '2023-06-28' })).body as string;
+      return [amounts(file), tag(file, 'B10'), tag(file, 'B12')];
+    };
+    const expected = [[[1, 700], [2, 900]], '2023-06-05', '2023-07-02'];
+    expect(await old()).toEqual(expected);
+    await run('2024-06-03', 2, { hours: 40, insurable: 1000 });
+    expect(await old()).toEqual(expected);
+  });
+
+  it('aren’t filed while some of their pay waits for approval, on the screen or in the file', async () => {
+    const [a, b] = await Promise.all(['Arenas', 'Pools'].map((name) => owner.department.create({ data: { tenantId: t.tenant.id, name } })));
+    await run('2024-01-01', 2, { hours: 40, insurable: 1000 }, { departmentId: a!.id });
+    await run('2024-01-15', 2, null, { departmentId: a!.id });
+    await run('2024-01-15', 2, { hours: 35, insurable: 875 }, { departmentId: b!.id, status: 'DRAFT' });
+    const refused = await as().file({ lastDay: '2024-01-26' });
+    expect([refused.status, JSON.parse(refused.body as string).code]).toEqual([400, 'ROE_PAY_WAITING']);
+    expect((await as().figures()).problem).toBe('ROE_PAY_WAITING');
+    // A voided run doesn't count, and pay waiting after the last day isn't this record's.
+    await owner.payRun.updateMany({ where: { tenantId: t.tenant.id, status: 'DRAFT' }, data: { status: 'VOID' } });
+    await run('2024-01-29', 2, { hours: 10, insurable: 250 }, { status: 'DRAFT' });
+    expect(amounts((await as().file({ lastDay: '2024-01-26' })).body)).toEqual([[1, 0], [2, 1000]]);
+  });
+
+  it('are of one length: after a change from two weeks to one, the record starts at the change', async () => {
+    await run('2024-01-01', 2, { hours: 40, insurable: 1000 });
+    await run('2024-01-15', 2, { hours: 40, insurable: 1000 });
+    await run('2024-01-29', 1, { hours: 20, insurable: 500 });
+    await run('2024-02-05', 1, { hours: 20, insurable: 510 });
+    expect((await as().figures()).lengthChanged).toBe(true);
+    const file = (await as().file()).body as string;
+    expect([amounts(file), tag(file, 'B6'), tag(file, 'B10')]).toEqual([[[1, 510], [2, 500]], 'W', '2024-01-29']);
+    // The record up to the change.
+    const before = (await as().file({ lastDay: '2024-01-28' })).body as string;
+    expect([amounts(before), tag(before, 'B6'), tag(before, 'B10')]).toEqual([[[1, 1000], [2, 1000]], 'B', '2020-01-06']);
+  });
+
+  it.each([
+    ['of two lengths at once', '2024-01-08', 1],
+    ['two weeks apart by one', '2024-01-08', 2],
+  ])('that overlap (%s) are left to a person', async (_, start, weeks) => {
+    await run('2024-01-01', 2, { hours: 40, insurable: 1000 });
+    await run(start, weeks, { hours: 8, insurable: 200 });
+    const refused = await as().file();
+    expect([refused.status, JSON.parse(refused.body as string).code]).toEqual([400, 'ROE_PERIODS_IRREGULAR']);
+  });
+
+  it('and someone never paid has none', async () => {
+    const refused = await as().file();
+    expect([refused.status, JSON.parse(refused.body as string).code]).toEqual([400, 'ROE_NO_PAY']);
   });
 });

@@ -49,10 +49,15 @@ How the app applies them:
 - **Regression**: shifts and punches with none of these rules pay exactly as before (tests).
 
 - **Shift premiums and overtime.** Rule premiums (and a shift's own $/h) are paid on every paid hour, regular or overtime, at their face value: they are not multiplied by 1.5 or 2 on overtime hours, and overtime is 1.5 × the base rate, not the base rate plus premiums. A statutory-holiday premium rule is paid on top of the statutory holiday pay (the screen warns that a rule repeating the law's pays it twice).
-- **ROE pay periods** (Service Canada's guide, blocks 12, 15A and 15C): up to 53 weeks back from the pay period that
-  holds the last day paid, each period once, and 0.00 for one the person's payroll was run for without them. A period no
-  approved run covers isn't listed, and the file isn't made until the final period's run is approved. The app doesn't
-  know about an earlier ROE: when one was made since the hire date, HR removes the periods and hours it covered in ROE Web.
+- **ROE pay periods** (Service Canada's guide, blocks 6, 10, 12, 15A and 15C): up to 53 weeks of consecutive periods
+  back from the one that holds the last day paid, each once, with 0.00 where nothing was paid. Pay without hours after
+  the final period, up to the next period of work, is added to it. Periods before the first pay in the app are listed
+  only from the hire date and only where their payroll was run. When the length of the periods changed, the record
+  starts after the change (block 10). No file is made while pay for these periods waits for approval, while no approved
+  regular run covers the last day, or when the person's periods overlap or don't follow one another.
+- **ROE, by hand in ROE Web:** the app doesn't know about an earlier ROE, so when one was made since the hire date, HR
+  takes out the periods and hours it covered and sets block 10 to the first day worked after it. A vacation payout
+  added to the final period must also be entered in block 17A.
 - **Statement and ROE hours.** Shift-premium, change-premium, standby, vacation and holiday-pay lines add no hours (before this, shift-premium hours were added to statement hours, inflating ROE insurable hours; gross, deductions, T4/RL-1 amounts and exports were unaffected). ROEs read each statement's hours from its earnings lines, so statements made before the fix are read correctly. Call-in and call-back top-up hours are counted.
 
 **For counsel:** every row marked "verify" above; whether deducting a planned unpaid break from a single punch is acceptable where the person was not relieved (the app relies on supervisors approving punches); Ontario's three-hour rule basis; whether call-back minimums and change premiums count for overtime and vacation pay (the app pays vacation pay on them and doesn't count them as hours worked for overtime). Also: (a) the overtime "regular rate" where shift premiums apply (ON ESA s. 22 and BC ESA s. 40 speak of the regular rate/wage: should overtime hours carry 1.5 × the premium too? the app doesn't); (b) whether call-in and call-back top-up hours are insurable hours for the ROE (the app counts them; Insurable Earnings and Collection of Premiums Regulations s. 9.1 speaks of hours actually worked and paid); (c) the citations: Ontario's three-hour rule (the app cites O. Reg. 285/01 s. 21.2; confirm the section and its exceptions), Alberta's three-hour minimum (cited as Code s. 21; it may be the Employment Standards Regulation), BC s. 34 (the 2 h/4 h split by "scheduled to work more than 8 hours": the app reads scheduled paid hours, so 08:00–16:30 with a 30-minute break is 8 h and the 2-hour minimum applies; also its "whether or not the employee starts work" and weather exceptions); (d) whether per-change flat late-change premiums should be paid for each of several changes to the same shift.

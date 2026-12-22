@@ -20,7 +20,7 @@ import { linkView, testBankLink } from '../services/payroll/bankLink.js';
 import { bankLinkBody, buildBankLink } from '../services/payroll/setup.js';
 import { type PayrollSettings, SEND_SETTLE_MS, approveRun, assertNotOwnPay, bankHasIt, buildRun, depositFile, lockRun, prepareBankFile, readSettings, runFingerprint, runInput, sealReturnsAccount, sendToBank } from '../services/payroll/payRuns.js';
 import type { Deductions } from '../services/payroll/tax.js';
-import { lastDayOf, remittance, rl1s, roeFigures, t4s } from '../services/payroll/yearEnd.js';
+import { lastDayOf, remittance, rl1s, roeFigures, type RoeProblem, t4s } from '../services/payroll/yearEnd.js';
 import { type Person, ROE_REASONS, type Rl1Transmitter, type RoeReason, assignRl1Numbers, payPeriodType, rl1Problems, rl1Xml, roeXml, t4Problems, t4Xml } from '../services/payroll/filingXml.js';
 import type { MailingAddress } from '../services/payroll/bank.js';
 import { h } from './context.js';
@@ -791,6 +791,13 @@ payrollRouter.get(
 );
 
 /** A Record of Employment as ROE Web XML, for uploading to ROE Web. Contains the full SIN: passkey and audit. */
+const ROE_PROBLEMS: Record<RoeProblem, string> = {
+  ROE_NO_PAY: 'This person has no approved pay for a Record of Employment.',
+  ROE_FINAL_PAY_MISSING: 'No approved regular pay run covers the last day paid. Approve that pay run first, or correct the day.',
+  ROE_PAY_WAITING: 'Some of this person’s pay for these periods is in a pay run that isn’t approved yet. Approve or void it first.',
+  ROE_PERIODS_IRREGULAR: 'This person’s pay periods overlap or don’t follow one another, so their Record of Employment has to be made by hand in ROE Web.',
+};
+
 payrollRouter.post(
   '/payroll/roe/:userId/xml',
   requirePermission('payroll.export'),
@@ -816,12 +823,11 @@ payrollRouter.post(
       if (!(await tx.user.findUnique({ where: { id: userId }, select: { id: true } }))) throw notFound('Person');
       const lastDay = b.lastDay ?? (await lastDayOf(tx, userId));
       const f = await roeFigures(tx, userId, { lastDay });
-      if (!f.periods.length) throw badRequest('This person has no approved pay.');
-      if (f.finalPayMissing) throw new HttpError(400, 'ROE_FINAL_PAY_MISSING', 'No approved pay run covers the last day paid. Approve that pay run first, or correct the day.');
+      if (f.problem) throw new HttpError(400, f.problem, ROE_PROBLEMS[f.problem]);
       const tenant = await tx.tenant.findFirstOrThrow({ select: { name: true } });
       const employer = filingEmployer(tenant.name, settings);
       const person = (await filingPeople(tx, a.tenantId, [userId])).get(userId) ?? null;
-      const name = await tx.user.findUnique({ where: { id: userId }, select: { firstName: true, lastName: true, hireDate: true } });
+      const name = await tx.user.findUnique({ where: { id: userId }, select: { firstName: true, lastName: true } });
       const problems = t4Problems(employer, new Map([[userId, person]]), [{ userId, name: `${name?.firstName} ${name?.lastName}` }]);
       if (problems.length) throw new HttpError(400, 'FILING_INCOMPLETE', 'Some details are missing before this file can be made.', { problems });
       const final = f.periods[0]!;
@@ -832,7 +838,7 @@ payrollRouter.post(
         person: person!,
         payrollReference: person!.employeeNumber ?? userId.slice(0, 8),
         payPeriodType: payPeriodType(Math.round(days / 7)),
-        firstDay: name?.hireDate ? name.hireDate.toISOString().slice(0, 10) : f.firstDay!,
+        firstDay: f.employedFrom!,
         lastDayPaid: lastDay ?? f.lastPaidDay!,
         finalPeriodEnd: final.periodEnd,
         occupation: b.occupation ?? null,
