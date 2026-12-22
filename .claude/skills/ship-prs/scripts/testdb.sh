@@ -9,9 +9,9 @@ api="$(cd "$1" && pwd)/apps/api"; shift
 export PGPASSWORD=postgres JWT_SECRET=dev-only-secret-dev-only-secret-0000 LOCAL_KEK_BASE64=
 admin="postgresql://postgres:postgres@localhost:5432"
 if ! pg_isready -q -h localhost; then   # two runs may both start it: whichever is second fails, and waits too
-  service postgresql start >/dev/null 2>&1 || true
+  started=$(service postgresql start 2>&1) || true
   for _ in $(seq 1 60); do pg_isready -q -h localhost && break; sleep 0.5; done
-  pg_isready -q -h localhost || { echo "FAILED: PostgreSQL didn't start in 30 s"; exit 1; }
+  pg_isready -q -h localhost || { echo "FAILED: PostgreSQL didn't start in 30 s. $started"; exit 1; }
 fi
 psql -qAt "$admin/postgres" -c 'select 1' >/dev/null 2>&1 || su postgres -c "psql -qc \"alter user postgres password 'postgres'\""
 sum=$(cd "$api" && cat prisma/schema.prisma db/*.sql $(find prisma/migrations -name '*.sql' | sort) | sha256sum | cut -c1-12)
