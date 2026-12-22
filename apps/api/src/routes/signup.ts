@@ -73,6 +73,17 @@ const tokenHash = (t: string) => createHash('sha256').update(t).digest('hex');
 const signupKey = (email: string, child: string, born: string) => createHash('sha256').update(JSON.stringify([email, nameKey(child), born])).digest('hex');
 
 /**
+ * The registration, now, of the child an earlier sign-up led to: one it made itself (its signupKey), or
+ * the one its approved request added a guardian to. By the child on file, so a family that cancelled
+ * and registered the same child again counts.
+ */
+async function stillRegistered(tx: Tx, classId: string, key: string, approvedFor: string[]): Promise<{ id: string } | undefined> {
+  const led = await tx.lessonEnrollment.findMany({ where: { classId, OR: [{ signupKey: key }, { id: { in: approvedFor } }] }, select: { memberId: true } });
+  const children = led.flatMap((e) => e.memberId ?? []);
+  return children.length ? ((await tx.lessonEnrollment.findFirst({ where: { classId, memberId: { in: children }, status: { not: 'CANCELLED' } }, select: { id: true } })) ?? undefined) : undefined;
+}
+
+/**
  * A program past its last day takes no sign-ups and isn't listed, even while its campaign goes on:
  * requests stop holding their spots that day, and registrations don't, so its spots left would tell.
  */
@@ -242,12 +253,14 @@ publicSignupRouter.post(
       // add a guardian, with the same answer, email and spots left as a registration.
       const households = dups.length ? await tx.member.findMany({ where: { householdId: { in: dups.map((d) => d.householdId) }, email: { not: null } }, select: { householdId: true, email: true } }) : [];
       const onFile = dups.find((d) => households.some((m) => m.householdId === d.householdId && m.email!.toLowerCase() === email));
-      // The same sign-up from this address, sent again: a repeat for as long as its registration
-      // stands or its request keeps its place. Both are compared with what was typed then, never with
-      // a file: files can be corrected in between, and the answer would show it.
+      // The same sign-up from this address, sent again: a repeat for as long as the child it
+      // registered, or was approved as a guardian of, is registered, or its request keeps its place.
+      // All are compared with what was typed then, never with a file: files can be corrected in
+      // between, and the answer would show it (or a child be registered twice).
       const key = signupKey(email, swimmerName, b.participant.dateOfBirth);
-      const again = onFile ? null : await tx.lessonEnrollment.findFirst({ where: { classId: set.id, signupKey: key, status: { not: 'CANCELLED' } }, select: { id: true } });
-      const asked = onFile || again ? undefined : (await tx.guardianRequest.findMany({ where: { classId: set.id, email, participantBirthDate: new Date(b.participant.dateOfBirth), holdUntil: { gt: now } }, select: { enrollmentId: true, participantName: true } })).find((r) => nameKey(r.participantName ?? '') === nameKey(swimmerName));
+      const requests = onFile ? [] : (await tx.guardianRequest.findMany({ where: { classId: set.id, email, participantBirthDate: new Date(b.participant.dateOfBirth), OR: [{ holdUntil: { gt: now } }, { status: 'APPROVED' }] }, select: { enrollmentId: true, participantName: true, status: true } })).filter((r) => nameKey(r.participantName ?? '') === nameKey(swimmerName));
+      const again = onFile ? undefined : await stillRegistered(tx, set.id, key, requests.filter((r) => r.status === 'APPROVED').map((r) => r.enrollmentId));
+      const asked = again ? undefined : requests.find((r) => r.status !== 'APPROVED');
       const repeatOf = onFile?.id ?? again?.id ?? asked?.enrollmentId;
       const details: FamilyDetails = {
         participant: { firstName: b.participant.firstName, lastName: b.participant.lastName, self: b.participant.self },
@@ -597,7 +610,7 @@ const CANCELLED = 'The child’s registration was cancelled or their birth date 
 interface Subject {
   /** The child's registration now, if any: what approving adds the guardian to. */
   current: LessonEnrollment | null;
-  /** The birth date now on the first registration's file shows another child with the same name. */
+  /** The birth date now on the first registration's file isn't the one typed: another child with the same name, or a mistyped date, which only a call can tell. */
   otherChild: boolean;
 }
 
@@ -606,15 +619,19 @@ interface Subject {
  * cancelled, by one made since (a family that cancelled and registered again), preferably from the
  * same family's file. Found by the name typed on the request and the names now on the first file,
  * which staff may have corrected. A birth date added or corrected on a file since, that isn't the one
- * typed, shows another child: their registration isn't this child's, and no guardian is added to it.
+ * typed, counts as another child's: no guardian is added to that registration. The first file's names
+ * are then followed only with the birth date typed: another request for this child, under the other
+ * spelling, may have been approved already.
  */
 async function subjectOf(tx: Tx, r: GuardianRequest, first: LessonEnrollment | null | undefined): Promise<Subject> {
   if (!first) return { current: null, otherChild: false };
   const file = first.memberId ? await tx.member.findUnique({ where: { id: first.memberId } }) : null;
   const otherChild = !!file?.dateOfBirth && !!r.participantBirthDate && file.dateOfBirth.getTime() !== r.participantBirthDate.getTime();
   if (!otherChild && first.status !== 'CANCELLED') return { current: first, otherChild };
-  const names = [...(r.participantName ? [r.participantName] : []), ...(otherChild ? [] : [first.swimmerName, ...(file ? [`${file.firstName} ${file.lastName}`] : [])])];
-  const since = (await registrationsOf(tx, r.classId, names, r.participantBirthDate ? iso(r.participantBirthDate) : null)).filter((d) => d.status !== 'CANCELLED');
+  const find = async (names: string[]) => (await registrationsOf(tx, r.classId, names, r.participantBirthDate ? iso(r.participantBirthDate) : null)).filter((d) => d.status !== 'CANCELLED');
+  const typed = r.participantName ? [r.participantName] : [];
+  const onFile = [first.swimmerName, ...(file ? [`${file.firstName} ${file.lastName}`] : [])];
+  const since = otherChild ? [...(await find(typed)), ...(await find(onFile)).filter((d) => d.sameBirthDate)] : await find([...typed, ...onFile]);
   const id = (since.find((d) => d.memberId === first.memberId) ?? since.find((d) => d.householdId === r.householdId) ?? since.find((d) => d.sameBirthDate) ?? since[0])?.id;
   return { current: id ? await tx.lessonEnrollment.findUnique({ where: { id } }) : null, otherChild };
 }
@@ -785,16 +802,19 @@ signupRouter.get(
       return rows.map((r, i) => {
         const { current: e, otherChild } = subjects[i]!;
         const household = files[i]!;
+        const child = people.find((m) => m.id === (e ?? first.find((x) => x.id === r.enrollmentId))?.memberId);
         return {
           id: r.id, reference: r.reference, requester: `${r.firstName} ${r.lastName}`, email: r.email, phone: r.phone,
-          participant: e?.swimmerName ?? r.participantName ?? '', birthDate: r.participantBirthDate ? iso(r.participantBirthDate) : null, set: sets.find((x) => x.id === r.classId)?.name ?? '', householdId: household,
+          participant: e?.swimmerName ?? r.participantName ?? '', typedName: r.participantName, birthDate: r.participantBirthDate ? iso(r.participantBirthDate) : null,
+          /** The child on file, beside what was typed. */
+          onFile: child ? { name: `${child.firstName} ${child.lastName}`, birthDate: child.dateOfBirth ? iso(child.dateOfBirth) : null } : null, set: sets.find((x) => x.id === r.classId)?.name ?? '', householdId: household,
           /** Who is on the file the child is registered from, and whether member services made that file. */
           family: people.filter((m) => m.householdId === household && m.role !== 'CHILD').map((m) => `${m.firstName} ${m.lastName}`), familyChecked: checked.has(household),
           familyAsked: r.familyAsked && !!e && household === r.householdId, familyRefused: r.status === 'REJECTED', registrationCancelled: !e && !otherChild,
-          /** The first registration is another child's, by the birth date now on file: approving registers this one. */
+          /** The birth date now on file isn't the one typed: another child, whom approving registers, or a mistyped date (staff compare and call). */
           differentChild: !e && otherChild,
           /** The registered child has no birth date on file: maybe another child with the same name. */
-          birthDateMissing: !!e && !people.find((m) => m.id === e.memberId)?.dateOfBirth, holdsSpot: r.holdsSpot,
+          birthDateMissing: !!e && !child?.dateOfBirth, holdsSpot: r.holdsSpot,
           createdAt: r.createdAt, expiresAt: r.expiresAt,
         };
       });

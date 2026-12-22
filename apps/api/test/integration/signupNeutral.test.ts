@@ -273,6 +273,7 @@ const SCENARIOS: Array<[name: string, capacity: number, steps: Step[]]> = [
   ['the family’s child gets the birth date that was typed', 4, [tries(a), familyBorn(BORN), tries(a), tries(b), tries(b), removes(a), tries(a)]],
   ['the birth date shows another child, who gets the spot the request held', 4, [parentTries, familyBorn(THIRD_BIRTH_DATE), approvesParent, tries(a), tries(b), tries(a), removes(a), tries(a)]],
   ['the same, with the stranger’s own entry there first and removed as usual', 4, [tries(a), parentTries, familyBorn(THIRD_BIRTH_DATE), removes(a), approvesParent, tries(a), tries(b), tries(a), removes(b), tries(b)]],
+  ['an approved parent sends the form again after the child’s birth date is corrected', 5, [tries(a), parentTries, approvesParent, familyBorn(THIRD_BIRTH_DATE), parentTries, parentTries, tries(b), tries(a), tries(b), removes(b), tries(b)]],
   ['staff correct small things on the stranger’s file', 6, [tries(a), corrects(a, 'GUARDIAN', { phone: '250-555-0111', lastName: 'Roi' }), corrects(a, 'CHILD', { firstName: 'Lea', safetyNote: 'None' }), tries(a), tries(b), tries(b), removes(a), tries(a)]],
   ['staff correct the child on the stranger’s file', 6, [tries(a), corrects(a, 'CHILD', { firstName: 'Mia', dateOfBirth: THIRD_BIRTH_DATE }), tries(a), tries(b), tries(b), tries(a, 'lea'), removes(a), tries(a), removes(b), tries(b)]],
   ['staff correct the address on the stranger’s file', 6, [tries(a), corrects(a, 'GUARDIAN', { email: 'corrected@example.net' }), tries(a), tries(b), removes(a), tries(a), tries(b)]],
@@ -389,6 +390,14 @@ describe('a stranger sees the same whether or not the child is enrolled, after e
     // stranger made, then the stranger typing the correction: a repeat there, a new child elsewhere.
     const [known, unknown] = [await world(true, 'desk', 6), await world(false, 'desk', 6)];
     for (const [, run] of [tries(a), corrects(a, 'CHILD', { firstName: 'Mia' }), tries(a, 'Mia')]) for (const w of [known, unknown]) await run(w);
+    const last = async (w: World) => (await w.seen()).mail.map((m) => m.template);
+    expect([await last(known), await last(unknown)]).toEqual([['signup_confirmation', 'signup_confirmation'], ['signup_confirmation', 'signup_already_registered']]);
+  });
+
+  it('known difference: signing up with another birth date after staff remove the one on the stranger’s own file', async () => {
+    // A registration with no birth date on file counts as the same child, so any date is a repeat there.
+    const [known, unknown] = [await world(true, 'desk', 6), await world(false, 'desk', 6)];
+    for (const [, run] of [tries(a), corrects(a, 'CHILD', { dateOfBirth: null }), tries(a, 'Léa', OTHER_BIRTH_DATE)]) for (const w of [known, unknown]) await run(w);
     const last = async (w: World) => (await w.seen()).mail.map((m) => m.template);
     expect([await last(known), await last(unknown)]).toEqual([['signup_confirmation', 'signup_confirmation'], ['signup_confirmation', 'signup_already_registered']]);
   });
