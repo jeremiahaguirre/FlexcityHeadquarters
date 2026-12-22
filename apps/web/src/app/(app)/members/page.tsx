@@ -198,7 +198,7 @@ function useTellNext() {
  */
 function GuardianRequests() {
   const { t, i18n } = useTranslation();
-  const q = useQuery<Array<{ id: string; reference: string; requester: string; email: string; phone: string; participant: string; typedName: string | null; birthDate: string | null; onFile: { name: string; birthDate: string | null } | null; nameDiffers: boolean; set: string; householdId: string; family: string[]; familyChecked: boolean; familyAsked: boolean; familyRefused: boolean; registrationCancelled: boolean; differentChild: boolean; birthDateMissing: boolean; holdsSpot: boolean; createdAt: string }>>('/api/guardian-requests');
+  const q = useQuery<Array<{ id: string; reference: string; requester: string; email: string; phone: string; participant: string; typedName: string | null; birthDate: string | null; onFile: { name: string; birthDate: string | null } | null; nameDiffers: boolean; set: string; householdId: string; family: string[]; familyChecked: boolean; familyAsked: boolean; familyRefused: boolean; registrationCancelled: boolean; differentChild: boolean; birthDateMissing: boolean; holdsSpot: boolean; spotTakenAt: string | null; childStatus: string | null; createdAt: string }>>('/api/guardian-requests');
   const { run, busy } = useAction();
   const tellNext = useTellNext();
   const born = (d: string) => dateFormat(i18n.language, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(d));
@@ -220,16 +220,18 @@ function GuardianRequests() {
                 {r.birthDate ? <span className="block text-caption">{t('members.guardianTyped', { name: r.typedName ?? r.participant, date: born(r.birthDate) })}</span> : null}
                 {r.onFile?.birthDate ? <span className="block text-caption">{t('members.guardianOnFile', { name: r.onFile.name, date: born(r.onFile.birthDate) })}</span> : null}
                 <span className="block text-caption text-muted">{r.set} · {r.reference} · {r.email} · {r.phone} · {dateFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(r.createdAt))}</span>
+                {r.spotTakenAt ? <span className="block text-caption font-semibold text-warn">{t(r.childStatus === 'ENROLLED' ? 'members.guardianSpotTakenOwn' : 'members.guardianSpotTaken', { participant: r.participant, date: dateFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(r.spotTakenAt)) })}</span> : null}
                 {r.familyRefused ? <span className="block text-caption text-warn">{t('members.guardianFamilyRefused')}</span> : null}
+                {r.familyRefused && r.holdsSpot && r.childStatus === 'WAITLISTED' ? <span className="block text-caption text-warn">{t('members.guardianRefusedWaiting', { participant: r.participant })}</span> : null}
                 {!r.familyChecked && !r.registrationCancelled && !r.differentChild ? <span className="block text-caption text-warn">{t('members.guardianUnchecked', { family: r.family.join(', ') })}</span> : null}
                 {r.birthDateMissing ? <span className="block text-caption text-warn">{t('members.guardianNoBirthDate', { participant: r.participant })}</span> : null}
-                {r.nameDiffers ? <span className="block text-caption text-warn">{t('members.guardianNameDiffers')}</span> : null}
+                {r.nameDiffers ? <span className="block text-caption text-warn">{t(r.holdsSpot ? 'members.guardianNameDiffers' : 'members.guardianNameDiffersWaiting')}</span> : null}
                 {r.differentChild && r.registrationCancelled && !r.familyRefused ? <span className="block text-caption text-warn">{t('members.guardianDatesDifferCancelled')}</span> : null}
-                {r.registrationCancelled && r.familyRefused ? <span className="block text-caption text-warn">{t('members.guardianCancelledRefused')}</span> : null}
+                {r.registrationCancelled && r.familyRefused ? <span className="block text-caption text-warn">{t(r.holdsSpot ? 'members.guardianCancelledRefused' : 'members.guardianCancelledRefusedWaiting')}</span> : null}
                 {r.differentChild && !r.registrationCancelled ? (
                   <>
                     <span className="block text-caption text-warn">{t('members.guardianDatesDiffer')}</span>
-                    <span className="block text-caption text-warn">{t(r.familyRefused ? 'members.guardianOtherChildRefused' : r.holdsSpot ? 'members.guardianOtherChild' : 'members.guardianOtherChildWaiting')}</span>
+                    <span className="block text-caption text-warn">{t(r.familyRefused ? (r.holdsSpot ? 'members.guardianOtherChildRefused' : 'members.guardianOtherChildRefusedWaiting') : r.holdsSpot ? 'members.guardianOtherChild' : 'members.guardianOtherChildWaiting')}</span>
                     <span className="block text-caption text-warn">{t(r.familyRefused ? 'members.guardianSameChildRefused' : 'members.guardianSameChild')}</span>
                   </>
                 ) : null}
@@ -276,6 +278,62 @@ function OnlineSignups() {
   );
 }
 
+/**
+ * Puts a waiting child ahead of the line, on purpose: shows first whose spot they get, or that they
+ * only go first in line, and who they pass; asks why (kept in the audit log). When another person's
+ * request lost its spot, stays open with who to call: they may have been told it was theirs.
+ */
+interface PassPlan { free: boolean; takes: { id: string; requester: string; phone: string; participant: string; own: boolean; childHasSpot: boolean } | null; ahead: Array<{ name: string; requester: string | null }> }
+function PassLine({ id, name, onDone, onClose }: { id: string; name: string; onDone: () => Promise<void>; onClose: () => void }) {
+  const { t } = useTranslation();
+  const q = useQuery<PassPlan>(`/api/registrations/${id}/pass-line`);
+  const { run, busy } = useAction();
+  const [call, setCall] = useState<PassPlan['takes']>(null);
+  if (call)
+    return (
+      <div className="grid gap-4 text-small">
+        <p className="rounded-xl bg-warn-bg p-4 text-warn">
+          <span className="block font-semibold">{t('members.passCall', { requester: call.requester, phone: call.phone })}</span>
+          {t(call.childHasSpot ? 'members.guardianCallOwn' : 'members.guardianCall', { participant: call.participant })}
+        </p>
+        <p className="text-muted">{t('members.passCallLater')}</p>
+        <Button className="justify-self-start" onClick={onClose}>{t('common.close')}</Button>
+      </div>
+    );
+  if (q.error) return <p className="text-small text-warn">{errorText(t, q.error)}</p>;
+  if (!q.data) return <Skeleton className="h-32" />;
+  const { free, takes, ahead } = q.data;
+  if (!free && !takes && !ahead.length) return <p className="text-small">{t('errors.ALREADY_FIRST')}</p>;
+  const names = takes ? { name, requester: takes.requester, participant: takes.participant } : { name };
+  return (
+    <form
+      className="grid gap-4 text-small"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const reason = String(new FormData(e.currentTarget).get('why')).trim();
+        void run('pass', () => api<{ status: string }>(`/api/registrations/${id}/pass-line`, { method: 'POST', body: { reason, takes: takes?.id ?? null } }), t(free || takes ? 'members.passedSpot' : 'members.passedFirst', { name })).then(async (r) => {
+          // Refused: the line may have changed. Show who is affected now.
+          if (!r) return q.reload();
+          await onDone();
+          if (takes && !takes.own) setCall(takes);
+          else onClose();
+        });
+      }}
+    >
+      <p className="rounded-xl bg-warn-bg p-4 text-warn">{t(takes ? (takes.own ? 'members.passOwn' : takes.childHasSpot ? 'members.passTakesSpare' : 'members.passTakesOnly') : free ? 'members.passFree' : 'members.passFirst', names)}</p>
+      {ahead.length ? (
+        <div>
+          <p className="font-semibold">{t('members.passAhead', { count: ahead.length })}</p>
+          <ul className="list-disc pl-5">{ahead.map((x, i) => <li key={i}>{x.requester ? t('members.passAheadRequest', { name: x.name, requester: x.requester }) : x.name}</li>)}</ul>
+          <p className="text-caption text-muted">{t('members.passAheadHelp')}</p>
+        </div>
+      ) : null}
+      <Field label={t('members.passWhy')} hint={t('members.passWhyHelp')}>{(p) => <Input {...p} name="why" required minLength={3} maxLength={200} />}</Field>
+      <Button type="submit" loading={busy === 'pass'} className="justify-self-start">{t(takes || free ? 'members.passGive' : 'members.passPutFirst')}</Button>
+    </form>
+  );
+}
+
 function FamilyView({ id }: { id: string }) {
   const { t, i18n } = useTranslation();
   const { can } = useSession();
@@ -296,6 +354,8 @@ function FamilyView({ id }: { id: string }) {
   /** The member being edited, or a role to add someone new. */
   const [memberForm, setMemberForm] = useState<Member | { role: Member['role'] } | null>(null);
   const [paying, setPaying] = useState<Family['enrollments'][number] | null>(null);
+  /** A waiting registration to put ahead of the line. */
+  const [passing, setPassing] = useState<Family['enrollments'][number] | null>(null);
   const [early, setEarly] = useState<{ set: LessonSet; opensAt: string } | null>(null);
   const date = (d: string | null) => (d ? formatInstant(d, lng) : '—');
   const dow = (d: number) => dateFormat(lng, { weekday: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, 10, 1 + d)));
@@ -393,8 +453,8 @@ function FamilyView({ id }: { id: string }) {
                       </span>
                     ) : null}
                   </span>
-                  <span className="flex items-center gap-2">
-                    {e.status === 'WAITLISTED' ? <StatusPill tone="warn">{t('programs.waitlisted')}</StatusPill> : null}
+                  <span className="flex flex-wrap items-center gap-2">
+                    {e.status === 'WAITLISTED' ? <><StatusPill tone="warn">{t('programs.waitlisted')}</StatusPill><button type="button" className="font-semibold text-brand-text hover:underline" onClick={() => setPassing(e)}>{t('members.pass')}</button></> : null}
                     {e.status === 'ENROLLED' && e.paid === false ? <button type="button" className="font-semibold text-brand-text hover:underline" onClick={() => setPaying(e)}>{t('members.takePaymentFor', { price: money(e.priceCents, lng) })}</button> : null}
                     <button type="button" className="font-semibold text-danger hover:underline" onClick={() => setMoneyBack({ kind: 'cancel', id: e.id })}>{t('members.cancel')}</button>
                   </span>
@@ -465,6 +525,10 @@ function FamilyView({ id }: { id: string }) {
             </div>
           ))}
         </div>
+      </Dialog>
+
+      <Dialog open={!!passing} onClose={() => setPassing(null)} title={t('members.passTitle', { name: passing?.swimmerName ?? '' })} description={passing?.set.name} closeLabel={t('common.close')}>
+        {passing ? <PassLine key={passing.id} id={passing.id} name={passing.swimmerName} onDone={fam.reload} onClose={() => setPassing(null)} /> : null}
       </Dialog>
 
       <Dialog open={!!early} onClose={() => setEarly(null)} title={t('members.earlyTitle')} description={early ? t('members.earlyHelp', { date: date(early.opensAt.slice(0, 10)), set: early.set.name }) : undefined} closeLabel={t('common.cancel')}>

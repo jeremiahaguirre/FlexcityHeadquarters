@@ -10,11 +10,13 @@
  * What staff might say by phone or at the desk, how long an answer takes, and the cases below named
  * "known difference" aren't covered: SECURITY.md, the signup.ts row, "Remaining".
  */
+import { createHash } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { signAccessToken } from '../../src/auth/tokens.js';
 import { withTenant } from '../../src/lib/db.js';
+import { nameKey } from '../../src/services/programs/waitlist.js';
 import { applyRetention } from '../../src/services/privacy/retention.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
@@ -94,6 +96,7 @@ async function world(enrolled: boolean, onFile: OnFile, capacity: number) {
   const requests = async (email: string) => ((await staff('get', '/api/guardian-requests')) as Asked[]).filter((r) => r.email === email);
   let answers: unknown[] = [];
   let byLink = 0;
+  let intoHeld = 0;
   /** The files an address made by signing up, whatever staff made of them since. */
   const made = async (email: string) => (await owner.household.findMany({ where: { tenantId, source: 'ONLINE', id: { in: [...(files.get(email) ?? [])] } }, include: { members: true } }));
   const files = new Map<string, Set<string>>();
@@ -162,6 +165,21 @@ async function world(enrolled: boolean, onFile: OnFile, capacity: number) {
     familyCancels: async () => {
       if ((await owner.lessonEnrollment.findUniqueOrThrow({ where: { id: theirs } })).status !== 'CANCELLED') await cancel(theirs);
     },
+    /** Staff put an address's entry ahead of the line, if it is a registration waiting: into a held spot, or first in line. */
+    passLine: async (email: string) => {
+      for (const e of await owner.lessonEnrollment.findMany({ where: { householdId: { in: (await made(email)).map((f) => f.id) }, status: 'WAITLISTED' } })) {
+        const { takes, ahead } = (await staff('get', `/api/registrations/${e.id}/pass-line`)) as { takes: { id: string } | null; ahead: unknown[] };
+        if (takes) intoHeld++;
+        if (takes || ahead.length) await staff('post', `/api/registrations/${e.id}/pass-line`, { reason: 'Moved here from a cancelled class', takes: takes?.id ?? null });
+      }
+    },
+    /** How often that used a spot a request held. */
+    intoHeld: () => intoHeld,
+    /** What an approval that registered the child on the family's own file used to leave: the key of the form as typed. */
+    olderRow: async (email: string, child: string) => {
+      const key = createHash('sha256').update(JSON.stringify([email, nameKey(`${child} Tremblay`), BORN])).digest('hex');
+      expect((await owner.lessonEnrollment.updateMany({ where: { classId: setId, status: 'ENROLLED', householdId: { not: null }, source: 'ONLINE', memberId }, data: { signupKey: key } })).count).toBe(1);
+    },
     /** Every registration in the set is cancelled. */
     cancelAll: async () => {
       for (const e of await owner.lessonEnrollment.findMany({ where: { classId: setId, status: { not: 'CANCELLED' } } })) await cancel(e.id);
@@ -222,6 +240,7 @@ const someoneElse = (name: string): Step => [`another family signs up ${name}`, 
 const parentTries: Step = ['the second parent signs up Léa', (w) => w.signUp(PARENT, 'Léa')];
 const removes = (email: string): Step => [`staff remove ${email}’s entry`, (w) => w.staffRemove(email)];
 const takesOffParent: Step = ['staff take the second parent off the file', (w) => w.takeOff(PARENT)];
+const passes = (name: string): Step => [`staff put ${name} ahead of the line`, (w) => w.passLine(`${name.toLowerCase()}@example.org`)];
 const approvesParent: Step = ['staff approve the second parent', (w) => w.staffApprove(PARENT)];
 const refuses: Step = ['the family says no', (w) => w.familyRefuses()];
 const cancels: Step = ['the family cancels', (w) => w.familyCancels()];
@@ -287,6 +306,9 @@ const SCENARIOS: Array<[name: string, capacity: number, steps: Step[]]> = [
   ['an approved parent sends the form again after the child’s birth date is corrected', 5, [tries(a), parentTries, approvesParent, familyBorn(THIRD_BIRTH_DATE), parentTries, parentTries, tries(b), tries(a), tries(b), removes(b), tries(b)]],
   ['an approved parent is taken off the file, and sends the form again', 6, [tries(a), parentTries, approvesParent, takesOffParent, parentTries, parentTries, tries(b), removes(a), tries(a)]],
   ['the same, after the child’s birth date is corrected', 6, [tries(a), parentTries, approvesParent, familyBorn(THIRD_BIRTH_DATE), takesOffParent, parentTries, parentTries, tries(b), tries(a), removes(b), tries(b)]],
+  ['the desk passes the line, into the spot the stranger’s request holds', 2, [tries(a), someoneElse('Later'), someoneElse('Last'), tries(b), passes('Last'), tries(a), tries(b), addsSpot, addsSpot, tries(a), addsSpot, addsSpot, addsSpot, tries(b)]],
+  ['the same, then entries are removed and the family cancels', 3, [tries(a), tries(b), someoneElse('Later'), someoneElse('Last'), passes('Last'), passes('Later'), removes(b), tries(b), cancels, removes(a), tries(a), addsSpot, addsSpot, removes(b), tries(b)]],
+  ['the family says no, and the desk uses the spot', 2, [tries(a), refuses, someoneElse('Later'), passes('Later'), tries(a), removes(a), tries(a), addsSpot, addsSpot]],
   ['staff correct small things on the stranger’s file', 6, [tries(a), corrects(a, 'GUARDIAN', { phone: '250-555-0111', lastName: 'Roi' }), corrects(a, 'CHILD', { firstName: 'Lea', safetyNote: 'None' }), tries(a), tries(b), tries(b), removes(a), tries(a)]],
   ['staff correct the child on the stranger’s file', 6, [tries(a), corrects(a, 'CHILD', { firstName: 'Mia', dateOfBirth: THIRD_BIRTH_DATE }), tries(a), tries(b), tries(b), tries(a, 'lea'), removes(a), tries(a), removes(b), tries(b)]],
   ['staff correct the address on the stranger’s file', 6, [tries(a), corrects(a, 'GUARDIAN', { email: 'corrected@example.net' }), tries(a), tries(b), removes(a), tries(a), tries(b)]],
@@ -376,17 +398,25 @@ describe('a stranger sees the same whether or not the child is enrolled, after e
     expect(await known.seen()).not.toEqual(await unknown.seen());
   });
 
+  it('the desk uses a request’s spot where the child is enrolled, and there is none to use where not: the stranger sees no difference', async () => {
+    const [known, unknown] = [await world(true, 'desk', 2), await world(false, 'desk', 2)];
+    for (const [, run] of [tries(a), someoneElse('Later'), passes('Later')]) for (const w of [known, unknown]) await run(w);
+    expect([known.intoHeld(), unknown.intoHeld()]).toEqual([1, 0]);
+    expect(await known.seen()).toEqual(await unknown.seen());
+  });
+
   // The same steps in two cities where the child was enrolled and the person approved, then taken off
   // the file. In one, the child is not registered any more: the form sent again must not tell which.
   it.each([
     ['as approved', []],
     ['after the birth date is corrected', [familyBorn(THIRD_BIRTH_DATE)]],
     ['after the family had cancelled, and approving registered the child', [cancels]],
+    ['the same, approved before such a registration stopped keeping what was typed', [cancels, ['an older row', (w) => w.olderRow(a, 'Léa')]]],
   ] as Array<[string, Step[]]>)('someone approved, then taken off the file, can’t find out whether the child is still registered: %s', async (_name, between) => {
     const [still, gone] = [await world(true, 'desk', 6), await world(true, 'desk', 6)];
     const approvesA: Step = ['staff approve the stranger', (w) => w.staffApprove(a)];
     for (const w of [still, gone]) {
-      for (const [, run] of between[0]?.[0] === cancels[0] ? [tries(a), cancels, approvesA] : [tries(a), approvesA, ...between]) await run(w);
+      for (const [, run] of between[0]?.[0] === cancels[0] ? [tries(a), cancels, approvesA, ...between.slice(1)] : [tries(a), approvesA, ...between]) await run(w);
       expect(await w.takeOff(a)).toBe(1);
     }
     await gone.cancelAll();

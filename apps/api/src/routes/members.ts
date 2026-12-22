@@ -4,16 +4,17 @@
  * Children's records hold only what's needed: name, birth date, a short safety
  * note for the instructor, and the guardians' contacts.
  */
-import type { Prisma } from '../generated/prisma/client.js';
+import type { GuardianRequest, LessonClass, LessonEnrollment, Prisma } from '../generated/prisma/client.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { authOf, holdsForWholeOrganization, requireFeature, requirePermission } from '../auth/middleware.js';
-import { audit, withTenant } from '../lib/db.js';
+import { type Tx, audit, withTenant } from '../lib/db.js';
 import { HttpError, conflict, notFound } from '../lib/errors.js';
 import { assertMayTake, assertNotOwnSale } from '../services/programs/sales.js';
 import { ageInMonths, fitsAge } from '../services/programs/levels.js';
-import { NOBODY, heldSpots, isFull, lockSpots, promoteNext, registrationsOf } from '../services/programs/waitlist.js';
+import { LINE_ORDER, NOBODY, heldSpots, isFull, lineOf, lockSpots, nameKey, promoteNext, registrationsOf, spotsTaken } from '../services/programs/waitlist.js';
 import { setView } from './programs.js';
+import { subjectOf } from './signup.js';
 import { h } from './context.js';
 import { shiftInScope } from '../services/people/scope.js';
 
@@ -345,6 +346,97 @@ membersRouter.post(
   }),
 );
 
+/**
+ * What putting a waiting child ahead of the line does (the owner's decision, 22 December 2026: the
+ * desk may, with a reason). A free spot always goes to the first in line, so the only spot there can
+ * be to give is one a request to add a guardian holds; if there is none, the child goes first in line
+ * for the next. Which one: a request for this same child, then one whose child surely has a spot of
+ * their own, then the newest. Nobody registered ever loses a spot. Call lockSpots first.
+ */
+async function passPlan(tx: Tx, set: LessonClass, e: LessonEnrollment) {
+  const taken = (await spotsTaken(tx, [set.id])).get(set.id) ?? 0;
+  const line = await lineOf(tx, set.id);
+  const asks = await tx.guardianRequest.findMany({ where: { classId: set.id, holdUntil: { gt: new Date() } }, orderBy: { createdAt: 'desc' } });
+  const first = await tx.lessonEnrollment.findMany({ where: { id: { in: asks.map((r) => r.enrollmentId) } } });
+  const mine = e.memberId ? await tx.member.findUnique({ where: { id: e.memberId } }) : null;
+  // The child as typed on the request, registered since: a sibling, or a child on a file of their own.
+  const typed = (r: GuardianRequest) => !!mine?.dateOfBirth && mine.dateOfBirth.getTime() === r.participantBirthDate?.getTime() && [e.swimmerName, `${mine.firstName} ${mine.lastName}`].some((n) => nameKey(n) === nameKey(r.participantName ?? ''));
+  const about: Array<{ r: GuardianRequest; own: boolean; hasSpot: boolean }> = [];
+  for (const r of asks) {
+    const { current } = await subjectOf(tx, r, first.find((x) => x.id === r.enrollmentId));
+    const child = current?.memberId ? await tx.member.findUnique({ where: { id: current.memberId }, select: { dateOfBirth: true } }) : null;
+    // Without the birth date on file it may be another child with the same name: treated as one.
+    const sure = !!child?.dateOfBirth && child.dateOfBirth.getTime() === r.participantBirthDate?.getTime();
+    about.push({ r, own: typed(r) || (sure && current!.id === e.id), hasSpot: sure && current!.status === 'ENROLLED' });
+  }
+  const held = about.filter((x) => x.r.holdsSpot);
+  const takes = taken === set.maxSwimmers ? held.find((x) => x.own) ?? held.find((x) => x.hasSpot) ?? held[0] : undefined;
+  const ahead = line.slice(0, line.findIndex((x) => x.reg?.id === e.id)).filter((x) => !x.ask || !about.find((y) => y.r.id === x.ask.id)?.own);
+  return { free: taken < set.maxSwimmers, takes, ahead };
+}
+
+/** The waiting registration, its set, and what passing the line would do: nothing for a set that is over or a child registered twice. */
+async function passable(tx: Tx, id: string) {
+  const at = await tx.lessonEnrollment.findUnique({ where: { id }, select: { classId: true } });
+  if (!at) throw notFound('Registration');
+  await lockSpots(tx, at.classId);
+  const e = await tx.lessonEnrollment.findUniqueOrThrow({ where: { id }, include: { lessonClass: true } });
+  if (e.status !== 'WAITLISTED') throw conflict('NOT_WAITING', 'This registration isn’t on the waitlist any more.');
+  if (iso(e.lessonClass.endsOn)! < today()) throw conflict('REGISTRATION_CLOSED', 'Registration for this program has closed.');
+  // A correction on file can show since that this child already has a registration here.
+  const m = e.memberId ? await tx.member.findUnique({ where: { id: e.memberId } }) : null;
+  const same = await registrationsOf(tx, e.classId, [e.swimmerName, ...(m ? [`${m.firstName} ${m.lastName}`] : [])], iso(m?.dateOfBirth ?? null));
+  if (same.some((d) => d.id !== e.id && d.status !== 'CANCELLED' && d.sameBirthDate)) throw conflict('ALREADY_REGISTERED', 'Already registered in this set.');
+  return { e, plan: await passPlan(tx, e.lessonClass, e) };
+}
+
+/** Before staff put a child ahead of the line: whose held spot they get, if any, and who they pass. */
+membersRouter.get(
+  '/registrations/:id/pass-line',
+  requirePermission('members.manage'),
+  h(async (req, res) => {
+    const a = authOf(req);
+    const out = await withTenant(a.tenantId, async (tx) => {
+      const { plan } = await passable(tx, uuid.parse(req.params.id));
+      const r = plan.takes?.r;
+      return {
+        free: plan.free,
+        takes: r ? { id: r.id, requester: `${r.firstName} ${r.lastName}`, phone: r.phone, participant: r.participantName ?? '', own: plan.takes!.own, childHasSpot: plan.takes!.hasSpot } : null,
+        ahead: plan.ahead.map((x) => (x.reg ? { name: x.reg.swimmerName, requester: null } : { name: x.ask.participantName ?? '', requester: `${x.ask.firstName} ${x.ask.lastName}` })),
+      };
+    });
+    res.json(out);
+  }),
+);
+
+/**
+ * Puts a waiting child ahead of the line, on purpose: never by default, only from the waitlist, with a
+ * reason kept in the audit log. `takes` is the request staff were shown: if another one would lose its
+ * spot by now, nothing happens. That request goes back to its own place in line. The spots taken stay
+ * the same, so the sign-up page shows nothing. Payment is taken as for anyone moved off the waitlist.
+ */
+membersRouter.post(
+  '/registrations/:id/pass-line',
+  requirePermission('members.manage'),
+  h(async (req, res) => {
+    const a = authOf(req);
+    const b = z.object({ reason: z.string().trim().min(3).max(200), takes: uuid.nullable() }).parse(req.body);
+    const out = await withTenant(a.tenantId, async (tx) => {
+      const { e, plan: { free, takes, ahead } } = await passable(tx, uuid.parse(req.params.id));
+      if ((takes?.r.id ?? null) !== b.takes) throw conflict('LINE_CHANGED', 'The waitlist changed since you opened it. Check who is affected, then try again.');
+      if (!takes && !free && !ahead.length) throw conflict('ALREADY_FIRST', 'Already first in line: the next free spot is theirs.');
+      const now = new Date();
+      // For the same child, what the person who asked was told is still true.
+      if (takes) await tx.guardianRequest.update({ where: { id: takes.r.id }, data: { holdsSpot: false, spotTakenAt: takes.own ? null : now } });
+      const gets = !!takes || free;
+      await tx.lessonEnrollment.update({ where: { id: e.id }, data: gets ? { status: 'ENROLLED', active: true, passedLineAt: null } : { passedLineAt: now } });
+      await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'registration.pass_line', entity: 'LessonEnrollment', entityId: e.id, after: { setId: e.classId, reason: b.reason, status: gets ? 'ENROLLED' : 'WAITLISTED', spotOfRequest: takes?.r.id ?? null, sameChild: !!takes?.own, passed: ahead.map((x) => (x.reg ? { registration: x.reg.id } : { request: x.ask.id })) } });
+      return { status: gets ? 'ENROLLED' : 'WAITLISTED' };
+    });
+    res.json(out);
+  }),
+);
+
 /** A set's class list for planners and member services. */
 membersRouter.get(
   '/registrations',
@@ -359,7 +451,7 @@ membersRouter.get(
         const set = await tx.lessonClass.findUnique({ where: { id: setId }, select: { facilityId: true, positionId: true } });
         if (!set || !shiftInScope(a.scope, set)) throw notFound('Set');
       }
-      return tx.lessonEnrollment.findMany({ where: { classId: setId, status: { not: 'CANCELLED' } }, orderBy: [{ status: 'asc' }, { createdAt: 'asc' }] });
+      return tx.lessonEnrollment.findMany({ where: { classId: setId, status: { not: 'CANCELLED' } }, orderBy: [{ status: 'asc' }, ...LINE_ORDER] });
     });
     res.json(list.map((e) => ({ id: e.id, swimmerName: e.swimmerName, status: e.status, householdId: e.householdId, ageOverride: e.ageOverride, safetyNote: e.safetyNote })));
   }),

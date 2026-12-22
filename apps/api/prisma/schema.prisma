@@ -1765,6 +1765,9 @@ model GuardianRequest {
   familyAsked  Boolean               @default(false)
   /// Counted as a spot taken until holdUntil; false while it waits in line, as a waitlisted sign-up.
   holdsSpot    Boolean
+  /// When the desk gave the spot it held to another child: the person who asked was told the child is
+  /// registered, so member services call them. Cleared if the request gets a spot again.
+  spotTakenAt  DateTime?             @db.Timestamptz(3)
   /// As long as a registration would keep its spot: the program's end, or the moment the request is
   /// approved or member services reject it (as cancelling a registration would free it).
   holdUntil    DateTime              @db.Timestamptz(3)
@@ -1812,6 +1815,9 @@ model LessonEnrollment {
   /// Online sign-ups: a hash of the address, name and birth date as typed, so the same sign-up sent
   /// again is recognized after staff correct the file (SEC-27).
   signupKey      String?
+  /// When staff put this registration first in line, ahead of everyone waiting (the reason is in the
+  /// audit log). Cleared once it has a spot.
+  passedLineAt   DateTime?        @db.Timestamptz(3)
   createdAt      DateTime         @default(now()) @db.Timestamptz(3)
 
   lessonClass LessonClass        @relation(fields: [classId], references: [id], onDelete: Restrict)

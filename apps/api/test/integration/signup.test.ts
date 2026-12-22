@@ -257,69 +257,69 @@ describe('a child already registered: a request to add a guardian, never a secon
   });
 });
 
-describe('requests to add a guardian and the waitlist (second review of #171)', () => {
-  /** A city of its own (sign-ups are limited per city), with a campaign to put sets in. */
-  const city = async (sub: string) => {
-    const c = await seedTenant(sub, 0);
-    const tenantId = c.tenant.id;
-    const u = await owner.user.create({ data: { tenantId, roles: ['FRONT_DESK'], employmentStatus: 'PART_TIME', firstName: 'D', lastName: 'Three', email: `desk@${sub}.test` } });
-    const token = await signAccessToken({ sub: u.id, tid: tenantId, roles: ['FRONT_DESK'], aat: Math.floor(Date.now() / 1000) });
-    const call = (r: request.Test) => r.set('x-tenant-subdomain', sub);
-    const staffPost = (p: string, b: object = {}) => call(request(server).post(p)).auth(token, { type: 'bearer' }).send(b);
-    expect((await call(request(server).put('/api/signup/settings')).auth(token, { type: 'bearer' }).send({ enabled: true, terms: 'Follow staff instructions.', payment: 'Pay at the front desk.' })).status).toBe(200);
-    const campaign = await owner.lessonCampaign.create({ data: { tenantId, name: 'Summer lessons', startsOn: new Date(inDays(-40)), endsOn: new Date(inDays(80)), status: 'PUBLISHED', createdById: u.id } });
-    const listed = async () => ((await call(request(server).get('/api/public/signup'))).body.programs as Array<{ sets: Array<{ id: string; spotsLeft: number }> }>).flatMap((p) => p.sets);
-    return {
-      tenantId,
-      deskId: u.id,
-      campaignId: campaign.id,
-      staffPost,
-      listed,
-      staffGet: (p: string) => call(request(server).get(p)).auth(token, { type: 'bearer' }),
-      /** Someone who plans programs and keeps class lists. */
-      planner: async () => {
-        const s = await owner.user.create({ data: { tenantId, roles: ['AQUATIC_SUPERVISOR'], employmentStatus: 'FULL_TIME', firstName: 'P', lastName: 'Lan', email: `planner@${sub}.test` } });
-        const plan = await signAccessToken({ sub: s.id, tid: tenantId, roles: ['AQUATIC_SUPERVISOR'], aat: Math.floor(Date.now() / 1000) });
-        return {
-          patch: (p: string, b: object) => call(request(server).patch(p)).auth(plan, { type: 'bearer' }).send(b),
-          post: (p: string, b: object) => call(request(server).post(p)).auth(plan, { type: 'bearer' }).send(b),
-        };
-      },
-      /** A family put on file at the desk; returns its child. */
-      onFile: async (child: string, email = 'walkin@example.ca', dateOfBirth: string | null = yearsAgo(4.5)) => {
-        const h = await staffPost('/api/households', { name: 'Tremblay', members: [{ role: 'GUARDIAN', firstName: 'Ada', lastName: 'Tremblay', phone: '250-555-0101', email }, { role: 'CHILD', firstName: child, lastName: 'Tremblay', dateOfBirth }] });
-        return (await owner.member.findFirstOrThrow({ where: { householdId: h.body.id as string, role: 'CHILD' } })).id;
-      },
-      atDesk: (id: string, memberId: string) => staffPost('/api/registrations', { setId: id, memberId, paymentMethod: 'DEBIT' }),
-      statuses: async (id: string) => Object.fromEntries((await owner.lessonEnrollment.findMany({ where: { classId: id }, orderBy: { createdAt: 'asc' } })).map((e) => [e.swimmerName.replace(' Tremblay', ''), e.status])),
-      mail: async (email: string) => (await owner.emailOutbox.findMany({ where: { tenantId, toEmail: email }, orderBy: { createdAt: 'asc' } })).map((m) => m.template),
-      set: async (name: string, maxSwimmers: number) =>
-        (await owner.lessonClass.create({ data: { tenantId, campaignId: campaign.id, facilityId: c.facility.id, positionId: c.position.id, name, dayOfWeek: 6, daysOfWeek: [6], startMinute: 600, endMinute: 630, startsOn: new Date(inDays(-10)), endsOn: new Date(inDays(62)), maxSwimmers, minAgeMonths: 36, maxAgeMonths: 72, priceCents: 9500, published: true } })).id,
-      spots: async (id: string) => (await listed()).find((s) => s.id === id)?.spotsLeft,
-      asked: (b: object) => call(request(server).post('/api/public/registrations')).send(b),
-      signUp: (id: string, child: string, email: string) =>
-        call(request(server).post('/api/public/registrations')).send(form({ setId: id, guardian: { firstName: 'Sam', lastName: 'Roy', email, phone: '250-555-0100' }, participant: { firstName: child, lastName: 'Tremblay', dateOfBirth: yearsAgo(4.5) } })),
-      /** `refund: false` when this desk took the payment itself: someone else gives it back (SEC-28). */
-      cancel: async (id: string, child: string, refund = true) => {
-        const e = await owner.lessonEnrollment.findFirstOrThrow({ where: { classId: id, swimmerName: `${child} Tremblay`, status: { not: 'CANCELLED' } } });
-        return staffPost(`/api/registrations/${e.id}/cancel`, { refund, reason: 'Family moved away' });
-      },
-      requests: async () => (await call(request(server).get('/api/guardian-requests')).auth(token, { type: 'bearer' })).body as Array<{ id: string; email: string; familyRefused: boolean; familyChecked: boolean; familyAsked: boolean; registrationCancelled: boolean; differentChild: boolean; birthDate: string; typedName: string; onFile: { name: string; birthDate: string | null } | null; participant: string; nameDiffers: boolean; householdId: string }>,
-      staffPatch: (p: string, b: object) => call(request(server).patch(p)).auth(token, { type: 'bearer' }).send(b),
-      /** The family's link: what it shows, and what approving by it answers. */
-      openLink: async (link: string) => [(await call(request(server).get(`/api/public/guardian-requests/${link}`))).status, (await call(request(server).post(`/api/public/guardian-requests/${link}`)).send({ approve: true })).status],
-      linkSentTo: async (email: string) => {
-        const notice = await owner.emailOutbox.findFirstOrThrow({ where: { tenantId, toEmail: email, template: 'signup_guardian_request' }, orderBy: { createdAt: 'desc' } });
-        return new URL(String((notice.params as { link: string }).link)).searchParams.get('token')!;
-      },
-      familyAnswers: async (email: string, approve: boolean) => {
-        const notice = await owner.emailOutbox.findFirstOrThrow({ where: { tenantId, toEmail: email, template: 'signup_guardian_request' }, orderBy: { createdAt: 'desc' } });
-        const link = new URL(String((notice.params as { link: string }).link)).searchParams.get('token')!;
-        return call(request(server).post(`/api/public/guardian-requests/${link}`)).send({ approve });
-      },
-    };
+/** A city of its own (sign-ups are limited per city), with a campaign to put sets in. */
+const city = async (sub: string) => {
+  const c = await seedTenant(sub, 0);
+  const tenantId = c.tenant.id;
+  const u = await owner.user.create({ data: { tenantId, roles: ['FRONT_DESK'], employmentStatus: 'PART_TIME', firstName: 'D', lastName: 'Three', email: `desk@${sub}.test` } });
+  const token = await signAccessToken({ sub: u.id, tid: tenantId, roles: ['FRONT_DESK'], aat: Math.floor(Date.now() / 1000) });
+  const call = (r: request.Test) => r.set('x-tenant-subdomain', sub);
+  const staffPost = (p: string, b: object = {}) => call(request(server).post(p)).auth(token, { type: 'bearer' }).send(b);
+  expect((await call(request(server).put('/api/signup/settings')).auth(token, { type: 'bearer' }).send({ enabled: true, terms: 'Follow staff instructions.', payment: 'Pay at the front desk.' })).status).toBe(200);
+  const campaign = await owner.lessonCampaign.create({ data: { tenantId, name: 'Summer lessons', startsOn: new Date(inDays(-40)), endsOn: new Date(inDays(80)), status: 'PUBLISHED', createdById: u.id } });
+  const listed = async () => ((await call(request(server).get('/api/public/signup'))).body.programs as Array<{ sets: Array<{ id: string; spotsLeft: number }> }>).flatMap((p) => p.sets);
+  return {
+    tenantId,
+    deskId: u.id,
+    campaignId: campaign.id,
+    staffPost,
+    listed,
+    staffGet: (p: string) => call(request(server).get(p)).auth(token, { type: 'bearer' }),
+    /** Someone who plans programs and keeps class lists. */
+    planner: async () => {
+      const s = await owner.user.create({ data: { tenantId, roles: ['AQUATIC_SUPERVISOR'], employmentStatus: 'FULL_TIME', firstName: 'P', lastName: 'Lan', email: `planner@${sub}.test` } });
+      const plan = await signAccessToken({ sub: s.id, tid: tenantId, roles: ['AQUATIC_SUPERVISOR'], aat: Math.floor(Date.now() / 1000) });
+      return {
+        patch: (p: string, b: object) => call(request(server).patch(p)).auth(plan, { type: 'bearer' }).send(b),
+        post: (p: string, b: object) => call(request(server).post(p)).auth(plan, { type: 'bearer' }).send(b),
+      };
+    },
+    /** A family put on file at the desk; returns its child. */
+    onFile: async (child: string, email = 'walkin@example.ca', dateOfBirth: string | null = yearsAgo(4.5)) => {
+      const h = await staffPost('/api/households', { name: 'Tremblay', members: [{ role: 'GUARDIAN', firstName: 'Ada', lastName: 'Tremblay', phone: '250-555-0101', email }, { role: 'CHILD', firstName: child, lastName: 'Tremblay', dateOfBirth }] });
+      return (await owner.member.findFirstOrThrow({ where: { householdId: h.body.id as string, role: 'CHILD' } })).id;
+    },
+    atDesk: (id: string, memberId: string) => staffPost('/api/registrations', { setId: id, memberId, paymentMethod: 'DEBIT' }),
+    statuses: async (id: string) => Object.fromEntries((await owner.lessonEnrollment.findMany({ where: { classId: id }, orderBy: { createdAt: 'asc' } })).map((e) => [e.swimmerName.replace(' Tremblay', ''), e.status])),
+    mail: async (email: string) => (await owner.emailOutbox.findMany({ where: { tenantId, toEmail: email }, orderBy: { createdAt: 'asc' } })).map((m) => m.template),
+    set: async (name: string, maxSwimmers: number) =>
+      (await owner.lessonClass.create({ data: { tenantId, campaignId: campaign.id, facilityId: c.facility.id, positionId: c.position.id, name, dayOfWeek: 6, daysOfWeek: [6], startMinute: 600, endMinute: 630, startsOn: new Date(inDays(-10)), endsOn: new Date(inDays(62)), maxSwimmers, minAgeMonths: 36, maxAgeMonths: 72, priceCents: 9500, published: true } })).id,
+    spots: async (id: string) => (await listed()).find((s) => s.id === id)?.spotsLeft,
+    asked: (b: object) => call(request(server).post('/api/public/registrations')).send(b),
+    signUp: (id: string, child: string, email: string) =>
+      call(request(server).post('/api/public/registrations')).send(form({ setId: id, guardian: { firstName: 'Sam', lastName: 'Roy', email, phone: '250-555-0100' }, participant: { firstName: child, lastName: 'Tremblay', dateOfBirth: yearsAgo(4.5) } })),
+    /** `refund: false` when this desk took the payment itself: someone else gives it back (SEC-28). */
+    cancel: async (id: string, child: string, refund = true) => {
+      const e = await owner.lessonEnrollment.findFirstOrThrow({ where: { classId: id, swimmerName: `${child} Tremblay`, status: { not: 'CANCELLED' } } });
+      return staffPost(`/api/registrations/${e.id}/cancel`, { refund, reason: 'Family moved away' });
+    },
+    requests: async () => (await call(request(server).get('/api/guardian-requests')).auth(token, { type: 'bearer' })).body as Array<{ id: string; email: string; familyRefused: boolean; familyChecked: boolean; familyAsked: boolean; registrationCancelled: boolean; differentChild: boolean; birthDate: string; typedName: string; onFile: { name: string; birthDate: string | null } | null; holdsSpot: boolean; spotTakenAt: string | null; childStatus: string | null; participant: string; nameDiffers: boolean; householdId: string }>,
+    staffPatch: (p: string, b: object) => call(request(server).patch(p)).auth(token, { type: 'bearer' }).send(b),
+    /** The family's link: what it shows, and what approving by it answers. */
+    openLink: async (link: string) => [(await call(request(server).get(`/api/public/guardian-requests/${link}`))).status, (await call(request(server).post(`/api/public/guardian-requests/${link}`)).send({ approve: true })).status],
+    linkSentTo: async (email: string) => {
+      const notice = await owner.emailOutbox.findFirstOrThrow({ where: { tenantId, toEmail: email, template: 'signup_guardian_request' }, orderBy: { createdAt: 'desc' } });
+      return new URL(String((notice.params as { link: string }).link)).searchParams.get('token')!;
+    },
+    familyAnswers: async (email: string, approve: boolean) => {
+      const notice = await owner.emailOutbox.findFirstOrThrow({ where: { tenantId, toEmail: email, template: 'signup_guardian_request' }, orderBy: { createdAt: 'desc' } });
+      const link = new URL(String((notice.params as { link: string }).link)).searchParams.get('token')!;
+      return call(request(server).post(`/api/public/guardian-requests/${link}`)).send({ approve });
+    },
   };
+};
 
+describe('requests to add a guardian and the waitlist (second review of #171)', () => {
   it('a freed spot goes to the first in line, a request as a registration would, so the spots left tell nothing', async () => {
     const c = await city('waitline');
     const [hit, miss] = [await c.set('Hit', 1), await c.set('Miss', 1)];
@@ -1051,6 +1051,202 @@ describe('requests to add a guardian and the waitlist (second review of #171)', 
     await c.cancel(id, 'Léa');
     await c.signUp(id, 'Léa', 'parent@example.ca');
     expect(await owner.lessonEnrollment.count({ where: { classId: id, status: 'ENROLLED' } })).toBe(1);
+  });
+});
+
+describe('front-desk staff may pass the waitlist or use a held spot, on purpose and with a reason (the owner’s decision, 22 December 2026)', () => {
+  const REASON = 'Moved here from a cancelled class';
+  type Plan = { takes: { id: string; requester: string; phone: string; participant: string; own: boolean; childHasSpot: boolean } | null; ahead: Array<{ name: string; requester: string | null }> };
+  /** A city, with the ways to look before passing the line, to pass it, and to count the spots taken. */
+  const deskCity = async (sub: string) => {
+    const c = await city(sub);
+    const idOf = async (set: string, child: string) => (await owner.lessonEnrollment.findFirstOrThrow({ where: { classId: set, swimmerName: `${child} Tremblay`, status: { not: 'CANCELLED' } }, orderBy: { createdAt: 'desc' } })).id;
+    const look = async (set: string, child: string) => c.staffGet(`/api/registrations/${await idOf(set, child)}/pass-line`);
+    const pass = async (set: string, child: string, body?: object) => c.staffPost(`/api/registrations/${await idOf(set, child)}/pass-line`, body ?? { reason: REASON, takes: ((await look(set, child)).body as Plan).takes?.id ?? null });
+    const taken = async (set: string) => (await owner.lessonEnrollment.count({ where: { classId: set, status: 'ENROLLED' } })) + (await owner.guardianRequest.count({ where: { classId: set, holdsSpot: true, holdUntil: { gt: new Date() } } }));
+    return { ...c, idOf, look, pass, taken };
+  };
+
+  it('takes the spot a request holds, ahead of the line: never by default, never above the set’s size, on record; the request keeps its place and staff see who to call', async () => {
+    const c = await deskCity('passheld');
+    const id = await c.set('Two', 2);
+    await c.atDesk(id, await c.onFile('Léa', 'family@example.ca'));
+    await c.signUp(id, 'Léa', 'parent2@example.net');
+    await c.signUp(id, 'Later', 'later@example.org');
+    const walkIn = await c.onFile('Walkin');
+    // Today's answer first, whatever is sent along.
+    expect((await c.staffPost('/api/registrations', { setId: id, memberId: walkIn, paymentMethod: 'DEBIT', reason: REASON, passLine: true })).body.status).toBe('WAITLISTED');
+    const r = await owner.guardianRequest.findFirstOrThrow({ where: { classId: id } });
+    expect((await c.look(id, 'Walkin')).body).toEqual({ free: false, takes: { id: r.id, requester: 'Sam Roy', phone: '250-555-0100', participant: 'Léa Tremblay', own: false, childHasSpot: true }, ahead: [{ name: 'Later Tremblay', requester: null }] });
+    // Without a reason, or for another request than the one shown, nothing happens.
+    for (const body of [{ takes: r.id }, { takes: r.id, reason: '  ' }, { reason: REASON }]) expect((await c.pass(id, 'Walkin', body)).status).toBe(400);
+    for (const takes of [null, crypto.randomUUID()]) expect((await c.pass(id, 'Walkin', { reason: REASON, takes })).body.code).toBe('LINE_CHANGED');
+    expect(await c.statuses(id)).toEqual({ Léa: 'ENROLLED', Later: 'WAITLISTED', Walkin: 'WAITLISTED' });
+
+    expect((await c.pass(id, 'Walkin')).body).toEqual({ status: 'ENROLLED' });
+    expect(await c.statuses(id)).toEqual({ Léa: 'ENROLLED', Later: 'WAITLISTED', Walkin: 'ENROLLED' });
+    expect([await c.taken(id), await c.spots(id)]).toEqual([2, 0]);
+    const log = await owner.auditLog.findMany({ where: { tenantId: c.tenantId, action: 'registration.pass_line' } });
+    expect(log.map((x) => [x.actorId, x.entityId, x.after])).toEqual([[c.deskId, await c.idOf(id, 'Walkin'), { setId: id, reason: REASON, status: 'ENROLLED', spotOfRequest: r.id, sameChild: false, passed: [{ registration: await c.idOf(id, 'Later') }] }]]);
+    // Nobody is emailed: the person told they were registered comes first on member services' list, above newer requests.
+    expect(await c.mail('parent2@example.net')).toEqual(['signup_confirmation']);
+    await c.signUp(id, 'Léa', 'newer@example.net');
+    expect((await c.requests()).map((x) => [x.email, x.holdsSpot, !!x.spotTakenAt, x.childStatus])).toEqual([['parent2@example.net', false, true, 'ENROLLED'], ['newer@example.net', false, false, 'ENROLLED']]);
+    // Paid like anyone who gets a spot from the waitlist.
+    expect((await c.staffPost(`/api/online-registrations/${await c.idOf(id, 'Walkin')}/pay`, { paymentMethod: 'DEBIT' })).status).toBe(200);
+    // The request kept its place: it was made before the family still waiting, so it goes first, and nobody has to call any more.
+    expect((await c.cancel(id, 'Walkin', false)).body).toMatchObject({ promoted: null, heldByRequest: { id: r.id } });
+    expect((await c.requests()).find((x) => x.email === 'parent2@example.net')).toMatchObject({ holdsSpot: true, spotTakenAt: null });
+  });
+
+  it('with no held spot, nobody loses one: the child goes first in line and gets the next free spot', async () => {
+    const c = await deskCity('passline');
+    const id = await c.set('One', 1);
+    await c.signUp(id, 'First', 'first@example.org');
+    await c.signUp(id, 'Second', 'second@example.org');
+    await c.signUp(id, 'First', 'parent2@example.net'); // a request, waiting
+    await c.atDesk(id, await c.onFile('Third', 'third@example.ca'));
+    await c.atDesk(id, await c.onFile('Fourth', 'fourth@example.ca'));
+    expect((await c.look(id, 'Third')).body).toEqual({ free: false, takes: null, ahead: [{ name: 'Second Tremblay', requester: null }, { name: 'First Tremblay', requester: 'Sam Roy' }] });
+    expect((await c.pass(id, 'Third')).body).toEqual({ status: 'WAITLISTED' });
+    expect((await c.statuses(id)).First).toBe('ENROLLED');
+    // Again changes nothing; someone put ahead later goes before them.
+    expect((await c.pass(id, 'Third')).body.code).toBe('ALREADY_FIRST');
+    expect((await c.look(id, 'Fourth')).body.ahead[0]).toEqual({ name: 'Third Tremblay', requester: null });
+    expect((await c.pass(id, 'Fourth')).body).toEqual({ status: 'WAITLISTED' });
+    expect(((await c.staffGet(`/api/registrations?setId=${id}`)).body as Array<{ swimmerName: string }>).map((x) => x.swimmerName.split(' ')[0])).toEqual(['First', 'Fourth', 'Third', 'Second']);
+    expect((await c.cancel(id, 'First')).body.promoted).toMatchObject({ swimmerName: 'Fourth Tremblay' });
+    expect((await c.cancel(id, 'Fourth')).body.promoted).toMatchObject({ swimmerName: 'Third Tremblay' });
+    expect((await c.cancel(id, 'Third')).body.promoted).toMatchObject({ swimmerName: 'Second Tremblay' });
+  });
+
+  it('of several held spots, one whose child has a spot of their own goes before one that is a child’s only place', async () => {
+    const c = await deskCity('passwhich');
+    const id = await c.set('Four', 4);
+    await c.atDesk(id, await c.onFile('Léa', 'family@example.ca'));
+    await c.signUp(id, 'Léa', 'spare@example.net');
+    await c.atDesk(id, await c.onFile('Mia', 'other@example.ca'));
+    await c.signUp(id, 'Mia', 'only@example.net');
+    await c.cancel(id, 'Mia', false);
+    await c.signUp(id, 'Fill', 'fill@example.org');
+    await c.atDesk(id, await c.onFile('Walkin'));
+    await c.atDesk(id, await c.onFile('Walkin2', 'walkin2@example.ca'));
+    expect((await c.look(id, 'Walkin')).body.takes).toMatchObject({ participant: 'Léa Tremblay', childHasSpot: true });
+    expect((await c.pass(id, 'Walkin')).body.status).toBe('ENROLLED');
+    // Next, the only place of a child whose family cancelled: staff are told so before and after.
+    expect((await c.look(id, 'Walkin2')).body.takes).toMatchObject({ participant: 'Mia Tremblay', childHasSpot: false, own: false });
+    expect((await c.pass(id, 'Walkin2')).body.status).toBe('ENROLLED');
+    expect((await c.requests()).filter((r) => r.spotTakenAt).map((r) => [r.email, r.childStatus])).toEqual([['only@example.net', null], ['spare@example.net', 'ENROLLED']]);
+    expect(await c.taken(id)).toBe(4);
+    // Approved, that child is on the waitlist in the place the request kept.
+    const mia = (await c.requests()).find((r) => r.email === 'only@example.net')!;
+    expect((await c.staffPost(`/api/guardian-requests/${mia.id}/approve`)).body.registered).toMatchObject({ status: 'WAITLISTED' });
+  });
+
+  it('a child whose birth date shows they aren’t the one the family refused for gets the spot that request held (review of #171)', async () => {
+    const c = await deskCity('passrefused');
+    const id = await c.set('Two', 2);
+    const child = await c.onFile('Léa', 'family@example.ca');
+    await c.atDesk(id, child);
+    await c.signUp(id, 'Léa', 'parent2@example.net');
+    await c.signUp(id, 'Later', 'later@example.org');
+    expect((await c.familyAnswers('family@example.ca', false)).status).toBe(200);
+    const { householdId } = await owner.member.findUniqueOrThrow({ where: { id: child } });
+    await c.staffPatch(`/api/households/${householdId}/members/${child}`, { dateOfBirth: yearsAgo(5) });
+    expect((await c.requests())[0]).toMatchObject({ familyRefused: true, differentChild: true, childStatus: null });
+    // As the list says: registered at the desk, which joins the waitlist; then ahead of the line, into their own request's spot.
+    expect((await c.atDesk(id, await c.onFile('Léa', 'parent2@example.net'))).body.status).toBe('WAITLISTED');
+    const [r] = await c.requests();
+    expect(r).toMatchObject({ familyRefused: true, differentChild: false, childStatus: 'WAITLISTED' });
+    expect((await c.look(id, 'Léa')).body.takes).toMatchObject({ id: r!.id, own: true });
+    expect((await c.pass(id, 'Léa')).body.status).toBe('ENROLLED');
+    // What the parent was told is true again, so there is nobody to call; removing the request gives nothing away.
+    expect((await c.requests())[0]).toMatchObject({ id: r!.id, spotTakenAt: null, childStatus: 'ENROLLED' });
+    expect((await c.staffPost(`/api/guardian-requests/${r!.id}/reject`)).body).toMatchObject({ promoted: null, heldByRequest: null });
+    expect(await owner.lessonEnrollment.count({ where: { classId: id, swimmerName: 'Léa Tremblay', status: 'ENROLLED' } })).toBe(2);
+    expect((await c.statuses(id)).Later).toBe('WAITLISTED');
+  });
+
+  it.each(['a sibling', 'the same child, whose family cancelled'])('as the list says, a child registered at the desk first gets the spot their own request holds, before others waiting: %s', async (who) => {
+    const c = await deskCity(who === 'a sibling' ? 'passsibling' : 'passcancelled');
+    const id = await c.set('Three', 3);
+    await c.atDesk(id, await c.onFile('Mia', 'mia@example.ca'));
+    const child = await c.onFile('Lia', 'family@example.ca');
+    await c.atDesk(id, child);
+    if (who === 'a sibling') {
+      // The first file's name is corrected after the request: is this request for them, or a sibling?
+      await c.signUp(id, 'Lia', 'parent2@example.net');
+      const { householdId } = await owner.member.findUniqueOrThrow({ where: { id: child } });
+      await c.staffPatch(`/api/households/${householdId}/members/${child}`, { firstName: 'Léa' });
+      await owner.lessonEnrollment.updateMany({ where: { classId: id, memberId: child }, data: { swimmerName: 'Léa Tremblay' } });
+      expect((await c.requests())[0]).toMatchObject({ nameDiffers: true, holdsSpot: true });
+      await owner.lessonClass.update({ where: { id }, data: { maxSwimmers: 4 } });
+      await c.signUp(id, 'Mia', 'newer@example.net'); // a newer request, holding a spot too
+    } else {
+      await c.signUp(id, 'Lia', 'parent2@example.net');
+      expect((await c.familyAnswers('family@example.ca', false)).status).toBe(200);
+      await c.cancel(id, 'Lia', false);
+      await c.signUp(id, 'Fill', 'fill@example.org');
+      expect((await c.requests())[0]).toMatchObject({ familyRefused: true, registrationCancelled: true, holdsSpot: true });
+    }
+    for (const n of ['Later', 'Last']) await c.signUp(id, n, `${n.toLowerCase()}@example.org`);
+    expect((await c.atDesk(id, who === 'a sibling' ? await c.onFile('Lia', 'parent2@example.net') : child)).body.status).toBe('WAITLISTED');
+    const r = (await c.requests()).find((x) => x.email === 'parent2@example.net')!;
+    expect((await c.look(id, 'Lia')).body.takes).toMatchObject({ id: r.id, own: true });
+    expect((await c.pass(id, 'Lia')).body.status).toBe('ENROLLED');
+    // Then the request is removed: nobody to call, and nothing goes to the line.
+    expect((await c.requests()).filter((x) => x.spotTakenAt)).toEqual([]);
+    expect((await c.staffPost(`/api/guardian-requests/${r.id}/reject`)).body).toMatchObject({ promoted: null, heldByRequest: null });
+    expect(await c.statuses(id)).toMatchObject({ Lia: 'ENROLLED', Later: 'WAITLISTED', Last: 'WAITLISTED' });
+  });
+
+  it('with no birth date on file, a request isn’t taken for the same child’s: its person is called', async () => {
+    const c = await deskCity('passunsure');
+    const id = await c.set('One', 1);
+    await owner.lessonClass.update({ where: { id }, data: { minAgeMonths: null, maxAgeMonths: null } });
+    const child = await c.onFile('Léa', 'family@example.ca', null);
+    await c.atDesk(id, child);
+    expect((await c.signUp(id, 'Léa', 'parent2@example.net')).body.status).toBe('WAITLISTED');
+    await c.cancel(id, 'Léa', false); // the request gets the spot
+    expect((await c.atDesk(id, child)).body.status).toBe('WAITLISTED');
+    expect((await c.look(id, 'Léa')).body.takes).toMatchObject({ own: false, childHasSpot: false });
+    expect((await c.pass(id, 'Léa')).body.status).toBe('ENROLLED');
+    expect((await c.requests())[0]).toMatchObject({ spotTakenAt: expect.any(String) });
+  });
+
+  it('only from the waitlist, of a set still running, for a child with no other registration in it, by staff who register at the desk', async () => {
+    const c = await deskCity('passrefusals');
+    const id = await c.set('One', 1);
+    await c.signUp(id, 'First', 'first@example.org');
+    const lia = await c.onFile('Lia', 'family@example.ca');
+    await c.atDesk(id, lia);
+    const body = { reason: REASON, takes: null };
+    expect([(await c.look(id, 'First')).body.code, (await c.pass(id, 'First', body)).body.code]).toEqual(['NOT_WAITING', 'NOT_WAITING']);
+    expect((await c.staffPost(`/api/registrations/${crypto.randomUUID()}/pass-line`, body)).status).toBe(404);
+    // Someone who plans programs, without member services: not theirs to do, as for registering.
+    const planner = await c.planner();
+    const [asPlanner, registering] = [await planner.post(`/api/registrations/${await c.idOf(id, 'Lia')}/pass-line`, body), await planner.post('/api/registrations', { setId: id, memberId: lia, paymentMethod: 'DEBIT' })];
+    expect(asPlanner.status).toBe(registering.status);
+    expect(asPlanner.status).toBeGreaterThanOrEqual(403);
+    // Corrected since: the child is already registered under the right name.
+    const { householdId } = await owner.member.findUniqueOrThrow({ where: { id: lia } });
+    await c.staffPatch(`/api/households/${householdId}/members/${lia}`, { firstName: 'First' });
+    expect((await c.pass(id, 'Lia', body)).body.code).toBe('ALREADY_REGISTERED');
+    await c.staffPatch(`/api/households/${householdId}/members/${lia}`, { firstName: 'Lia' });
+    await owner.lessonClass.update({ where: { id }, data: { endsOn: new Date(inDays(-1)) } });
+    expect((await c.pass(id, 'Lia', body)).body.code).toBe('REGISTRATION_CLOSED');
+  });
+
+  it('two desks passing the line at once for one held spot: one gets it, the other is told the line changed', async () => {
+    const c = await deskCity('passrace');
+    const id = await c.set('Two', 2);
+    await c.atDesk(id, await c.onFile('Léa', 'family@example.ca'));
+    await c.signUp(id, 'Léa', 'parent2@example.net');
+    for (const n of [1, 2]) await c.atDesk(id, await c.onFile(`W${n}`, `w${n}@example.ca`));
+    const takes = ((await c.look(id, 'W1')).body as Plan).takes!.id;
+    const done = await Promise.all([1, 2].map((n) => c.pass(id, `W${n}`, { reason: REASON, takes })));
+    expect(done.map((r) => r.body.status ?? r.body.code).sort()).toEqual(['ENROLLED', 'LINE_CHANGED']);
+    expect(await c.taken(id)).toBe(2);
   });
 });
 
