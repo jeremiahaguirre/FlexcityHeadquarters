@@ -114,9 +114,9 @@ decisions.
 ### 2.3 Uploads (ASVS 5.1.1)
 
 Every upload is checked by its first bytes against one list (PDF, PNG, JPEG, WebP; no SVG,
-`apps/api/src/lib/files.ts:11-20`), stored by a random id in Postgres (sealed with the city's key,
+`apps/api/src/lib/files.ts:12-21`), stored by a random id in Postgres (sealed with the city's key,
 except logos), and downloaded only as an attachment with `nosniff`, `no-store` and a sandbox CSP
-(`apps/api/src/lib/files.ts:47-53`). Files are not kept in S3. There is no antivirus scan, no
+(`apps/api/src/lib/files.ts:100-106`). Files are not kept in S3. There is no antivirus scan, no
 metadata stripping, no pixel cap and no per-person quota (gap; D-16).
 
 | Surface | Who uploads | Types | Stated limit | Effective limit today | Storage |
@@ -541,7 +541,7 @@ API container is the boundary (target 15.2.5: gap).
 | `pdfkit` | Decodes an uploaded PNG signature into a PDF | `apps/api/src/services/privacy/consentCertificate.ts`, `apps/api/src/services/privacy/recordsPdf.ts`, `apps/api/src/services/trust/exports.ts` |
 | `jose`, `@simplewebauthn/server` | Token and passkey verification | `apps/api/src/auth/tokens.ts`, `apps/api/src/services/auth/passkeys.ts` |
 | `web-push`, `fflate` | Push encryption; ZIP output | `apps/api/src/services/notifications/push.ts`; `apps/api/src/services/platform/cityExport.ts`, `apps/api/src/services/trust/exports.ts` |
-| FH's own parsers | Magic-byte sniffing (`apps/api/src/lib/files.ts:15-20`), the staff CSV parser (`apps/api/src/services/platform/staffImport.ts:17-47`), JSON in a report query string (`apps/api/src/routes/reports.ts:44`) | Uploads, Dev console import, reports |
+| FH's own parsers | Magic-byte sniffing (`apps/api/src/lib/files.ts:16-21`), the staff CSV parser (`apps/api/src/services/platform/staffImport.ts:17-47`), JSON in a report query string (`apps/api/src/routes/reports.ts:44`) | Uploads, Dev console import, reports |
 
 ### 2.11 Security logging (ASVS 16.1.1)
 
@@ -582,7 +582,7 @@ reason. Each is a deviation until the owner says otherwise.
 | Ed25519 / RFC 9421 signatures on all integrations (4.1.5) | Webhooks are HMAC-signed (section 5); bank and partner support is unknown | D-15 |
 | Per-user 30/min and per-city 300/min caps, 500 ms timing floor | Would refuse shift-change punches, offline queue flushes and lone-worker check-ins | D-4, D-5, D-6 |
 | Flat 365-day deletion of L2 data | Payroll and OHS records have legal retention periods | D-20e |
-| One page CSP on every response | JSON answers get a deny-all CSP (`apps/api/src/app.ts:104`) and files a sandboxed one (`apps/api/src/lib/files.ts:44`); the marketing site is a static export | - |
+| One page CSP on every response | JSON answers get a deny-all CSP (`apps/api/src/app.ts:104`) and files a sandboxed one (`apps/api/src/lib/files.ts:97`); the marketing site is a static export | - |
 | WebRTC, TURN, media, WebSocket and 3D requirements (V17, parts of V3 and V4) | Not applicable: FH has none of these (section 1) | - |
 
 ### 3.2 Open decisions
