@@ -17,7 +17,7 @@ const core = (p: string) => p.toLowerCase().replace(/[^a-z]+$/, '').replace(/^[^
 const JOB_WORDS = new Set('admin root supervisor guard lifeguard hr steward frontdesk waterworks dev staging prod production operator'.split(' '));
 /** FH's own names, refused anywhere. The longer one contains the shorter. */
 const PRODUCT = 'flexcity';
-const GENERIC = /^(city|ville|of|de|du|la|le|the|town|village|township|municipality|county|district|regional|inc|ltd)$/;
+const GENERIC = /^(city|ville|of|de|du|la|le|the|town|municipality|county|district|regional|inc|ltd)$/;
 /** A text's words and numbers: accents and case ignored, "River42 Bend" is river, 42, bend. */
 const tokens = (v: string): string[] => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-z]+|\d+/g) ?? [];
 /** Whether some whole words of `text`, next to each other, spell `name`: written apart or together. */
@@ -31,12 +31,24 @@ function spells(text: string[], name: string): boolean {
   }
   return false;
 }
-/** "City of", "Ville de", "Regional District of": what comes before a city's own name. */
-const PREFIX = /^(?:(?:the )?(?:city|town|village|township|municipality|district|county|regional district|regional municipality|district municipality|resort municipality) of|(?:la )?(?:ville|municipalite|village|mrc) (?:de|du|des|d)) (?=.)/;
-/** What a city goes by, joined: its full name, its name without "City of", its subdomain. Not one made only of such words. */
+/** What an organization calls itself around its place name: "City of", "County", "Municipalité de". */
+const ORG = '(?:(?:regional|district|resort|rural|metropolitan|specialized) (?:municipality|district)|municipalite regionale(?: de comte)?|corporation|city|town|village|township|municipality|district|county|hamlet|parish|ville|cite|municipalite|canton|paroisse|comte|mrc)';
+const LEAD = new RegExp(`^(?:(?:the|la|le) )?${ORG} (?:of|de|du|des|d) (?=.)`);
+const ARTICLE = new RegExp(`^(?:the|la|le) (?=${ORG} )`);
+const TRAIL = new RegExp(`(?<=.) ${ORG}$`);
+const NOT_A_PLACE = new RegExp(`^(?:${ORG}|of|de|du|des|d|la|le|l|the|regional|\\d+)$`);
+/**
+ * What a city goes by, joined: its full name, its place name ("The Corporation of the City of X",
+ * "X County" and "Ville de X" are X; the words inside X stay) and its subdomain. Not one made only
+ * of organization words and numbers.
+ */
 function cityNames(c: { name: string; subdomain: string }): string[] {
   const full = tokens(c.name).join(' ');
-  return [full, full.replace(PREFIX, ''), tokens(c.subdomain).join(' ')].filter((n) => n.split(' ').some((w) => !GENERIC.test(w) && !/^\d+$/.test(w))).map((n) => n.replaceAll(' ', '')).filter((n) => n.length >= 3);
+  const names = [full, full.replace(ARTICLE, '')];
+  let place = full;
+  while (LEAD.test(place)) names.push((place = place.replace(LEAD, '')), place.replace(ARTICLE, ''));
+  while (TRAIL.test(place)) names.push((place = place.replace(TRAIL, '')));
+  return [...names, place.replace(/^l (?=.)/, ''), tokens(c.subdomain).join(' ')].filter((n) => n.split(' ').some((w) => !NOT_A_PLACE.test(w))).map((n) => n.replaceAll(' ', '')).filter((n) => n.length >= 3);
 }
 
 /**
@@ -72,6 +84,7 @@ export function isPersonalPassword(password: string, about: { email?: string | n
   const p = fold(password);
   const parts = [about.email?.split('@')[0], about.firstName, about.lastName, about.subdomain, ...(about.organization ?? '').split(/\s+/).filter((w) => !GENERIC.test(w.toLowerCase()))]
     .map((x) => fold(x ?? ''))
+    .concat(cityNames({ name: about.organization ?? '', subdomain: '' }))
     .filter((x) => x.length >= 3);
   return parts.some((x) => p.includes(x));
 }

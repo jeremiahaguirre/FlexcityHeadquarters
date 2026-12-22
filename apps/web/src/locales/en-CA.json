@@ -160,7 +160,7 @@
   "reset": {
     "title": "Choose a new password",
     "inviteTitle": "Welcome! Set your password",
-    "rule": "Use at least 12 characters, mixing letters with numbers or symbols. Avoid your name, your email, your organization’s name, any city’s name and job words such as guard.",
+    "rule": "Use at least 12 characters, mixing letters with numbers or symbols. Avoid your name, your email, your organization’s name, any city’s name, “FlexCity” and job words such as guard.",
     "password": "New password",
     "confirm": "Confirm password",
     "submit": "Save password",
