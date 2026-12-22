@@ -31,6 +31,9 @@ export function isSupportVisit(): boolean {
 let accessToken: string | null = null;
 let refreshing: ReturnType<typeof refresh> | null = null;
 
+/** False once the sign-in is known to be over; a renewal that merely got no answer keeps the token. */
+export const holdsSignIn = () => accessToken !== null;
+
 export function tenantHeader(): Record<string, string> {
   // In development the API trusts this header; production resolves the tenant from Host.
   const host = window.location.hostname;

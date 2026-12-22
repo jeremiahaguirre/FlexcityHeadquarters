@@ -7,7 +7,8 @@ vi.stubGlobal('localStorage', {
   removeItem: (k: string) => void store.delete(k),
 });
 const live = vi.fn();
-vi.mock('./api', () => ({ api: (...a: unknown[]) => live(...a) }));
+let holds = false;
+vi.mock('./api', () => ({ api: (...a: unknown[]) => live(...a), holdsSignIn: () => holds }));
 
 const { ApiError } = await import('./apiError');
 const q = await import('./offlinePunches');
@@ -116,6 +117,19 @@ describe('a live tap', () => {
     live.mockRejectedValueOnce(new ApiError(401, 'SESSION_IDLE', 'Signed out'));
     expect(await q.punchNow(A, p)).toEqual({ kept: 'signedOut' });
     expect(q.queuedPunches(A)).toEqual([expect.objectContaining({ ...p, state: 'waiting' })]);
+  });
+
+  it('is kept with the reason that is true: still signed in but not renewed, or something to do first', async () => {
+    holds = true;
+    live.mockRejectedValueOnce(new ApiError(401, 'TOKEN_EXPIRED', 'Expired'));
+    expect(await q.punchNow(A, out())).toEqual({ kept: 'later' });
+    holds = false;
+    for (const code of ['CONSENT_REQUIRED', 'MFA_REQUIRED']) {
+      store.clear();
+      live.mockRejectedValueOnce(new ApiError(403, code, 'First'));
+      expect(await q.punchNow(A, out())).toEqual({ kept: 'step' });
+      expect(q.queuedPunches(A)).toEqual([expect.objectContaining({ state: 'waiting' })]);
+    }
   });
 
   it('that the API refuses is reported, not kept', async () => {

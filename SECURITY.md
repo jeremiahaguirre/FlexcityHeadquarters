@@ -219,7 +219,7 @@ and emails the person (`apps/api/src/routes/staff.ts:158-159`, `apps/api/src/rou
 `apps/api/src/auth/tokens.ts:144`). Adding a passkey emails the person but leaves other sessions
 (gap), and so does changing a text number (gap, WP-4). Re-enabling or resetting a console admin ends
 their console sessions (`apps/api/src/auth/platform.ts:59`). Sign-out clears what the app keeps on the phone except
-lesson attendance not sent yet, kept per person until they sign in again (`apps/web/src/lib/offlineAttendance.ts`); FH doesn't send `Clear-Site-Data` (D-11).
+lesson attendance not sent yet, kept per person and sent when they next sign in (`apps/web/src/lib/offlineAttendance.ts`); FH doesn't send `Clear-Site-Data` (D-11).
 
 ### 2.6 Authorization: permission matrix, scope and route inventory (ASVS 8.1.1, 8.1.2)
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { api } from './api';
+import { api, holdsSignIn } from './api';
 import { ApiError } from './apiError';
 
 /**
@@ -86,7 +86,7 @@ export function clearPunches(userId: string) {
  * that ended by itself in the meantime: the next quick punch or sign-in sends it, with its own time and
  * id (if the first try did arrive, the re-send is recognized). A refusal is thrown, and nothing kept.
  */
-export async function punchNow<T>(userId: string, p: { clientId: string; kind: PunchKind; occurredAt: string; body?: PunchInBody; place?: string }): Promise<{ sent: T } | { kept: 'later' | 'signedOut' }> {
+export async function punchNow<T>(userId: string, p: { clientId: string; kind: PunchKind; occurredAt: string; body?: PunchInBody; place?: string }): Promise<{ sent: T } | { kept: 'later' | 'signedOut' | 'step' }> {
   if ((typeof navigator !== 'undefined' && navigator.onLine === false) || waitingCount(userId) > 0) {
     enqueuePunch(userId, p);
     return { kept: 'later' };
@@ -96,16 +96,19 @@ export async function punchNow<T>(userId: string, p: { clientId: string; kind: P
   } catch (e) {
     if (!isTransient(e)) throw e;
     enqueuePunch(userId, p);
-    return { kept: e instanceof ApiError && e.status === 401 ? 'signedOut' : 'later' };
+    if (!(e instanceof ApiError)) return { kept: 'later' };
+    return { kept: STEP.has(e.code) ? 'step' : e.status === 401 && !holdsSignIn() ? 'signedOut' : 'later' };
   }
 }
+
+/** Something the app asks the person for first: the agreement to sign, or confirming who they are. */
+const STEP: ReadonlySet<string> = new Set(['CONSENT_REQUIRED', 'MFA_REQUIRED']);
 
 /** No connection, or the server couldn't answer: worth trying again later. */
 export function isTransient(e: unknown): boolean {
   if (!(e instanceof ApiError)) return true;
   // CLIENT_OUTDATED: this build is too old; the punch waits here and the refreshed app sends it.
-  // CONSENT_REQUIRED: sent once the person has signed the agreement.
-  return e.status >= 500 || e.status === 401 || e.status === 408 || e.status === 429 || e.code === 'CLIENT_OUTDATED' || e.code === 'CONSENT_REQUIRED';
+  return e.status >= 500 || e.status === 401 || e.status === 408 || e.status === 429 || e.code === 'CLIENT_OUTDATED' || STEP.has(e.code);
 }
 
 /** 5 s, 10 s, 20 s … up to 5 minutes. */

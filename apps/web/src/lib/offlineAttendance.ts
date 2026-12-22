@@ -31,6 +31,7 @@ export interface Session {
 }
 
 const queueKey = (userId: string) => `fh-attendance-queue:${userId}`;
+const SHARED = 'fh-attendance-queue';
 const CACHE = 'fh-lessons-cache';
 
 function read<T>(key: string, fallback: T): T {
@@ -50,6 +51,16 @@ function write(key: string, value: unknown) {
 }
 
 export const queued = (userId: string): QueuedMark[] => read<QueuedMark[]>(queueKey(userId), []);
+/** Marks waiting from the version before, kept for the whole phone: sent by whoever signs in next, as they were then. */
+function adoptShared(userId: string) {
+  const shared = read<QueuedMark[]>(SHARED, []);
+  if (shared.length) write(queueKey(userId), [...shared.filter((s) => !queued(userId).some((q) => q.enrollmentId === s.enrollmentId && q.sessionDate === s.sessionDate)), ...queued(userId)]);
+  try {
+    if (!shared.length || queued(userId).length) localStorage.removeItem(SHARED);
+  } catch {
+    /* storage blocked: nothing is kept anyway */
+  }
+}
 export const cachedSessions = (): { savedAt: string; sessions: Session[] } | null => read(CACHE, null);
 export const cacheSessions = (sessions: Session[]) => write(CACHE, { savedAt: new Date().toISOString(), sessions });
 
@@ -66,6 +77,7 @@ const syncing = new Map<string, Promise<number>>();
 export function syncQueue(userId: string): Promise<number> {
   const running = syncing.get(userId);
   if (running) return running;
+  adoptShared(userId);
   const run = (async () => {
     const batch = queued(userId);
     if (!batch.length) return 0;

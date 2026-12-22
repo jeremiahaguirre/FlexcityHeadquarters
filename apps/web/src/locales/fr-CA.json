@@ -991,6 +991,8 @@
       "savedOut": "Départ enregistré sur ce téléphone. Il sera envoyé à votre retour en ligne.",
       "savedInSignedOut": "Arrivée enregistrée sur ce téléphone. Confirmez votre identité à la page de connexion pour l’envoyer.",
       "savedOutSignedOut": "Départ enregistré sur ce téléphone. Confirmez votre identité à la page de connexion pour l’envoyer.",
+      "savedInStep": "Arrivée enregistrée sur ce téléphone. Elle sera envoyée dès que vous aurez terminé l’étape demandée par l’application.",
+      "savedOutStep": "Départ enregistré sur ce téléphone. Il sera envoyé dès que vous aurez terminé l’étape demandée par l’application.",
       "savedOnPhone": "Enregistré sur ce téléphone — sera envoyé à votre retour en ligne",
       "savedTitle": "Enregistré sur ce téléphone",
       "whenBack": "Pas de connexion pour l’instant. Vos pointages sont en sécurité ici et seront envoyés d’eux-mêmes à votre retour en ligne.",

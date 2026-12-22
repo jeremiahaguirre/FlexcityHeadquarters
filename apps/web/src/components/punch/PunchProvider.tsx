@@ -166,7 +166,7 @@ export function PunchProvider({ children }: { children: ReactNode }) {
       setVersion((v) => v + 1);
       if ('sent' in r) return r;
       const saved = p.kind === 'in' ? 'savedIn' : 'savedOut';
-      toast(t(`timeclock.offline.${r.kept === 'signedOut' ? `${saved}SignedOut` : saved}`), 'info');
+      toast(t(`timeclock.offline.${r.kept === 'signedOut' ? `${saved}SignedOut` : r.kept === 'step' ? `${saved}Step` : saved}`), 'info');
       return null;
     },
     [userId, t, toast],

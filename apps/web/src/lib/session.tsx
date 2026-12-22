@@ -112,6 +112,8 @@ export function SessionProvider({ children, fallback }: { children: ReactNode; f
   const quick = !!me && !me.mfaRequired && !me.support && !me.closed;
   useEffect(() => {
     if (meId && quick) void import('./quick').then((q) => q.rememberDevice());
+    // Attendance they took before a sign-out, whichever page they open now.
+    if (meId && quick) void import('./offlineAttendance').then((o) => o.syncQueue(meId));
   }, [meId, quick]);
 
   const value: SessionValue = {

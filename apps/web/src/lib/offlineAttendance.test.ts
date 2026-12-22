@@ -41,4 +41,14 @@ describe('offline attendance queue', () => {
     expect(post).not.toHaveBeenCalled();
     expect(queued('a')).toHaveLength(1);
   });
+
+  it('marks waiting from the version before, kept for the whole phone, are sent and leave nothing behind', async () => {
+    store.set('fh-attendance-queue', JSON.stringify([{ clientId: 'old', enrollmentId: 'e1', sessionDate: '2026-11-03', status: 'PRESENT', recordedAt: '2026-11-03T17:00:00.000Z' }]));
+    post.mockRejectedValueOnce(new Error('offline'));
+    expect(await syncQueue('a')).toBe(1);
+    expect(store.has('fh-attendance-queue')).toBe(false);
+    post.mockResolvedValueOnce({ results: [{ clientId: 'old', outcome: 'saved' }] });
+    expect(await syncQueue('a')).toBe(0);
+    expect(post).toHaveBeenLastCalledWith('/api/lessons/attendance', expect.objectContaining({ body: [expect.objectContaining({ clientId: 'old' })] }));
+  });
 });
