@@ -42,7 +42,7 @@ export const passwordRule = z
  */
 export function checkPasswordWords(password: string, about: Parameters<typeof isPersonalPassword>[1], cities: Parameters<typeof hasBlockedWord>[1]): void {
   if (isPersonalPassword(password, about)) throw new HttpError(400, 'PASSWORD_PERSONAL', 'Don’t use your name, email or your organization’s name in your password.');
-  if (hasBlockedWord(password, cities)) throw new HttpError(400, 'PASSWORD_BLOCKED_WORD', 'Don’t use a job word, such as supervisor or guard, or a city’s name in your password.');
+  if (hasBlockedWord(password, cities)) throw new HttpError(400, 'PASSWORD_BLOCKED_WORD', 'Don’t use a job word (such as supervisor or guard), a city’s name or “FlexCity” in your password.');
 }
 
 export const cookieOpts = () => ({

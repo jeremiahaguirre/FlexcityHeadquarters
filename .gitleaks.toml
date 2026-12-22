@@ -70,3 +70,12 @@ condition = "AND"
 targetRules = ["generic-api-key"]
 paths = ['''^apps/api/scripts/migration-lint-grandfathered\.json$''']
 regexes = ['''^[0-9a-f]{64}$''']
+
+# A made-up current password in the test that job words and city names are refused in a new one; the
+# test's account exists only in the throwaway test database.
+[[allowlists]]
+description = "Integration test: made-up current password"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^apps/api/test/integration/hardening\.test\.ts$''']
+regexes = ['''^river-otter-paddle-42$''']

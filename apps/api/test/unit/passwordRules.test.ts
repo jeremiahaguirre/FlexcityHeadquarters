@@ -28,6 +28,22 @@ describe('password rules', () => {
     // Inside a longer word, one word of a longer name, or a word that names no city.
     for (const p of ['safeguard-otter-42', 'product-chrome-42', 'riverton-otter-42', 'city-of-otters-42', 'kelowna-paddle-42']) expect(blocked(p), p).toBe(false);
     expect(ok('Kelowna!!!2026')).toBe(true); // no city's name is on the fixed list
+    // The owner's own example: a job word joined to others is allowed.
+    expect([ok('MyLifeguardPass1'), blocked('MyLifeguardPass1')]).toEqual([true, false]);
+  });
+
+  it('knows a city by its full name, its name without “City of” and its subdomain', () => {
+    const check = (name: string, subdomain: string, refused: string[], allowed: string[]) => {
+      for (const p of refused) expect(hasBlockedWord(p, [{ name, subdomain }]), `${name}: ${p}`).toBe(true);
+      for (const p of allowed) expect(hasBlockedWord(p, [{ name, subdomain }]), `${name}: ${p}`).toBe(false);
+    };
+    check('Ville de Rivière-du-Loup', 'rdl', ['riviere-du-loup-42', 'RiviereDuLoup-2026', 'paddle-rdl-2026'], ['Riviere-Loup-2026']);
+    check('Town of Lac La Biche', 'llb', ['lac-la-biche-42!', 'LacLaBiche-2026!'], ['lac-biche-paddle-42']);
+    check('Town of La Tuque', 'latuque-qc', ['LaTuque-2026!!', 'la-tuque-paddle-42'], ['tuque-paddle-2026']);
+    check('City of Otterbrook', 'ob1', ['CityOfOtterbrook42!', 'otterbrook-2026!', 'OTTERBROOK42paddle'], ['city-of-otters-42', 'ob-paddle-canoe-42']);
+    check('Town of The Pas', 'thepas', ['ThePas-paddle-42'], ['je-ne-sais-pas-42']);
+    check('100 Mile House', 'port-21', ['100MileHouse-otter', '100-mile-house!!'], ['mile-house-paddle-42', 'any-port-in-a-storm-42']);
+    check('Regional District of Otter Bay', 'city1', ['otter-bay-2026', 'RegionalDistrictOfOtterBay'], ['my-city-paddle-42!', 'regional-paddle-42']);
   });
 
   it('refuses the person’s own details or the organization’s name, ignoring accents and case', () => {
