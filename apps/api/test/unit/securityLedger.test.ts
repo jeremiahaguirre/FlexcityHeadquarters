@@ -150,14 +150,17 @@ describe('the ledger checks catch drift (abuse cases, on changed copies of the l
     expect(section(LEDGER.replace('### 2.11 Security logging', '### Logging'), '2.11')).toBe('');
   });
 
+  // The first citation of a range in this file, whatever its lines are now.
+  const A_CITATION = /`apps\/api\/src\/lib\/files\.ts:(\d+)-(\d+)`/;
+
   it('a cited file that does not exist fails', () => {
-    const fake = LEDGER.replace('`apps/api/src/lib/files.ts:11-20`', '`apps/api/src/lib/uploadsGone.ts:11-20`');
+    const fake = LEDGER.replace(A_CITATION, '`apps/api/src/lib/uploadsGone.ts:$1-$2`');
     expect(fake).not.toBe(LEDGER);
     expect(brokenCitations(fake)).toEqual(['apps/api/src/lib/uploadsGone.ts (missing)']);
   });
 
   it('a cited line past the end of its file fails', () => {
-    const fake = LEDGER.replace('`apps/api/src/lib/files.ts:11-20`', '`apps/api/src/lib/files.ts:11-9999`');
+    const fake = LEDGER.replace(A_CITATION, '`apps/api/src/lib/files.ts:$1-9999`');
     expect(brokenCitations(fake)).toEqual(['apps/api/src/lib/files.ts:9999 (past the end)']);
   });
 
