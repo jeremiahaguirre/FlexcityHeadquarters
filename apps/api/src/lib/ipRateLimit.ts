@@ -134,7 +134,7 @@ export class TokenBuckets {
 }
 
 const EXEMPT = new Set(['/healthz', '/readyz', '/metrics']);
-const CREDENTIAL_COOKIE = /(?:^|;\s*)(fc_refresh|fh_platform|fh_kiosk|fh_support)=/;
+const CREDENTIAL_COOKIE = /(?:^|;\s*)(fc_refresh|fh_platform|fh_kiosk|fh_support|fh_quick)=/;
 
 /** Endpoints that take no credential: anonymous whatever the request carries. */
 export const PUBLIC_PATH = /^\/api\/(?:auth\/(?:login|forgot|reset|passkey(?:\/options)?|sso\/.*)|public\/.*|marketing(?:\/.*)?|client-errors|version|platform\/auth\/(?:login|passkey(?:\/options)?))\/?$/;
