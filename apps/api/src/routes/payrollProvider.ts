@@ -6,6 +6,7 @@ import { type AuthContext, authOf, holdsForWholeOrganization, requirePermission,
 import type { Permission } from '../auth/permissions.js';
 import { advisoryLock, audit, withTenant } from '../lib/db.js';
 import { HttpError, forbidden } from '../lib/errors.js';
+import { lockTenant } from '../lib/tenantSettings.js';
 import { addDays } from '../lib/time.js';
 import { type PayrollSettings, readSettings } from '../services/payroll/payRuns.js';
 import { runPayroll } from '../services/payroll/payrollRun.js';
@@ -54,6 +55,7 @@ payrollProviderRouter.put(
     wholeCity(a, 'payroll.approve');
     const { mode } = z.object({ mode: z.enum(['in_app', ...PROVIDERS]) }).parse(req.body);
     await withTenant(a.tenantId, async (tx) => {
+      await lockTenant(tx, a.tenantId);
       const s = await settingsOf(tx);
       passkey(a, s);
       const p: ProviderSettings = s.payrollProvider ?? { mode: 'in_app' };
@@ -82,6 +84,7 @@ payrollProviderRouter.put(
     wholeCity(a, 'payroll.approve');
     const provider = providerParam.parse(req.params.provider);
     const out = await withTenant(a.tenantId, async (tx) => {
+      await lockTenant(tx, a.tenantId);
       const s = await settingsOf(tx);
       passkey(a, s);
       const p: ProviderSettings = s.payrollProvider ?? { mode: 'in_app' };
@@ -137,6 +140,7 @@ payrollProviderRouter.delete(
     wholeCity(a, 'payroll.approve');
     const provider = providerParam.parse(req.params.provider);
     const out = await withTenant(a.tenantId, async (tx) => {
+      await lockTenant(tx, a.tenantId);
       const s = await settingsOf(tx);
       passkey(a, s);
       const p: ProviderSettings = { ...(s.payrollProvider ?? { mode: 'in_app' }) };
@@ -162,6 +166,7 @@ payrollProviderRouter.post(
     await testConnection(a.tenantId, provider, s.payrollProvider ?? { mode: 'in_app' });
     const at = new Date().toISOString();
     await withTenant(a.tenantId, async (tx) => {
+      await lockTenant(tx, a.tenantId);
       const now = await settingsOf(tx);
       const p = now.payrollProvider ?? { mode: 'in_app' as const };
       await save(tx, a.tenantId, { ...now, payrollProvider: { ...p, tested: { ...p.tested, [provider]: at } } });

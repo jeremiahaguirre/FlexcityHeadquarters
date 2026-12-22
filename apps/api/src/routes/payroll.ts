@@ -18,6 +18,7 @@ import { HttpError, badRequest, conflict, forbidden, notFound } from '../lib/err
 import { CONSENT, addBankAccount, bankView, profileView, revealSin, savePayProfile, verifyBankAccount } from '../services/payroll/bank.js';
 import { linkView, testBankLink } from '../services/payroll/bankLink.js';
 import { bankLinkBody, buildBankLink } from '../services/payroll/setup.js';
+import { lockTenant } from '../lib/tenantSettings.js';
 import { isWaiting, requestApproval } from '../services/approvals/approvals.js';
 import { type PayrollSettings, SEND_SETTLE_MS, approveRun, assertNotOwnPay, bankHasIt, buildRun, depositFile, lockRun, prepareBankFile, readSettings, runFingerprint, runInput, sealReturnsAccount, sendToBank } from '../services/payroll/payRuns.js';
 import type { Deductions } from '../services/payroll/tax.js';
@@ -53,6 +54,7 @@ async function assertRunInScope(tx: Parameters<Parameters<typeof withTenant>[1]>
   if (!positions.every((p) => a.scope!.positionIds.includes(p.id))) throw notFound('Pay run');
 }
 
+/** To write them back, call lockTenant first: saves and approvals (services/approvals) take turns. */
 const settingsOf = async (tx: Parameters<Parameters<typeof withTenant>[1]>[0]) => readSettings((await tx.tenant.findFirstOrThrow({ select: { payrollSettings: true } })).payrollSettings);
 
 const runView = (r: { id: string; kind?: string; note?: string | null; departmentId: string | null; periodStart: Date; periodEnd: Date; payDate: Date; status: string; totals: unknown; blockers: unknown; warnings: unknown; preparedById: string; approvedById: string | null; approvedAt: Date | null; paidAt: Date | null; fileCreationNumber: number | null; depositFileSha256: string | null; createdAt: Date }) => ({
@@ -308,6 +310,7 @@ payrollRouter.put(
     if (!holdsForWholeOrganization(a, 'payroll.approve')) throw forbidden('Payroll settings and the bank connection are for the whole organization, set by HR.');
     const b = bankLinkBody.parse(req.body);
     const out = await withTenant(a.tenantId, async (tx) => {
+      await lockTenant(tx, a.tenantId);
       const settings = await settingsOf(tx);
       requirePasskey(a, settings);
       const { link, credentialChanged } = await buildBankLink(a.tenantId, b, settings.bank);
@@ -328,6 +331,7 @@ payrollRouter.delete(
     const a = authOf(req);
     if (!holdsForWholeOrganization(a, 'payroll.approve')) throw forbidden('Payroll settings and the bank connection are for the whole organization, set by HR.');
     await withTenant(a.tenantId, async (tx) => {
+      await lockTenant(tx, a.tenantId);
       const { bank: _gone, ...rest } = await settingsOf(tx);
       await tx.tenant.update({ where: { id: a.tenantId }, data: { payrollSettings: JSON.parse(JSON.stringify(rest)) } });
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'payroll.bank_connection.remove', entity: 'Tenant', entityId: a.tenantId });
@@ -617,6 +621,7 @@ payrollRouter.get(
     if (!holdsForWholeOrganization(a, 'payroll.export')) throw forbidden('RL-1 slips cover the whole city and are for HR.');
     const out = await withTenant(a.tenantId, async (tx) => {
       const r = await rl1s(tx, year);
+      await lockTenant(tx, a.tenantId);
       const settings = await settingsOf(tx);
       const tenant = await tx.tenant.findFirstOrThrow({ select: { name: true } });
       await audit(tx, { tenantId: a.tenantId, actorId: a.userId, action: 'payroll.rl1.view', entity: 'Tenant', entityId: a.tenantId, after: { year } });
@@ -922,6 +927,7 @@ payrollRouter.put(
       })
       .parse(req.body);
     const out = await withTenant(a.tenantId, async (tx) => {
+      await lockTenant(tx, a.tenantId);
       const before = await settingsOf(tx);
       // Turning off the safeguards needs a passkey sign-in itself.
       if ((b.twoPersonApproval === false && before.twoPersonApproval !== false) || (b.requirePasskey === false && before.requirePasskey !== false)) requirePasskey(a, before);

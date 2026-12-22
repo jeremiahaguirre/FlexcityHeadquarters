@@ -11,6 +11,7 @@ import { withTenant, platformDb } from '../../lib/db.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { linkView, testBankLink } from '../../services/payroll/bankLink.js';
 import { type PayrollSettings, readSettings } from '../../services/payroll/payRuns.js';
+import { lockTenant } from '../../lib/tenantSettings.js';
 import { providerView } from '../../services/payroll/providers.js';
 import { applyDeposit, bankLinkBody, buildBankLink, depositBody, depositReadiness } from '../../services/payroll/setup.js';
 import { hasModule } from '../../services/billing/entitlements.js';
@@ -69,6 +70,7 @@ platformPayrollRouter.put(
     const { inApp, ...deposit } = b;
     await withTenant(tenantId, async (tx) => {
       if (!(await tx.tenant.findUnique({ where: { id: tenantId }, select: { id: true } }))) throw notFound('Organization');
+      await lockTenant(tx, tenantId);
       const s = await read(tx);
       let next = await applyDeposit(tenantId, s, deposit);
       if (inApp) next = { ...next, payrollProvider: { ...(next.payrollProvider ?? {}), mode: 'in_app' } };
@@ -88,6 +90,7 @@ platformPayrollRouter.put(
     const b = bankLinkBody.parse(req.body);
     const changed = await withTenant(tenantId, async (tx) => {
       if (!(await tx.tenant.findUnique({ where: { id: tenantId }, select: { id: true } }))) throw notFound('Organization');
+      await lockTenant(tx, tenantId);
       const s = await read(tx);
       const { link, credentialChanged } = await buildBankLink(tenantId, b, s.bank);
       await write(tx, tenantId, { ...s, bank: link });
@@ -105,6 +108,7 @@ platformPayrollRouter.delete(
     const p = platformOf(req);
     const tenantId = uuid.parse(req.params.id);
     await withTenant(tenantId, async (tx) => {
+      await lockTenant(tx, tenantId);
       const { bank: _gone, ...rest } = await read(tx);
       await write(tx, tenantId, rest);
     });

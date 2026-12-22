@@ -7,7 +7,7 @@
  * Nobody approves what they asked for, or what is about them. Where the organization has nobody else
  * at all, FH support can, from the Dev console, only while the organization allows support access.
  */
-import type { AccessRole, ApprovalRequest, Prisma } from '../../generated/prisma/client.js';
+import type { ApprovalRequest, Prisma } from '../../generated/prisma/client.js';
 import { type AuthContext, accessOf } from '../../auth/middleware.js';
 import { hrAdminFilter, isWholeOrgHrAdmin } from '../../auth/roles.js';
 import { type Tx, advisoryLock, audit } from '../../lib/db.js';
@@ -23,6 +23,9 @@ const FH_SUPPORT = 'FlexcityHeadquarters';
 export const isOpen = (r: Pick<ApprovalRequest, 'status' | 'expiresAt'>) => r.status === 'PENDING' && r.expiresAt > new Date();
 const openOnes = (): Prisma.ApprovalRequestWhereInput => ({ status: 'PENDING', expiresAt: { gt: new Date() } });
 
+/** Working here now, read in the transaction, not from the access caches. */
+const working = { status: 'ACTIVE', anonymizedAt: null, processingRestrictedAt: null } as const;
+
 /**
  * Who may approve, without `except` (whoever asked, and whoever it is about): only people who can confirm it's them,
  * with their own passkey or the city's single sign-on. `evenWithout`: also those who still have to set one up.
@@ -30,18 +33,12 @@ const openOnes = (): Prisma.ApprovalRequestWhereInput => ({ status: 'PENDING', e
 export async function approversOf(tx: Tx, tenantId: string, except: Array<string | null | undefined>, evenWithout = false): Promise<string[]> {
   const { secondApproverId } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { secondApproverId: true } });
   const people = await tx.user.findMany({
-    where: { status: 'ACTIVE', anonymizedAt: null, processingRestrictedAt: null, id: { notIn: except.filter((x): x is string => !!x) }, OR: [hrAdminFilter, ...(secondApproverId ? [{ id: secondApproverId }] : [])] },
-    select: { id: true, roles: true, ssoSubject: true },
+    where: { ...working, id: { notIn: except.filter((x): x is string => !!x) }, OR: [hrAdminFilter, ...(secondApproverId ? [{ id: secondApproverId }] : [])] },
+    select: { id: true, ssoSubject: true },
     orderBy: { id: 'asc' },
   });
   const withPasskey = new Set((await tx.passkey.findMany({ where: { userId: { in: people.map((p) => p.id) } }, select: { userId: true } })).map((k) => k.userId));
-  const out: string[] = [];
-  for (const p of people) {
-    if (!evenWithout && !withPasskey.has(p.id) && !p.ssoSubject) continue;
-    const access = await accessOf(tenantId, p.id, p.roles as AccessRole[]);
-    if (access && (p.id === secondApproverId || isWholeOrgHrAdmin(access))) out.push(p.id);
-  }
-  return out;
+  return people.filter((p) => evenWithout || withPasskey.has(p.id) || p.ssoSubject).map((p) => p.id);
 }
 
 const aboutWhom = (r: Pick<ApprovalRequest, 'kind' | 'payload'>) => KINDS[r.kind as ApprovalKind]?.about?.(r.payload) ?? null;
@@ -128,7 +125,7 @@ export async function approvalsForSupport(tx: Tx, tenantId: string) {
 async function applyChange(tx: Tx, tenantId: string, r: ApprovalRequest) {
   const kind = KINDS[r.kind as ApprovalKind];
   if (!kind) throw notFound('Request');
-  const who = r.requestedById ? await tx.user.findUnique({ where: { id: r.requestedById }, select: { id: true, roles: true } }) : null;
+  const who = r.requestedById ? await tx.user.findUnique({ where: { id: r.requestedById, ...working }, select: { id: true, roles: true } }) : null;
   const access = who && (await accessOf(tenantId, who.id, who.roles));
   if (!access || !access.permissions.has(kind.needs) || !access.wholeOrg.has(kind.needs) || access.scope) throw conflict('REQUESTER_CHANGED', 'The person who asked for this can no longer make this change. Decline it; someone else can ask again.');
   await kind.apply(tx, tenantId, r.payload, r);
@@ -161,8 +158,9 @@ export async function approvalsFor(tx: Tx, a: AuthContext) {
       about: nameOf(about),
       status: open ? 'PENDING' : r.status === 'PENDING' ? 'EXPIRED' : r.status,
       requestedBy: nameOf(r.requestedById),
-      mine: r.requestedById === a.userId,
-      canDecide: others.includes(a.userId),
+      // An FH support visit can read these, as whoever allowed it, but never answers or cancels one.
+      mine: r.requestedById === a.userId && !a.support,
+      canDecide: others.includes(a.userId) && !a.support,
       // Nobody else here can approve it: name a second approver, or a second HR administrator.
       nobody: open && others.length === 0,
       // And nobody could, even with a passkey: FH support can, with the organization's permission.

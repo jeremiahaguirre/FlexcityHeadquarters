@@ -5,7 +5,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { resetLimits } from '../../src/auth/rateLimit.js';
 import { epochSeconds, hashPassword, signAccessToken } from '../../src/auth/tokens.js';
-import { forgetFeatures } from '../../src/services/platform/features.js';
 import { forgetSessions } from '../../src/services/people/customRoles.js';
 import { app as appDb, owner, seedTenant } from './fixtures.js';
 
@@ -94,16 +93,8 @@ describe('switching off two-person approval of pay runs (D-7)', () => {
     const r = (await switchOff()).body.approval.id as string;
     expect((await decide('hr2', r, true, { mfa: false })).body.code).toBe('PASSKEY_REQUIRED');
     // An email or text code isn't one, even where the organization doesn't require passkeys.
-    await owner.tenant.update({ where: { id: t.tenant.id }, data: { passkeysRequired: false, mfaRoles: [] } });
-    await forgetSessions(id.hr2!);
-    forgetFeatures(t.tenant.id);
-    try {
-      expect((await decide('hr2', r, true, { pk: false })).body.code).toBe('PASSKEY_REQUIRED');
-    } finally {
-      await owner.tenant.update({ where: { id: t.tenant.id }, data: { passkeysRequired: true } });
-      await forgetSessions(id.hr2!);
-      forgetFeatures(t.tenant.id);
-    }
+    expect((await owner.tenant.findUniqueOrThrow({ where: { id: t.tenant.id } })).passkeysRequired).toBe(false);
+    expect((await decide('hr2', r, true, { pk: false })).body.code).toBe('PASSKEY_REQUIRED');
     expect((await decide('hr2', r, true, { aat: epochSeconds() - 3600 })).body.code).toBe('STEP_UP_REQUIRED');
     expect((await twoPerson()).twoPersonApproval).toBeUndefined();
   });
@@ -123,8 +114,9 @@ describe('switching off two-person approval of pay runs (D-7)', () => {
     await owner.user.update({ where: { id: id.hr! }, data: { roles: ['STAFF'] } });
     expect((await decide('hr2', r)).body.code).toBe('REQUESTER_CHANGED');
     await owner.user.update({ where: { id: id.hr! }, data: { roles: ['HR_ADMIN'], status: 'INACTIVE' } });
-    await forgetSessions(id.hr!);
+    // Read in the database, whatever this process remembers of them.
     expect((await decide('hr2', r)).body.code).toBe('REQUESTER_CHANGED');
+    await forgetSessions(id.hr!);
     expect((await twoPerson()).twoPersonApproval).toBeUndefined();
     // Still open: it can be declined.
     expect((await decide('hr2', r, false)).body.status).toBe('DECLINED');
@@ -134,6 +126,41 @@ describe('switching off two-person approval of pay runs (D-7)', () => {
     const r = (await switchOff()).body.approval.id as string;
     const got = await Promise.all([decide('hr2', r, true), decide('hr2', r, false)]);
     expect(got.map((g) => g.status).sort()).toEqual([200, 409]);
+  });
+});
+
+describe('every save of the pay settings waits for the others', () => {
+  // Two-person approval is being switched on (or off, by an approval) while someone saves something else.
+  const during = async (now: boolean, next: boolean, save: () => PromiseLike<request.Response>) => {
+    await owner.tenant.update({ where: { id: t.tenant.id }, data: { payrollSettings: { twoPersonApproval: now, bank: { kind: 'x' } } } });
+    let saved: PromiseLike<request.Response> | undefined;
+    await owner.$transaction(async (x) => {
+      await x.$queryRaw`SELECT 1 FROM "Tenant" WHERE id = ${t.tenant.id}::uuid FOR NO KEY UPDATE`;
+      saved = Promise.resolve(save());
+      for (let i = 0; i < 200; i++) {
+        const [w] = await x.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`;
+        if (w!.n > 0n) break;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      await x.$executeRaw`UPDATE "Tenant" SET "payrollSettings" = jsonb_set("payrollSettings", '{twoPersonApproval}', ${String(next)}::jsonb) WHERE id = ${t.tenant.id}::uuid`;
+    }, { timeout: 20_000 });
+    const r = await saved!;
+    expect(r.status, JSON.stringify(r.body)).toBeLessThan(300);
+    return (await twoPerson()).twoPersonApproval;
+  };
+
+  it('so none puts back an older choice about two-person approval', async () => {
+    const hr = await as('hr');
+    const writers: Array<[string, () => PromiseLike<request.Response>]> = [
+      ['pay settings', () => hr.put('/api/payroll/settings', { originatorId: 'CITY1' })],
+      ['export layout', () => hr.put('/api/payroll/export-settings', { format: 'generic' })],
+      ['provider', () => hr.put('/api/payroll/provider/mode', { mode: 'in_app' })],
+      ['bank connection', () => hr.del('/api/payroll/bank-connection')],
+    ];
+    for (const [name, save] of writers) {
+      expect(await during(false, true, save), name).toBe(true);
+      expect(await during(true, false, save), name).toBe(false);
+    }
   });
 });
 
