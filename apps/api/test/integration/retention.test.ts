@@ -54,6 +54,20 @@ describe('retention', () => {
     expect((await owner.mfaCode.findMany({ where: { tenantId: t.tenant.id } })).map((c) => c.codeHash)).toEqual(['recent']);
   });
 
+  it('a family with nothing for three years is forgotten, the hash of its online sign-up included', async () => {
+    const tenantId = t.tenant.id;
+    const set = await owner.lessonClass.create({ data: { tenantId, facilityId: t.facility.id, positionId: t.position.id, name: 'Old set', dayOfWeek: 6, daysOfWeek: [6], startMinute: 600, endMinute: 630, startsOn: days(1200), endsOn: days(1150), maxSwimmers: 6 } });
+    const signedUp = async (createdAt: Date) => {
+      const h = await owner.household.create({ data: { tenantId, name: 'Roy', source: 'ONLINE', createdAt } });
+      const m = await owner.member.create({ data: { tenantId, householdId: h.id, role: 'CHILD', firstName: 'Léa', lastName: 'Roy' } });
+      return (await owner.lessonEnrollment.create({ data: { tenantId, classId: set.id, memberId: m.id, householdId: h.id, swimmerName: 'Léa Roy', source: 'ONLINE', signupKey: 'a'.repeat(64), createdAt } })).id;
+    };
+    const [old, recent] = [await signedUp(days(1200)), await signedUp(days(100))];
+    expect(await withTenant(tenantId, (tx) => applyRetention(tx))).toBe(1);
+    expect(await owner.lessonEnrollment.findUniqueOrThrow({ where: { id: old } })).toMatchObject({ swimmerName: 'Former member', signupKey: null });
+    expect(await owner.lessonEnrollment.findUniqueOrThrow({ where: { id: recent } })).toMatchObject({ swimmerName: 'Léa Roy', signupKey: 'a'.repeat(64) });
+  });
+
   it('each organization sets its own periods, within limits', async () => {
     const call = (b?: object) => (b ? request(server).put('/api/settings/retention').send(b) : request(server).get('/api/settings/retention')).set('x-tenant-subdomain', SUB).auth(hr, { type: 'bearer' });
     expect((await call()).body).toMatchObject({ notificationsDays: 730, emailLogDays: 90 });

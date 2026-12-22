@@ -77,8 +77,11 @@ export async function applyRetention(tx: Tx, now = new Date()): Promise<number> 
   if (leavers.length) await tx.loneWorkSession.updateMany({ where: { userId: { in: leavers.map((u) => u.id) }, status: { not: 'ENDED' } }, data: { status: 'ENDED', endedAt: now, shareLocation: false } });
   await tx.loneWorkSession.updateMany({ where: { OR: [{ status: 'ENDED' }, { shareLocation: false }], AND: [{ OR: [{ latitude: { not: null } }, { longitude: { not: null } }, { locationAt: { not: null } }] }] }, data: { latitude: null, longitude: null, locationAt: null } });
   // Requests to add a guardian (SEC-27): a stranger's name, email and phone. Gone 30 days after
-  // its hold ends (approved, rejected by member services, or the program over), once decided or expired.
-  await tx.guardianRequest.deleteMany({ where: { holdUntil: { lt: old }, OR: [{ status: { not: 'PENDING' } }, { expiresAt: { lt: now } }] } });
+  // its hold ends (rejected by member services, or the program over), once decided or expired. An
+  // approved one, whose sender is now on the family's file, stays until 30 days after the program's
+  // last day: it is how their sign-up, sent again, is known not to be a second child.
+  const running = (await tx.lessonClass.findMany({ where: { endsOn: { gte: old } }, select: { id: true } })).map((c) => c.id);
+  await tx.guardianRequest.deleteMany({ where: { holdUntil: { lt: old }, OR: [{ status: 'REJECTED' }, { status: 'APPROVED', classId: { notIn: running } }, { status: 'PENDING', expiresAt: { lt: now } }] } });
   const b = await tx.bookingRequest.updateMany({ where: { endsAt: { lt: ago(now, r.bookingsDays) }, NOT: { name: 'Former requester' } }, data: { name: 'Former requester', email: '', phone: '', organization: null, notes: null } });
   // Job applicants: kept a year after the last change (public bodies must keep personal information
   // used for a decision at least a year); then removed, or for people hired, the résumé wiped.

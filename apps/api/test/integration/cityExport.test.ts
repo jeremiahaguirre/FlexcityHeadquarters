@@ -42,6 +42,10 @@ beforeAll(async () => {
   // Sealed things the export has to open: a SIN, a bank account, a document.
   expect((await call(tok.hr).put(`/api/users/${t.users[0]!.id}/pay-profile`, { sin: '130 692 544' })).status).toBeLessThan(300);
   expect((await call(tok.hr).post(`/api/users/${t.users[0]!.id}/documents`, { kind: 'MEDICAL_NOTE', title: 'Doctor’s note', fileName: 'note.pdf', data: `data:application/pdf;base64,${PDF.toString('base64')}` })).status).toBe(201);
+  // An online sign-up, with the hash that recognizes it when it is sent again.
+  const tenantId = t.tenant.id;
+  const set = await owner.lessonClass.create({ data: { tenantId, facilityId: t.facility.id, positionId: t.position.id, name: 'Preschool 2', dayOfWeek: 6, daysOfWeek: [6], startMinute: 600, endMinute: 630, startsOn: new Date(), endsOn: new Date(), maxSwimmers: 6 } });
+  await owner.lessonEnrollment.create({ data: { tenantId, classId: set.id, swimmerName: 'Léa Roy', source: 'ONLINE', signupKey: 'b'.repeat(64) } });
 });
 afterAll(async () => {
   await appDb.$disconnect();
@@ -86,6 +90,11 @@ describe('the organization’s full data export', () => {
     // Never included.
     for (const secret of ['RefreshToken', 'AuthToken', 'Passkey', 'PlatformAudit', 'SupportSession']) expect(names.some((n) => n.includes(`/${secret}.`))).toBe(false);
     expect(names.some((n) => /union/i.test(n))).toBe(false);
+    // The registration is there, not the hash of the address, name and birth date typed: a guess could be tested against it.
+    const signUps = text('json/LessonEnrollment.jsonl').trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(signUps.map((x) => x.swimmerName)).toEqual(['Léa Roy']);
+    expect(signUps[0]).not.toHaveProperty('signupKey');
+    for (const n of names) expect(strFromU8(zip[n]!), n).not.toMatch(/signupKey|b{64}/);
     // No column named like a secret or its hash, in any table (a PIN hash can be cracked offline).
     expect(users).not.toContain('kioskPinHash');
     expect(users).not.toContain('calendarTokenHash');
